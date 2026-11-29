@@ -79,6 +79,8 @@ for path, url, tag, key, a in refs:
     if parsed.scheme or parsed.netloc:
         require(parsed.scheme in ('https', 'mailto'), f'{path.name}: unsupported URL {url}')
         external.add(url)
+        if parsed.hostname == 'drafffffff.github.io' and parsed.path.startswith('/iMic/'):
+            require(resolve(path, url).is_file(), f'{path.name}: broken absolute site URL {url}')
         asset = tag in ('script', 'img', 'video', 'source') or (tag == 'link' and a.get('rel') not in ('canonical', 'alternate'))
         require(not asset, f'{path.name}: external resource forbidden: {url}')
         continue
@@ -161,14 +163,17 @@ require('id="language-banner"' in index, 'English suggestion missing')
 require(not (root/'en/assets').exists(), 'English must share assets')
 
 files = [p for p in root.rglob('*') if p.is_file()]
-code = sum(p.stat().st_size for p in files if p.suffix in ('.html','.css','.js'))
+# Guides are standalone and don't load with either landing page.
+guides = {p for p in files if p.suffix == '.html' and 'guide' in p.relative_to(root).parts}
+code = sum(p.stat().st_size for p in files if p.suffix in ('.html','.css','.js') and p not in guides)
+guide_code = sum(p.stat().st_size for p in guides)
 poster = root/'assets/img/hero.webp'
 poster_size = poster.stat().st_size if poster.is_file() else 0
 # Conservative startup envelope: all HTML/CSS/JS, all pixel labels and all icons
 # (even OG, which normal browsers don't request), plus both hero poster formats.
 startup = code + sum(p.stat().st_size for p in files if '/pixel/' in str(p) or '/icons/' in str(p) or p.name in ('hero.webp','hero.png','hero-mobile.webp','hero-mobile.png'))
 total = sum(p.stat().st_size for p in files)
-budgets = [('HTML + CSS + JS',code,150_000),('Hero poster WebP',poster_size,200_000),('First-screen envelope (no video)',startup,1_000_000),('site total',total,15_000_000)]
+budgets = [('Existing HTML + CSS + JS',code,150_000),('Standalone guide HTML',guide_code,10_000),('Hero poster WebP',poster_size,200_000),('First-screen envelope (no video)',startup,1_000_000),('site total',total,15_000_000)]
 for label,size,limit in budgets:
     print(f'{label}: {size:,} bytes / {limit:,} bytes')
     require(size <= limit, f'{label} over budget: {size} > {limit}')

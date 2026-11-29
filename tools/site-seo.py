@@ -22,8 +22,12 @@ GITHUB = 'https://github.com/Drafffffff/iMic'
 START = '<script type="application/ld+json" id="structured-data">'
 END = '</script>'
 
-# Each page pair: zh path, en path (relative to BASE). x-default is Chinese, as in the pages.
-PAGES = [('', 'en/'), ('changelog/', 'en/changelog/')]
+# Paths relative to BASE: Chinese, English, shared x-default.
+PAGES = [
+    ('', 'en/', 'en/'),
+    ('changelog/', 'en/changelog/', 'changelog/'),
+    ('guide/iphone-dictation-for-mac/', 'en/guide/iphone-dictation-for-mac/', 'en/guide/iphone-dictation-for-mac/'),
+]
 
 COPY = {
     'zh': {'lang': 'zh-Hans', 'file': 'index.html', 'url': BASE,
@@ -81,11 +85,15 @@ def sitemap():
     ns = 'http://www.sitemaps.org/schemas/sitemap/0.9'
     lines = ['<?xml version="1.0" encoding="UTF-8"?>',
              f'<urlset xmlns="{ns}" xmlns:xhtml="http://www.w3.org/1999/xhtml">']
-    for zh, en in PAGES:
+    for zh, en, default in PAGES:
         for path in (zh, en):
-            assert (SITE / path / 'index.html').is_file(), f'missing page {path}'
+            source = (SITE / path / 'index.html').read_text(encoding='utf-8')
+            canonicals = re.findall(r'<link rel="canonical" href="([^"]+)">', source)
+            assert canonicals == [BASE + path], f'canonical mismatch: {path or "/"}'
+            assert not re.search(r'<meta\b[^>]*name="(?:robots|googlebot)"[^>]*\bnoindex\b', source, re.I), f'noindex in sitemap: {path or "/"}'
             lines.append(f'  <url><loc>{BASE}{path}</loc>')
-            for lang, target in (('zh-Hans', zh), ('en', en), ('x-default', zh)):
+            for lang, target in (('zh-Hans', zh), ('en', en), ('x-default', default)):
+                assert f'<link rel="alternate" hreflang="{lang}" href="{BASE}{target}">' in source, f'{lang} mismatch: {path or "/"}'
                 lines.append(f'    <xhtml:link rel="alternate" hreflang="{lang}" href="{BASE}{target}"/>')
             lines.append('  </url>')
     lines.append('</urlset>')
