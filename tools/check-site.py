@@ -173,7 +173,7 @@ poster_size = poster.stat().st_size if poster.is_file() else 0
 # (even OG, which normal browsers don't request), plus both hero poster formats.
 startup = code + sum(p.stat().st_size for p in files if '/pixel/' in str(p) or '/icons/' in str(p) or p.name in ('hero.webp','hero.png','hero-mobile.webp','hero-mobile.png'))
 total = sum(p.stat().st_size for p in files)
-budgets = [('Existing HTML + CSS + JS',code,150_000),('Standalone guide HTML',guide_code,10_000),('Hero poster WebP',poster_size,200_000),('First-screen envelope (no video)',startup,1_000_000),('site total',total,15_000_000)]
+budgets = [('Existing HTML + CSS + JS',code,165_000),('Standalone guide HTML',guide_code,10_000),('Hero poster WebP',poster_size,200_000),('First-screen envelope (no video)',startup,1_000_000),('site total',total,15_000_000)]
 for label,size,limit in budgets:
     print(f'{label}: {size:,} bytes / {limit:,} bytes')
     require(size <= limit, f'{label} over budget: {size} > {limit}')

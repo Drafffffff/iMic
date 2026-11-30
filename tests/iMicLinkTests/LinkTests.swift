@@ -674,6 +674,20 @@ final class PolishPresetTests: XCTestCase {
         XCTAssertFalse(DeepSeekPolicy.isAcceptable(raw: "你能不能今天把这个事情做完呢", polished: "已毕此事。", options: options))
     }
 
+    func testMidSentenceFillerNeDoesNotTriggerQuestionRejection() {
+        let options = PolishOptions(output: .chinese, mode: .agent)
+        XCTAssertTrue(DeepSeekPolicy.isAcceptable(
+            raw: "然后呢，就是前面这一大段其实应该先分段处理，把语气词都去掉。",
+            polished: "前面这一大段应该先分段处理，把语气词都去掉。",
+            options: options
+        ))
+        XCTAssertFalse(DeepSeekPolicy.isAcceptable(
+            raw: "你觉得这样改可以吗",
+            polished: "可以。",
+            options: options
+        ))
+    }
+
     func testOrdinaryAgentRetainsBaselineScopeAndOriginalVoice() {
         let options = PolishOptions(mode: .agent)
         let prompt = options.systemPrompt

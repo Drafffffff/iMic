@@ -709,6 +709,163 @@ final class PolishProviderTests: XCTestCase {
             wait(for: [done], timeout: 3)
         }
     }
+
+    func testSegmenterSplitsAtSentenceBoundariesAndJoinsCleanly() {
+        let short = "嗯，今天先把接口联调做完。"
+        XCTAssertEqual(PolishSegmenter.split(short, maxChars: 60), [short])
+
+        let first = "嗯，那个，我们今天先把语音识别的长句分段问题彻底梳理清楚，然后确认一下日志里的时间线。"
+        let second = "另外呢，就是客户端在四十多秒轮换的时候，不能把已经显示出来的文字截断。"
+        let third = "最后再把兼容模式的退格节流和自动发布流程全部验证一遍。"
+        let combined = first + second + third
+        let segments = PolishSegmenter.split(combined, maxChars: 60)
+        XCTAssertGreaterThanOrEqual(segments.count, 2)
+        XCTAssertTrue(segments.allSatisfy { $0.count <= 160 })
+        XCTAssertEqual(PolishSegmenter.join(segments), combined)
+        XCTAssertEqual(PolishSegmenter.join(["hello", "world"]), "hello world")
+        XCTAssertEqual(PolishSegmenter.join(["前半段。", "后半段。"]), "前半段。后半段。")
+    }
+
+    func testPolishLongPolishesAllSegmentsInOrderAndRetriesTransientFailure() throws {
+        let configuration = URLSessionConfiguration.ephemeral
+        configuration.protocolClasses = [PolishResponseProtocol.self]
+        let session = URLSession(configuration: configuration)
+        defer { session.invalidateAndCancel() }
+
+        let part1 = "嗯，那个，今天我们要先把前面的语音识别和分段逻辑全部检查一遍，确认没有遗漏。"
+        let part2 = "然后呢，就是后面的润色流程也要并行处理，把所有的语气词都清理干净。"
+        let longText = part1 + part2
+
+        let lock = NSLock()
+        var firstSegmentAttempts = 0
+        var requestCount = 0
+
+        PolishResponseProtocol.handler = { [weak self] request in
+            guard let self else { throw URLError(.cancelled) }
+            let bodyData = request.httpBody ?? request.httpBodyStream.map { stream -> Data in
+                stream.open()
+                defer { stream.close() }
+                var collected = Data()
+                var buffer = [UInt8](repeating: 0, count: 4096)
+                while stream.hasBytesAvailable {
+                    let read = stream.read(&buffer, maxLength: buffer.count)
+                    if read <= 0 { break }
+                    collected.append(buffer, count: read)
+                }
+                return collected
+            } ?? Data()
+            let json = try JSONSerialization.jsonObject(with: bodyData) as? [String: Any]
+            let messages = json?["messages"] as? [[String: Any]]
+            let userContent = messages?.last?["content"] as? String ?? ""
+            lock.lock()
+            requestCount += 1
+            let isPart1 = userContent.contains("前面的语音识别")
+            if isPart1 { firstSegmentAttempts += 1 }
+            let attempt = firstSegmentAttempts
+            lock.unlock()
+
+            if isPart1 && attempt == 1 {
+                return (503, try self.response(content: "error"))
+            }
+            if isPart1 {
+                return (200, try self.response(content: "今天我们先检查前面的语音识别和分段逻辑，确认没有遗漏。"))
+            } else {
+                return (200, try self.response(content: "后面的润色流程并行处理，把所有语气词都清理干净。"))
+            }
+        }
+
+        let done = expectation(description: "segmented polish")
+        var polishedOut: String?
+        var failureOut: CloudFailure?
+        DeepSeekClient.polishLong(
+            text: longText, key: customKey, model: "custom",
+            endpoint: "https://custom.example/v1/chat/completions",
+            provider: .custom, options: .default,
+            segmentLimit: 45, session: session,
+            failure: { failureOut = $0 }
+        ) { result in
+            polishedOut = result
+            done.fulfill()
+        }
+        wait(for: [done], timeout: 5)
+        XCTAssertNil(failureOut)
+        XCTAssertEqual(
+            polishedOut,
+            "今天我们先检查前面的语音识别和分段逻辑，确认没有遗漏。后面的润色流程并行处理，把所有语气词都清理干净。"
+        )
+        XCTAssertEqual(firstSegmentAttempts, 2)
+        XCTAssertEqual(requestCount, 3)
+    }
+
+    func testPolishLongDoesNotReturnHalfPolishedTextWhenAnySegmentFailsTwice() throws {
+        let configuration = URLSessionConfiguration.ephemeral
+        configuration.protocolClasses = [PolishResponseProtocol.self]
+        let session = URLSession(configuration: configuration)
+        defer { session.invalidateAndCancel() }
+
+        let part1 = "嗯，那个，这是第一段很长的口述内容，里面有很多语气词需要润色处理干净。"
+        let part2 = "然后呢，这是第二段很长的口述内容，如果第一段失败了不能只返回半段润色。"
+        let longText = part1 + part2
+
+        PolishResponseProtocol.handler = { [weak self] request in
+            guard let self else { throw URLError(.cancelled) }
+            let bodyData = request.httpBody ?? request.httpBodyStream.map { stream -> Data in
+                stream.open()
+                defer { stream.close() }
+                var collected = Data()
+                var buffer = [UInt8](repeating: 0, count: 4096)
+                while stream.hasBytesAvailable {
+                    let read = stream.read(&buffer, maxLength: buffer.count)
+                    if read <= 0 { break }
+                    collected.append(buffer, count: read)
+                }
+                return collected
+            } ?? Data()
+            let json = try JSONSerialization.jsonObject(with: bodyData) as? [String: Any]
+            let messages = json?["messages"] as? [[String: Any]]
+            let userContent = messages?.last?["content"] as? String ?? ""
+            if userContent.contains("第一段") {
+                return (503, try self.response(content: "fail"))
+            }
+            return (200, try self.response(content: "这是第二段内容，如果第一段失败不能只返回半段润色。"))
+        }
+
+        let done = expectation(description: "segmented polish fallback")
+        var polishedOut: String? = "sentinel"
+        var failureOut: CloudFailure?
+        DeepSeekClient.polishLong(
+            text: longText, key: customKey, model: "custom",
+            endpoint: "https://custom.example/v1/chat/completions",
+            provider: .custom, options: .default,
+            segmentLimit: 40, session: session,
+            failure: { failureOut = $0 }
+        ) { result in
+            polishedOut = result
+            done.fulfill()
+        }
+        wait(for: [done], timeout: 5)
+        XCTAssertNil(polishedOut)
+        XCTAssertEqual(failureOut, .service)
+    }
+
+    func testLongPolishScalesTimeoutAndMaxTokensWithoutSplittingTerminalCommands() throws {
+        let longText = String(repeating: "嗯，这是一句用于测试超长语音润色分段与动态超时的完整句子。", count: 25)
+        XCTAssertGreaterThan(DeepSeekClient.hardDeadline(for: longText, options: .default), 10)
+        XCTAssertGreaterThan(DeepSeekClient.requestTimeout(for: longText), 10)
+        let req = try DeepSeekClient.request(
+            text: longText, key: customKey, model: "custom",
+            endpoint: "https://custom.example/v1/chat/completions",
+            provider: .custom, options: .default
+        )
+        let body = try XCTUnwrap(JSONSerialization.jsonObject(with: try XCTUnwrap(req.httpBody)) as? [String: Any])
+        XCTAssertGreaterThan(body["max_tokens"] as? Int ?? 0, 2048)
+
+        let terminal = PolishOptions(mode: .terminal)
+        XCTAssertEqual(
+            DeepSeekClient.hardDeadline(for: longText, options: terminal),
+            DeepSeekClient.requestTimeout(for: longText)
+        )
+    }
 }
 
 let suite = XCTestSuite(forTestCaseClass: PolishProviderTests.self)

@@ -1,5 +1,17 @@
 [
   {
+    "version": "1.5.2",
+    "date": "2026-12-01",
+    "zh": [
+      "Mac：超长语音改为按句分段并行润色并支持单段重试，修复「然后呢」等语气词误回退及大段退格丢键导致的未润色残留。",
+      "iPhone：修复录音超过 45 秒滚动分段时实时预览被截断的问题。"
+    ],
+    "en": [
+      "Mac: long speech now polishes in parallel sentence chunks with retry, fixing filler-word fallbacks and dropped backspaces.",
+      "iPhone: fixed live preview truncation when recording rotates past 45 seconds."
+    ]
+  },
+  {
     "version": "1.5.1",
     "date": "2026-11-25",
     "zh": [
