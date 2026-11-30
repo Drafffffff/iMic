@@ -6,10 +6,28 @@ import CryptoKit
 
 // The tab bar is owned by AppKit, with keyboard shortcuts handled by the window.
 enum SettingsPane: String, CaseIterable {
-    // New panes go last so existing ⌘1…⌘5 shortcuts keep their meaning.
-    case general, bailian, iphone, permissions, advanced, vocabulary
-    var title: String { [L10n.text("General"), L10n.text("Model Studio"), "iPhone", L10n.text("Permissions"), L10n.text("Advanced"), L10n.text("Vocabulary")][Self.allCases.firstIndex(of: self)!] }
-    var symbol: String { ["gearshape", "key", "iphone", "lock.shield", "slider.horizontal.3", "character.book.closed"][Self.allCases.firstIndex(of: self)!] }
+    // Grouped by workflow: core general, speech/polish service + vocabulary, iPhone, permissions, then Advanced last.
+    case general, bailian, vocabulary, iphone, permissions, advanced
+    var title: String {
+        switch self {
+        case .general: return L10n.text("General")
+        case .bailian: return L10n.text("Model Studio")
+        case .vocabulary: return L10n.text("Vocabulary")
+        case .iphone: return "iPhone"
+        case .permissions: return L10n.text("Permissions")
+        case .advanced: return L10n.text("Advanced")
+        }
+    }
+    var symbol: String {
+        switch self {
+        case .general: return "gearshape"
+        case .bailian: return "key"
+        case .vocabulary: return "character.book.closed"
+        case .iphone: return "iphone"
+        case .permissions: return "lock.shield"
+        case .advanced: return "slider.horizontal.3"
+        }
+    }
 }
 
 private final class SettingsTabs: NSTabViewController {
