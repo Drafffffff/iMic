@@ -84,8 +84,10 @@ public enum DeepSeekPolicy {
         if source.count >= 12, Double(result.utf8.count) < Double(source.utf8.count) * minimumRatio {
             return false
         }
-        // 只看问号与句末语气词；「怎么」「如何」常出现在陈述句里，译文没有问号也属正常。
-        let sourceHasQuestion = ["?", "？", "吗", "呢"].contains { source.contains($0) }
+        // 只看问号、「吗」与句末「呢」；「然后呢，」「这个呢，」等句中停顿语气词不是问句，
+        // 润色去掉后不应触发拒收。「怎么」「如何」常出现在陈述句里，译文没有问号也属正常。
+        let sourceHasQuestion = source.contains("?") || source.contains("？")
+            || source.contains("吗") || source.hasSuffix("呢")
         let resultHasQuestion = translatedQuestionMarkers.contains { result.contains($0) }
         return !sourceHasQuestion || resultHasQuestion
     }

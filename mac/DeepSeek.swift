@@ -114,6 +114,146 @@ private final class PolishRedirectPolicy: NSObject, URLSessionTaskDelegate {
     }
 }
 
+/// 将超长口述按自然句界切分为适中长度，便于并行润色并确保每一段都获得完整润色注意力。
+enum PolishSegmenter {
+    static let defaultMaxChars = 420
+    static let defaultMergeTailThreshold = 100
+
+    private static let strongBreaks: Set<Character> = ["。", "！", "？", "!", "?", "\n"]
+    private static let softBreaks: Set<Character> = ["，", "；", "、", ",", ";", " "]
+
+    static func split(_ text: String, maxChars: Int = defaultMaxChars) -> [String] {
+        let trimmed = text.trimmingCharacters(in: .whitespacesAndNewlines)
+        guard !trimmed.isEmpty else { return [] }
+        let limit = max(40, maxChars)
+        guard trimmed.count > limit else { return [trimmed] }
+
+        let sentences = splitUnits(trimmed, separators: strongBreaks)
+        var chunks: [String] = []
+        var current = ""
+
+        func flushCurrent() {
+            let clean = current.trimmingCharacters(in: .whitespacesAndNewlines)
+            if !clean.isEmpty { chunks.append(clean) }
+            current = ""
+        }
+
+        for sentence in sentences {
+            if sentence.count > limit {
+                flushCurrent()
+                for piece in splitOversized(sentence, limit: limit) {
+                    chunks.append(piece)
+                }
+                continue
+            }
+            if !current.isEmpty, current.count + sentence.count > limit {
+                flushCurrent()
+            }
+            current += sentence
+        }
+        flushCurrent()
+
+        let mergeThreshold = min(defaultMergeTailThreshold, limit / 4)
+        if chunks.count >= 2,
+           let last = chunks.last, last.count <= mergeThreshold,
+           chunks[chunks.count - 2].count + last.count <= limit + mergeThreshold {
+            let tail = chunks.removeLast()
+            chunks[chunks.count - 1] = join([chunks[chunks.count - 1], tail])
+        }
+        return chunks
+    }
+
+    static func join(_ segments: [String]) -> String {
+        segments.map { $0.trimmingCharacters(in: .whitespacesAndNewlines) }
+            .filter { !$0.isEmpty }
+            .reduce("") { prefix, next in
+                guard let last = prefix.last, let first = next.first else { return prefix + next }
+                let needsSpace = last.isASCII && (last.isLetter || last.isNumber)
+                    && first.isASCII && (first.isLetter || first.isNumber)
+                return prefix + (needsSpace ? " " : "") + next
+            }
+    }
+
+    private static func splitUnits(_ text: String, separators: Set<Character>) -> [String] {
+        var units: [String] = []
+        var buffer = ""
+        for ch in text {
+            buffer.append(ch)
+            if separators.contains(ch) {
+                units.append(buffer)
+                buffer = ""
+            }
+        }
+        if !buffer.isEmpty { units.append(buffer) }
+        return units
+    }
+
+    private static func splitOversized(_ text: String, limit: Int) -> [String] {
+        let clauses = splitUnits(text, separators: softBreaks)
+        var chunks: [String] = []
+        var current = ""
+        for clause in clauses {
+            if clause.count > limit {
+                let clean = current.trimmingCharacters(in: .whitespacesAndNewlines)
+                if !clean.isEmpty { chunks.append(clean) }
+                current = ""
+                var start = clause.startIndex
+                while start < clause.endIndex {
+                    let end = clause.index(start, offsetBy: limit, limitedBy: clause.endIndex) ?? clause.endIndex
+                    let piece = String(clause[start..<end]).trimmingCharacters(in: .whitespacesAndNewlines)
+                    if !piece.isEmpty { chunks.append(piece) }
+                    start = end
+                }
+                continue
+            }
+            if !current.isEmpty, current.count + clause.count > limit {
+                let clean = current.trimmingCharacters(in: .whitespacesAndNewlines)
+                if !clean.isEmpty { chunks.append(clean) }
+                current = ""
+            }
+            current += clause
+        }
+        let clean = current.trimmingCharacters(in: .whitespacesAndNewlines)
+        if !clean.isEmpty { chunks.append(clean) }
+        return chunks
+    }
+}
+
+/// 可取消的润色任务句柄，同时覆盖单段与多段并行请求。
+final class PolishRequestHandle {
+    private let lock = NSLock()
+    private var tasks: [URLSessionDataTask] = []
+    private var cancelled = false
+
+    var isCancelled: Bool {
+        lock.lock()
+        defer { lock.unlock() }
+        return cancelled
+    }
+
+    func track(_ task: URLSessionDataTask?) {
+        guard let task else { return }
+        lock.lock()
+        if cancelled {
+            lock.unlock()
+            task.cancel()
+            return
+        }
+        tasks.append(task)
+        lock.unlock()
+    }
+
+    func cancel() {
+        lock.lock()
+        guard !cancelled else { lock.unlock(); return }
+        cancelled = true
+        let active = tasks
+        tasks.removeAll()
+        lock.unlock()
+        for task in active { task.cancel() }
+    }
+}
+
 /// OpenAI-compatible 润色。保留既有内部名称；失败时调用方保留原始 ASR 文本。
 enum DeepSeekClient {
     private static let session: URLSession = {
@@ -154,6 +294,19 @@ enum DeepSeekClient {
         return url
     }
 
+    static func requestTimeout(for text: String) -> TimeInterval {
+        text.count <= 200 ? 10 : min(25, max(10, Double(text.count) / 25.0 + 8.0))
+    }
+
+    static func hardDeadline(for text: String, options: PolishOptions, segmentLimit: Int = PolishSegmenter.defaultMaxChars) -> TimeInterval {
+        guard !options.isCommand else { return requestTimeout(for: text) }
+        let segments = PolishSegmenter.split(text, maxChars: segmentLimit)
+        if segments.count <= 1 {
+            return requestTimeout(for: text)
+        }
+        return min(30, 12 + Double(segments.count) * 4)
+    }
+
     static func request(
         text: String, key: String, model: String, endpoint: String,
         provider: PolishProvider, options: PolishOptions, glossary: [String] = []
@@ -162,9 +315,10 @@ enum DeepSeekClient {
         guard PolishCredentials.valid(key, for: provider) else { throw PolishConfigurationError.key }
         var request = URLRequest(url: url)
         request.httpMethod = "POST"
-        request.timeoutInterval = 10
+        request.timeoutInterval = requestTimeout(for: text)
         request.setValue("Bearer \(key)", forHTTPHeaderField: "Authorization")
         request.setValue("application/json", forHTTPHeaderField: "Content-Type")
+        let maxTokens = max(2048, min(4096, text.count * 4))
         var body: [String: Any] = [
             "model": model,
             "messages": [
@@ -174,7 +328,7 @@ enum DeepSeekClient {
             "temperature": options.temperature,
             "top_p": options.topP,
             "stream": false,
-            "max_tokens": 2048
+            "max_tokens": maxTokens
         ]
         switch provider {
         case .deepseek: body["thinking"] = ["type": "disabled"]
@@ -183,6 +337,92 @@ enum DeepSeekClient {
         }
         request.httpBody = try JSONSerialization.data(withJSONObject: body)
         return request
+    }
+
+    /// 长文本按句分段并行润色，单段失败自动重试一次；只有全部分段均通过校验时才按序拼接返回，
+    /// 绝不把未润色的前段与已润色的后段混拼。终端命令与短文本仍走单次请求。
+    @discardableResult
+    static func polishLong(
+        text: String, key: String, model: String, endpoint: String,
+        provider: PolishProvider, options: PolishOptions,
+        glossary: [String] = [],
+        segmentLimit: Int = PolishSegmenter.defaultMaxChars,
+        session: URLSession? = nil,
+        failure: ((CloudFailure) -> Void)? = nil,
+        completion: @escaping (String?) -> Void
+    ) -> PolishRequestHandle? {
+        let trimmed = text.trimmingCharacters(in: .whitespacesAndNewlines)
+        guard !trimmed.isEmpty else {
+            DispatchQueue.main.async { failure?(.service); completion(nil) }
+            return nil
+        }
+        let segments = options.isCommand ? [trimmed] : PolishSegmenter.split(trimmed, maxChars: segmentLimit)
+        let handle = PolishRequestHandle()
+        if segments.count <= 1 {
+            let task = polish(
+                text: segments.first ?? trimmed, key: key, model: model, endpoint: endpoint,
+                provider: provider, options: options, glossary: glossary, session: session,
+                failure: failure, completion: completion
+            )
+            handle.track(task)
+            return task == nil ? nil : handle
+        }
+
+        let started = Date()
+        var results = Array<String?>(repeating: nil, count: segments.count)
+        var remaining = segments.count
+        var settled = false
+        var firstIssue: CloudFailure?
+
+        func finish(result: String?, issue: CloudFailure?) {
+            guard !settled, !handle.isCancelled else { return }
+            settled = true
+            let milliseconds = Int(Date().timeIntervalSince(started) * 1000)
+            if let result {
+                IMicLog.write("mac.polish", "segmented_ok provider=\(provider.rawValue) segments=\(segments.count) in=\(trimmed.count) out=\(result.count) ms=\(milliseconds)")
+                completion(result)
+            } else {
+                handle.cancel()
+                IMicLog.write("mac.polish", "segmented_fallback provider=\(provider.rawValue) segments=\(segments.count) in=\(trimmed.count) ms=\(milliseconds)")
+                failure?(issue ?? firstIssue ?? .service)
+                completion(nil)
+            }
+        }
+
+        func runSegment(_ index: Int, attempt: Int) {
+            guard !settled, !handle.isCancelled else { return }
+            var segmentIssue: CloudFailure?
+            let task = polish(
+                text: segments[index], key: key, model: model, endpoint: endpoint,
+                provider: provider, options: options, glossary: glossary, session: session,
+                failure: { issue in
+                    segmentIssue = issue
+                    if firstIssue == nil { firstIssue = issue }
+                },
+                completion: { polished in
+                    guard !settled, !handle.isCancelled else { return }
+                    if let polished {
+                        results[index] = polished
+                        remaining -= 1
+                        if remaining == 0 {
+                            let joined = PolishSegmenter.join(results.compactMap { $0 })
+                            finish(result: joined.isEmpty ? nil : joined, issue: nil)
+                        }
+                    } else if attempt == 0 {
+                        IMicLog.write("mac.polish", "segmented_retry index=\(index) chars=\(segments[index].count)")
+                        runSegment(index, attempt: 1)
+                    } else {
+                        finish(result: nil, issue: segmentIssue)
+                    }
+                }
+            )
+            handle.track(task)
+        }
+
+        for index in segments.indices {
+            runSegment(index, attempt: 0)
+        }
+        return handle
     }
 
     @discardableResult

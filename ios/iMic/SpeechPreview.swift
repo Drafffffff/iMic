@@ -2,6 +2,50 @@ import AVFoundation
 import Foundation
 import Speech
 
+/// 保护滚动分段与长停顿场景下的实时预览文本，避免 Apple Speech 在 endAudio()
+/// 或内部缓冲区重置时用较短结果覆盖已有前缀，造成编辑器里大段退格截断。
+enum SpeechPreviewSegmentPolicy {
+    enum Action: Equatable {
+        case accept
+        case keepExisting
+        case splitReset
+    }
+
+    static func commonPrefixCount(_ lhs: String, _ rhs: String) -> Int {
+        var count = 0
+        for (a, b) in zip(lhs, rhs) {
+            if a != b { break }
+            count += 1
+        }
+        return count
+    }
+
+    static func evaluate(current: String, incoming: String, ended: Bool) -> Action {
+        guard !incoming.isEmpty else { return .keepExisting }
+        guard !current.isEmpty else { return .accept }
+        let prefix = commonPrefixCount(current, incoming)
+        if ended {
+            if incoming.count >= current.count {
+                if current.count < 8 || prefix >= min(4, current.count) {
+                    return .accept
+                }
+                return .keepExisting
+            }
+            if current.count - incoming.count <= 4, prefix >= max(0, incoming.count - 4) {
+                return .accept
+            }
+            return .keepExisting
+        }
+        if current.count >= 20, incoming.count * 2 <= current.count, prefix < min(4, incoming.count) {
+            return .splitReset
+        }
+        if current.count >= 16, current.count - incoming.count > 12 {
+            return .keepExisting
+        }
+        return .accept
+    }
+}
+
 /// Apple Speech 只提供本地实时文字，最终正文仍由 Mac 的百炼模型生成。
 /// 每个 buffer 只属于一个滚动分段；上一段 endAudio 后继续排空，下一段立即接收音频。
 @MainActor
@@ -92,11 +136,36 @@ final class SpeechPreview {
                 if let result {
                     let text = result.bestTranscription.formattedString
                     if !text.isEmpty {
-                        segment.text = text
-                        segment.recognizedThrough = result.bestTranscription.segments
+                        let through = result.bestTranscription.segments
                             .map { $0.timestamp + $0.duration }.max() ?? 0
-                        self.failures = 0
-                        self.publish()
+                        switch SpeechPreviewSegmentPolicy.evaluate(
+                            current: segment.text,
+                            incoming: text,
+                            ended: segment.ended
+                        ) {
+                        case .accept:
+                            segment.text = text
+                            segment.recognizedThrough = max(segment.recognizedThrough, through)
+                            self.failures = 0
+                            self.publish()
+                        case .splitReset:
+                            let frozen = Segment(id: 0)
+                            frozen.text = segment.text
+                            frozen.ended = true
+                            frozen.completed = true
+                            if let index = self.segments.firstIndex(where: { $0 === segment }) {
+                                self.segments.insert(frozen, at: index)
+                            }
+                            IMicLog.write("iphone.preview", "speech segment=\(segment.id) preserved reset prefix=\(frozen.text.count) next=\(text.count)")
+                            segment.text = text
+                            segment.recognizedThrough = max(segment.recognizedThrough, through)
+                            self.failures = 0
+                            self.publish()
+                        case .keepExisting:
+                            IMicLog.write("iphone.preview", "speech segment=\(segment.id) ignored shrink \(segment.text.count)->\(text.count) ended=\(segment.ended)")
+                            segment.recognizedThrough = max(segment.recognizedThrough, through)
+                            self.failures = 0
+                        }
                     }
                 }
                 // 发布回调可能取消/替换整次录音。

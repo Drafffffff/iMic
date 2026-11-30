@@ -103,7 +103,7 @@ final class AppDelegate: NSObject, NSApplicationDelegate {
     let polishEffect = TextPolishEffect()
     var polishFinalChoice = PolishFinalChoice()
     var polishDeadlineWork: DispatchWorkItem?
-    var polishTask: URLSessionDataTask?
+    var polishTask: PolishRequestHandle?
     var bleFallbackCheck: NSButton!
     var pendingPreview = ""
     var previewWork: DispatchWorkItem?
@@ -924,9 +924,10 @@ final class AppDelegate: NSObject, NSApplicationDelegate {
             self.showCloudFailure(.network, provider: provider)
             self.choosePolishResult(session, raw: fallback, polished: nil, latency: latency)
         }
+        let deadlineSeconds = DeepSeekClient.hardDeadline(for: raw, options: options)
         polishDeadlineWork = deadline
-        DispatchQueue.main.asyncAfter(deadline: .now() + 10, execute: deadline)
-        polishTask = DeepSeekClient.polish(
+        DispatchQueue.main.asyncAfter(deadline: .now() + deadlineSeconds, execute: deadline)
+        polishTask = DeepSeekClient.polishLong(
             text: raw,
             key: polishKey,
             model: polishModel,
@@ -1299,17 +1300,27 @@ final class AppDelegate: NSObject, NSApplicationDelegate {
         if collapseSelection || deletingCharacters > 0 {
             // Delete only the computed session tail; compatibility mode relies on takeover monitors.
             // Unknown initial selections are collapsed with Right, never deleted.
+            // Pace large backspace bursts so Electron/Chromium targets do not drop deletes
+            // and leave an unpolished preview prefix before the final text.
             let key: CGKeyCode = collapseSelection ? 124 : 51
-            for _ in 0..<(collapseSelection ? 1 : deletingCharacters) {
+            let count = collapseSelection ? 1 : deletingCharacters
+            for index in 0..<count {
                 guard let down = CGEvent(keyboardEventSource: source, virtualKey: key, keyDown: true),
                       let up = CGEvent(keyboardEventSource: source, virtualKey: key, keyDown: false) else { return false }
                 down.flags = []
                 up.flags = []
                 down.postToPid(pid)
                 up.postToPid(pid)
+                if !collapseSelection, count > 12, (index + 1) % 12 == 0, index + 1 < count {
+                    usleep(2_000)
+                }
+            }
+            if !collapseSelection, count > 12, !text.isEmpty {
+                usleep(4_000)
             }
         }
         var chunk = ""
+        var postedChunks = 0
         func post() -> Bool {
             guard !chunk.isEmpty else { return true }
             let utf16 = Array(chunk.utf16)
@@ -1322,6 +1333,10 @@ final class AppDelegate: NSObject, NSApplicationDelegate {
             down.postToPid(pid)
             up.postToPid(pid)
             chunk = ""
+            postedChunks += 1
+            if postedChunks % 4 == 0 {
+                usleep(1_500)
+            }
             return true
         }
         for character in text {

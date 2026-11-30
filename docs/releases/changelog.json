@@ -1,5 +1,19 @@
 [
   {
+    "version": "1.5.2",
+    "date": "2026-12-01",
+    "zh": [
+      "Mac：超长语音改为按句分段并行润色并支持单段失败自动重试，确保前后每一段都完整润色、不再保留前半段语气词；同时放宽长文本润色超时与输出长度上限。",
+      "Mac：修复句中口语语气词「呢」（如「然后呢，」「这个呢，」）在润色去掉后被误判为问句并回退原文的问题；兼容模式大量退格时分批节流投递，避免前半段预览文字残留。",
+      "iPhone：修复连续录音超过 45 秒滚动分段时，实时预览被截断覆盖的问题。"
+    ],
+    "en": [
+      "Mac: long dictations now polish in parallel sentence chunks with automatic retry, keeping every section polished without leaving filler words in the first half, and scaling timeouts and token limits for long text.",
+      "Mac: fixed mid-sentence filler particles from triggering false question fallbacks after polish, and paced large backspace bursts in keyboard compatibility mode so unpolished preview prefixes are never left behind.",
+      "iPhone: fixed live preview truncation when continuous recording rotates past 45 seconds."
+    ]
+  },
+  {
     "version": "1.5.1",
     "date": "2026-11-25",
     "zh": [
