@@ -17,6 +17,7 @@ extension AppDelegate: NSMenuDelegate {
         menu.addItem(menuStatusItem)
         menuIssueAction = item(L10n.text("Open Settings"), #selector(performIssueAction)); menuIssueAction.isHidden = true
         menu.addItem(menuIssueAction)
+        menu.addItem(.separator())
         menuPolishItem = item(L10n.text("AI polish"), #selector(toggleMenuPolish)); menu.addItem(menuPolishItem)
         let modes = NSMenu(); modes.autoenablesItems = false
         menuModeItems = PolishMode.allCases.enumerated().map { index, mode in
@@ -27,10 +28,11 @@ extension AppDelegate: NSMenuDelegate {
         menu.addItem(.separator())
         menu.addItem(item(L10n.text("Open VoxChord"), #selector(show)))
         menu.addItem(item(L10n.text("Text History…"), #selector(showTextHistory), key: "y"))
-        menu.addItem(item(L10n.text("Settings…"), #selector(showSettings), key: ","))
-        menu.addItem(item(L10n.text("VoxChord website and help…"), #selector(openWebsite)))
-        menu.addItem(item(L10n.text("Check for updates…"), #selector(checkForUpdates)))
         menu.addItem(item(L10n.text("Pair a new iPhone…"), #selector(pairNewPhone)))
+        menu.addItem(item(L10n.text("Settings…"), #selector(showSettings), key: ","))
+        menu.addItem(.separator())
+        menu.addItem(item(L10n.text("Check for updates…"), #selector(checkForUpdates)))
+        menu.addItem(item(L10n.text("VoxChord website and help…"), #selector(openWebsite)))
         menu.addItem(.separator())
         menu.addItem(item(L10n.text("Quit VoxChord"), #selector(quit), key: "q"))
         statusMenu = menu

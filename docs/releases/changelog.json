@@ -1,5 +1,15 @@
 [
   {
+    "version": "1.5.3",
+    "date": "2026-12-01",
+    "zh": [
+      "Mac：整理任务栏状态菜单分组（状态 / 润色与模式 / 窗口与设备 / 更新与帮助 / 退出），并将设置窗口标签页调整为「通用 / 百炼 / 词库 / iPhone / 权限 / 高级」。"
+    ],
+    "en": [
+      "Mac: reorganized the menu bar status menu into clear sections and ordered Settings tabs so Vocabulary sits beside Model Studio and Advanced stays last."
+    ]
+  },
+  {
     "version": "1.5.2",
     "date": "2026-12-01",
     "zh": [

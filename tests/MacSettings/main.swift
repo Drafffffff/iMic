@@ -127,7 +127,7 @@ app.polishProviderPicker.selectItem(at: PolishProvider.allCases.firstIndex(of: .
 app.polishProviderPicker.sendAction(app.polishProviderPicker.action!, to: app.polishProviderPicker.target)
 check(DeepSeekConfiguration.provider == .deepseek, "Provider switches immediately without a key")
 settings.select(.advanced)
-let advanced = tabs.tabViewItems[4].viewController!.view
+let advanced = tabs.tabViewItems[SettingsPane.allCases.firstIndex(of: .advanced)!].viewController!.view
 check(allViews(advanced).compactMap { $0 as? NSTextField }.contains { $0.stringValue.contains(L10n.text("This provider has no valid Key. Polish will keep the original text.")) }, "Missing key warning stays visible")
 let customKeyField = allViews(advanced).compactMap { $0 as? SettingsField }.first { $0.id == "custom.key" }!
 let customModelField = allViews(advanced).compactMap { $0 as? SettingsField }.first { $0.id == "custom.model" }!
@@ -158,9 +158,9 @@ let menuMode = app.menuModeItems.first { $0.title == PolishMode.agent.title }!
 app.selectMenuMode(menuMode)
 check(DeepSeekConfiguration.options.mode == .agent && DeepSeekConfiguration.options.output == .japanese && DeepSeekConfiguration.options.tone == .rant, "Menu changes mode only, keeping tone and language")
 check(menuMode.state == .on && app.polishModeButtons.selectedSegment == 0, "Menu and settings checks agree")
-let settingsIndex = app.statusMenu.items.firstIndex { $0.title == L10n.text("Settings…") }!
-let websiteItem = app.statusMenu.items[settingsIndex + 1]
-check(websiteItem.title == L10n.text("VoxChord website and help…") && websiteItem.action == #selector(AppDelegate.openWebsite), "Website help follows settings in menu")
+let updatesIndex = app.statusMenu.items.firstIndex { $0.title == L10n.text("Check for updates…") }!
+let websiteItem = app.statusMenu.items[updatesIndex + 1]
+check(websiteItem.title == L10n.text("VoxChord website and help…") && websiteItem.action == #selector(AppDelegate.openWebsite), "Website help follows updates in menu")
 let websiteButton = allViews(advanced).compactMap { $0 as? NSButton }.first { $0.title == L10n.text("VoxChord website ↗") }
 check(websiteButton?.action == #selector(AppDelegate.openWebsite), "Advanced help shares the menu action")
 check(SetupLinks.website.absoluteString == "https://drafffffff.github.io/iMic/" + (L10n.isChinese ? "" : "en/"), "Shared website destination")
@@ -186,7 +186,8 @@ settings.window.makeKeyAndOrderFront(nil)
 let keyEvent = NSEvent.keyEvent(with: .keyDown, location: .zero, modifierFlags: .command,
     timestamp: 0, windowNumber: settings.window.windowNumber, context: nil,
     characters: "3", charactersIgnoringModifiers: "3", isARepeat: false, keyCode: 20)!
-check(settings.window.performKeyEquivalent(with: keyEvent) && tabs.selectedTabViewItemIndex == 2, "Command-3 selects iPhone using the real window keyboard handler")
+check(SettingsPane.allCases == [.general, .bailian, .vocabulary, .iphone, .permissions, .advanced], "Settings tabs place Vocabulary next to Model Studio and Advanced last")
+check(settings.window.performKeyEquivalent(with: keyEvent) && tabs.selectedTabViewItemIndex == 2, "Command-3 selects Vocabulary using the real window keyboard handler")
 let second = SettingsWindowCoordinator(app: app)
 check((second.window.contentViewController as! NSTabViewController).selectedTabViewItemIndex == 2, "Last selected tab persists")
 // Exercise NSEvent -> main menu -> field editor, with production discovery and mocked HTTP.
@@ -404,7 +405,7 @@ MacPreferences.defaults.removeObject(forKey: SetupWizard.completedKey)
 // Quit / termination draft confirmation callback and pair code rotation in Settings.
 settings.select(.iphone)
 settings.window.makeKeyAndOrderFront(nil)
-let iphonePane = tabs.tabViewItems[2].viewController!.view
+let iphonePane = tabs.tabViewItems[SettingsPane.allCases.firstIndex(of: .iphone)!].viewController!.view
 allViews(iphonePane).compactMap { $0 as? NSButton }.first { $0.title == L10n.text("Pair a new iPhone") }!.performClick(nil)
 let pairCodeField = allViews(iphonePane).compactMap { $0 as? NSTextField }.first { $0.identifier?.rawValue == "settingsPairCode" }!
 app.store.overrideCode("111222")
@@ -433,7 +434,7 @@ settings.window.makeKeyAndOrderFront(nil)
 RunLoop.main.run(until: Date().addingTimeInterval(0.1))
 check(app.vocabulary.fileURL == nil, "Preview vocabulary never touches disk")
 let vocab = settings.vocabularySettings!
-let vocabularyPane = tabs.tabViewItems[5].viewController!.view
+let vocabularyPane = tabs.tabViewItems[SettingsPane.allCases.firstIndex(of: .vocabulary)!].viewController!.view
 let vocabularyChecks = allViews(vocabularyPane).compactMap { $0 as? NSButton }
 check(vocabularyChecks.contains { $0.identifier?.rawValue == "vocabulary.recognition" && $0.state == .on }, "Recognition vocabulary defaults on")
 check(vocabularyChecks.contains { $0.identifier?.rawValue == "vocabulary.polish" && $0.state == .on }, "Polish glossary defaults on")
