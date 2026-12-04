@@ -24,7 +24,7 @@ final class SoundDesign {
     private var observer: NSObjectProtocol?
 
     var enabled: Bool {
-        UserDefaults.standard.object(forKey: Self.preferenceKey) as? Bool ?? true
+        UserDefaults.standard.object(forKey: Self.preferenceKey) as? Bool ?? false
     }
 
     private init() {
