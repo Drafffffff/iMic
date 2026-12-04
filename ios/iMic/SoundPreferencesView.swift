@@ -1,7 +1,7 @@
 import SwiftUI
 
 struct SoundPreferencesSection: View {
-    @AppStorage(SoundDesign.preferenceKey) private var enabled = true
+    @AppStorage(SoundDesign.preferenceKey) private var enabled = false
 
     var body: some View {
         VStack(alignment: .leading, spacing: 16) {
