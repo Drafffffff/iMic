@@ -49,7 +49,7 @@ case "$ARCH" in
   *) echo "不支持的 Mac 架构: $ARCH" >&2; exit 1 ;;
 esac
 
-mkdir -p "$APP/Contents/MacOS" "$APP/Contents/Resources" "$TOOLS"
+mkdir -p "$APP/Contents/MacOS" "$APP/Contents/Helpers" "$APP/Contents/Resources" "$TOOLS"
 
 python3 "$ROOT/tools/generate-l10n.py"
 cp -R "$ROOT/mac/Resources/"*.lproj "$APP/Contents/Resources/"
@@ -95,9 +95,17 @@ build_binary() {
     "$ROOT/mac/DockPresence.swift" \
     "$ROOT/mac/TextHistoryStore.swift" \
     "$ROOT/mac/TextHistoryWindow.swift" \
+    "$ROOT/mac/ExternalTextBridge.swift" \
+    "$ROOT/mac/QwenNoteBridge.swift" \
     "$ROOT/mac/MacExperience.swift" \
     "$ROOT/mac/Interface.swift" \
     "$ROOT/mac/main.swift" \
+    -o "$2"
+}
+
+build_qwennote_shim() {
+  swiftc -swift-version 5 -O -target "${1}-apple-macosx13.0" -sdk "$SDK" \
+    "$ROOT/tools/qwennote-shim.swift" \
     -o "$2"
 }
 
@@ -109,8 +117,14 @@ if [ "$ARCH" = universal ]; then
   lipo -create "$BIN_DIR/iMic-arm64" "$BIN_DIR/iMic-x86_64" -output "$APP/Contents/MacOS/iMic"
   lipo "$APP/Contents/MacOS/iMic" -verify_arch arm64
   lipo "$APP/Contents/MacOS/iMic" -verify_arch x86_64
+  build_qwennote_shim arm64 "$BIN_DIR/voxchord-qwennote-shim-arm64"
+  build_qwennote_shim x86_64 "$BIN_DIR/voxchord-qwennote-shim-x86_64"
+  lipo -create "$BIN_DIR/voxchord-qwennote-shim-arm64" "$BIN_DIR/voxchord-qwennote-shim-x86_64" -output "$APP/Contents/Helpers/voxchord-qwennote-shim"
+  lipo "$APP/Contents/Helpers/voxchord-qwennote-shim" -verify_arch arm64
+  lipo "$APP/Contents/Helpers/voxchord-qwennote-shim" -verify_arch x86_64
 else
   build_binary "$ARCH" "$APP/Contents/MacOS/iMic"
+  build_qwennote_shim "$ARCH" "$APP/Contents/Helpers/voxchord-qwennote-shim"
 fi
 
 cat > "$APP/Contents/Info.plist" <<PLIST

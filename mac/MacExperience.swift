@@ -25,6 +25,9 @@ extension AppDelegate: NSMenuDelegate {
             modes.addItem(value); return value
         }
         let mode = item(L10n.text("Conversion mode"), nil); mode.submenu = modes; menu.addItem(mode)
+        menuQwenNoteItem = item(L10n.text("QwenNote A2 input"), #selector(toggleMenuQwenNote))
+        menuQwenNoteItem.isHidden = true
+        menu.addItem(menuQwenNoteItem)
         menu.addItem(.separator())
         menu.addItem(item(L10n.text("Open VoxChord"), #selector(show)))
         menu.addItem(item(L10n.text("Text History…"), #selector(showTextHistory), key: "y"))
@@ -85,6 +88,9 @@ extension AppDelegate: NSMenuDelegate {
         for (index, item) in menuModeItems.enumerated() {
             item.state = PolishMode.allCases[index] == DeepSeekConfiguration.options.mode ? .on : .off
         }
+        let qwenStatus = preview == nil ? QwenNoteBridge.status() : .notInstalled
+        menuQwenNoteItem?.isHidden = qwenStatus == .notInstalled
+        menuQwenNoteItem?.state = qwenStatus == .active ? .on : .off
     }
 
     @objc func openWebsite() {
@@ -95,6 +101,27 @@ extension AppDelegate: NSMenuDelegate {
     @objc func toggleMenuPolish() {
         applyPolishPreferences(LinkPolishPreferences(enabled: !DeepSeekConfiguration.enabled,
             options: DeepSeekConfiguration.options), confirmingSave: false)
+    }
+    @objc func toggleMenuQwenNote() {
+        guard preview == nil else { return }
+        let target = QwenNoteBridge.status() != .active
+        DispatchQueue.global(qos: .userInitiated).async { [weak self] in
+            let failure: Error?
+            do {
+                try QwenNoteBridge.setEnabled(target)
+                failure = nil
+            } catch {
+                failure = error
+            }
+            DispatchQueue.main.async {
+                guard let self else { return }
+                self.refreshStatusMenu()
+                self.settingsCoordinator?.refreshQwenNoteState()
+                if let failure {
+                    self.setStatus(failure.localizedDescription, transient: true)
+                }
+            }
+        }
     }
     @objc func selectMenuMode(_ sender: NSMenuItem) {
         guard PolishMode.allCases.indices.contains(sender.tag) else { return }

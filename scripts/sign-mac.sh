@@ -24,6 +24,10 @@ if [ -d "$FRAMEWORK" ]; then
   # iMic is not sandboxed: both optional XPC services are removed when embedding.
   sign_code --force "${OPTIONS[@]}" --sign "$IDENTITY" "$FRAMEWORK"
 fi
+HELPER="$APP/Contents/Helpers/voxchord-qwennote-shim"
+if [ -f "$HELPER" ]; then
+  sign_code --force "${OPTIONS[@]}" --sign "$IDENTITY" --identifier com.drafffffff.imic.qwennote-shim "$HELPER"
+fi
 sign_code --force "${OPTIONS[@]}" --sign "$IDENTITY" --identifier com.drafffffff.imic \
   --entitlements "$ROOT/mac/iMic.entitlements" "$APP"
 codesign --verify --deep --strict "$APP"
