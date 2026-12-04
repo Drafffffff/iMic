@@ -1,7 +1,7 @@
 name: Deploy site
 on:
   push:
-    branches: [codex/ui-phosphor-wireframe]
+    branches: [main]
     paths: ['site/**', '.github/workflows/pages.yml', 'tools/check-site.py']
   workflow_dispatch:
 permissions:
