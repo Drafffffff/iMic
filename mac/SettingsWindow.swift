@@ -65,6 +65,8 @@ final class SettingsWindowCoordinator: NSObject, NSWindowDelegate {
     private var bluetoothStatus: NSTextField!
     private var updateChecks: NSButton?
     private var updateInstalls: NSButton?
+    private var qwenNoteCheck: NSButton?
+    private var qwenNoteHint: NSTextField?
     var loginCheck: NSButton!
     var loginHint: NSTextField!
     var loginSettingsButton: NSButton!
@@ -116,8 +118,8 @@ final class SettingsWindowCoordinator: NSObject, NSWindowDelegate {
         let first: SettingsPane = resolved(.bailian) == nil ? .bailian : .general
         select(SettingsPane(rawValue: defaults.string(forKey: "settings.selectedPane") ?? "") ?? first)
         observers.append(NotificationCenter.default.addObserver(forName: NSApplication.didBecomeActiveNotification,
-            object: NSApp, queue: .main) { [weak self] _ in self?.refreshPermissions(); self?.refreshLoginState() })
-        refreshCredentials(); refreshPermissions(); refreshLoginState()
+            object: NSApp, queue: .main) { [weak self] _ in self?.refreshPermissions(); self?.refreshLoginState(); self?.refreshQwenNoteState() })
+        refreshCredentials(); refreshPermissions(); refreshLoginState(); refreshQwenNoteState()
         window.center()
     }
     deinit { for token in observers { NotificationCenter.default.removeObserver(token) } }
@@ -133,6 +135,7 @@ final class SettingsWindowCoordinator: NSObject, NSWindowDelegate {
         if pane == .permissions { refreshPermissions() }
         if pane == .general { refreshLoginState(); refreshUpdates() }
         if pane == .vocabulary { vocabularySettings?.reload() }
+        if pane == .advanced { refreshQwenNoteState() }
         window.recalculateKeyViewLoop()
         resize()
     }
@@ -152,7 +155,7 @@ final class SettingsWindowCoordinator: NSObject, NSWindowDelegate {
         }
         window.setFrame(frame, display: true, animate: window.isVisible)
     }
-    func show() { refreshCredentials(); refreshPermissions(); refreshLoginState(); refreshUpdates(); resize() }
+    func show() { refreshCredentials(); refreshPermissions(); refreshLoginState(); refreshUpdates(); refreshQwenNoteState(); resize() }
 
     private func column(_ views: [NSView], spacing: CGFloat = 12) -> NSStackView {
         let stack = app!.column(views, spacing: spacing); stack.detachesHiddenViews = true
@@ -383,12 +386,64 @@ final class SettingsWindowCoordinator: NSObject, NSWindowDelegate {
         let fixed = app.label(ASRConfiguration.model, size: 11, color: .imicIvory, mono: true)
         fixed.isSelectable = true; fixed.setAccessibilityLabel(L10n.text("Recognition model (read-only)"))
         detectedService.font = .systemFont(ofSize: 11); detectedService.textColor = .imicMuted
+        let qwenCheck = NSButton(checkboxWithTitle: L10n.text("Take over QwenNote A2 voice input"), target: self, action: #selector(toggleQwenNote(_:)))
+        qwenCheck.font = .systemFont(ofSize: 12)
+        let qwenHint = note("")
+        qwenNoteCheck = qwenCheck
+        qwenNoteHint = qwenHint
         return column([detectedService, heading("POLISH SERVICE"), app.polishProviderPicker, providerWarning, profileSlot,
             app.divider(), heading("RECOGNITION"), fixed,
             field("asr.endpoint", L10n.text("Recognition service address"), app.endpoint.stringValue),
             note(L10n.text("Only Model Studio inference addresses are supported. Must match the Key's region or workspace.")),
+            app.divider(), heading("QWENNOTE A2"), qwenCheck, qwenHint,
             app.divider(), app.linkButton(L10n.text("Reopen setup…"), #selector(AppDelegate.showSetupAction)),
             app.linkButton(L10n.text("VoxChord website ↗"), #selector(AppDelegate.openWebsite))], spacing: 10)
+    }
+
+    func refreshQwenNoteState() {
+        guard let check = qwenNoteCheck, let hint = qwenNoteHint else { return }
+        let status: QwenNoteBridgeStatus = preview ? .notInstalled : QwenNoteBridge.status()
+        switch status {
+        case .notInstalled:
+            check.state = .off
+            check.isEnabled = false
+            hint.textColor = .imicMuted
+            hint.stringValue = L10n.text("qwnotecli not found. Install and sign in to qwnotecli first.")
+        case .inactive:
+            check.state = .off
+            check.isEnabled = true
+            hint.textColor = .imicMuted
+            hint.stringValue = L10n.text("Routes QwenNote A2 voice messages through VoxChord polish and typing. Disabling restores your previous CLI.")
+        case .active:
+            check.state = .on
+            check.isEnabled = true
+            hint.textColor = .imicMuted
+            hint.stringValue = L10n.text("Active · QwenNote A2 messages route directly into VoxChord without system notifications.")
+        }
+    }
+
+    @objc private func toggleQwenNote(_ sender: NSButton) {
+        guard !preview else { return }
+        let target = sender.state == .on
+        sender.isEnabled = false
+        DispatchQueue.global(qos: .userInitiated).async { [weak self] in
+            let failure: Error?
+            do {
+                try QwenNoteBridge.setEnabled(target)
+                failure = nil
+            } catch {
+                failure = error
+            }
+            DispatchQueue.main.async {
+                guard let self else { return }
+                self.refreshQwenNoteState()
+                self.app?.refreshStatusMenu()
+                if let failure, let hint = self.qwenNoteHint {
+                    hint.textColor = .systemOrange
+                    hint.stringValue = failure.localizedDescription
+                }
+            }
+        }
     }
 
     private var previewKeys: [PolishProvider: ResolvedCredential] = [

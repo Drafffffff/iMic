@@ -13718,6 +13718,118 @@
           }
         }
       }
+    },
+    "QwenNote A2 input": {
+      "localizations": {
+        "en": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "QwenNote A2 input"
+          }
+        },
+        "zh-Hans": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "QwenNote A2 语音输入"
+          }
+        }
+      }
+    },
+    "Take over QwenNote A2 voice input": {
+      "localizations": {
+        "en": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Take over QwenNote A2 voice input"
+          }
+        },
+        "zh-Hans": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "接管 QwenNote A2 语音输入"
+          }
+        }
+      }
+    },
+    "qwnotecli not found. Install and sign in to qwnotecli first.": {
+      "localizations": {
+        "en": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "qwnotecli not found. Install and sign in to qwnotecli first."
+          }
+        },
+        "zh-Hans": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "未检测到 qwnotecli，请先安装并登录 qwnotecli。"
+          }
+        }
+      }
+    },
+    "Routes QwenNote A2 voice messages through VoxChord polish and typing. Disabling restores your previous CLI.": {
+      "localizations": {
+        "en": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Routes QwenNote A2 voice messages through VoxChord polish and typing. Disabling restores your previous CLI."
+          }
+        },
+        "zh-Hans": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "开启后将 QwenNote A2 语音消息直接接入 VoxChord 润色并输入；关闭后自动恢复原有 CLI。"
+          }
+        }
+      }
+    },
+    "Active · QwenNote A2 messages route directly into VoxChord without system notifications.": {
+      "localizations": {
+        "en": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Active · QwenNote A2 messages route directly into VoxChord without system notifications."
+          }
+        },
+        "zh-Hans": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "已接管 · QwenNote A2 语音消息直接进入 VoxChord，并关闭系统通知。"
+          }
+        }
+      }
+    },
+    "Built-in QwenNote helper is missing from this VoxChord build.": {
+      "localizations": {
+        "en": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Built-in QwenNote helper is missing from this VoxChord build."
+          }
+        },
+        "zh-Hans": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "当前 VoxChord 构建缺少内置 QwenNote 桥接程序。"
+          }
+        }
+      }
+    },
+    "Unable to read qwnotecli configuration.": {
+      "localizations": {
+        "en": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Unable to read qwnotecli configuration."
+          }
+        },
+        "zh-Hans": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "无法读取 qwnotecli 配置文件。"
+          }
+        }
+      }
     }
   },
   "version": "1.0"

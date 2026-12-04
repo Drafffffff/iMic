@@ -46,6 +46,7 @@ final class AppDelegate: NSObject, NSApplicationDelegate {
     var menuStatusItem: NSMenuItem!
     var menuPolishItem: NSMenuItem!
     var menuModeItems: [NSMenuItem] = []
+    var menuQwenNoteItem: NSMenuItem!
     var menuIssueAction: NSMenuItem!
     let issueLabel = NSTextField(wrappingLabelWithString: "")
     var issueButton: NSButton!
@@ -135,6 +136,10 @@ final class AppDelegate: NSObject, NSApplicationDelegate {
     var lastPacketAt = Date()
     var stopAt: Date?
     var asr: BailianASR?
+    var externalTextBridge: ExternalTextBridge?
+    var externalSessionActive = false
+    var externalSessionNextID = -1
+    var externalTextCompletion: ((ExternalTextResponse) -> Void)?
     var gate = ShortClipGate()
     var targetPID: pid_t?
     var targetAppName: String?
@@ -248,6 +253,13 @@ final class AppDelegate: NSObject, NSApplicationDelegate {
 
         installLinkHandlers()
         link.start()
+        if !headless && preview == nil {
+            let bridge = ExternalTextBridge { [weak self] request, reply in
+                self?.submitExternalText(request, completion: reply)
+            }
+            bridge.start()
+            externalTextBridge = bridge
+        }
         presentLaunchWindows(needsSetup: shouldShowSetupOnLaunch())
         macUpdater.start()
 
@@ -270,6 +282,7 @@ final class AppDelegate: NSObject, NSApplicationDelegate {
         asr?.cancel()
         link.stop()
         bleBridge?.stop()
+        externalTextBridge?.stop()
     }
 
     // MARK: - Link
@@ -863,6 +876,101 @@ final class AppDelegate: NSObject, NSApplicationDelegate {
         if !phonePreviewActive { handleASRPreview(text, session: session) }
     }
 
+    private func submitExternalText(_ request: ExternalTextRequest, completion: @escaping (ExternalTextResponse) -> Void) {
+        let raw = request.text.trimmingCharacters(in: .whitespacesAndNewlines)
+        guard !raw.isEmpty else {
+            completion(ExternalTextResponse(
+                ok: false, pasted: false, targetApp: nil,
+                original: "", final: "", polishFallback: false, error: "empty"
+            ))
+            return
+        }
+        guard currentSession == nil, !inserting, !clearingInput else {
+            IMicLog.write("mac.external", "rejected busy source=\(request.source ?? "-")")
+            completion(ExternalTextResponse(
+                ok: false, pasted: false, targetApp: nil,
+                original: raw, final: "", polishFallback: false, error: "busy"
+            ))
+            return
+        }
+        let session = externalSessionNextID
+        externalSessionNextID -= 1
+        cancelPreview()
+        lastPreviewApplied = .distantPast
+        polishEffect.beginSession()
+        polishDeadlineWork?.cancel(); polishDeadlineWork = nil
+        polishTask?.cancel(); polishTask = nil
+        polishFinalChoice = PolishFinalChoice()
+        recognitionFinalReceived = false
+        asrPreviewActive = false
+        phonePreviewActive = false
+        confirmedTranscript = ""
+        committedInputText = ""
+        liveInputBlocked = false
+        inputMismatchSince = nil
+        inserting = false
+        clearCloudFailure()
+        currentSession = session
+        externalSessionActive = true
+        externalTextCompletion = completion
+        pairPanelVisible = false
+        frames = 0
+        samples = 0
+        broken = false
+        waitingForSeq = nil
+        pendingEndMessage = nil
+        startAt = Date()
+        lastPacketAt = Date()
+        stopAt = Date()
+        asr = nil
+        gate.reset()
+        transcriptText = ""
+        lastLatencyMS = 0
+        lastInsertSucceeded = false
+        targetPID = nil
+        targetAppName = nil
+        targetBundleID = nil
+        sessionPolish = nil
+        inputTarget = nil
+        targetIsTerminal = false
+        if let app = NSWorkspace.shared.frontmostApplication,
+           app.processIdentifier != getpid(),
+           app.bundleIdentifier != "art.malette.qwnoteworkbench" {
+            targetPID = app.processIdentifier
+            targetAppName = app.localizedName
+            targetBundleID = app.bundleIdentifier
+        }
+        if let targetPID { inputTarget = InputTarget.capture(pid: targetPID) }
+        targetIsTerminal = targetPID.map { InputTarget.looksLikeTerminal(pid: $0, element: inputTarget?.visualElement) } ?? false
+        IMicLog.write("mac.external", "intake session=\(session) source=\(request.source ?? "-") chars=\(raw.count) target=\(targetAppName ?? "-")")
+        sendGestureState()
+        // 当启用润色且目标支持流式输入时，先将原文落进输入框，给目标应用一帧渲染时间，
+        // 从而完整触发 TextPolishEffect 的下划线与荧光扫光替换动效。
+        if DeepSeekConfiguration.enabled, automatic.state == .on, !disableInput,
+           let target = inputTarget, target.allowsStreaming, targetPID != nil {
+            transcriptText = raw
+            refreshUI()
+            func beginExternalPolishAfterDraft(deadline: Date) {
+                guard self.currentSession == session else { return }
+                if let inserted = self.insert(raw) {
+                    IMicLog.write("mac.external", "draft typed=\(inserted) chars=\(self.committedInputText.count)")
+                    let renderDelay: TimeInterval = inserted ? 0.09 : 0
+                    DispatchQueue.main.asyncAfter(deadline: .now() + renderDelay) { [weak self] in
+                        guard let self, self.currentSession == session else { return }
+                        self.finishSession(session, text: raw, latency: 0)
+                    }
+                } else if Date() < deadline {
+                    self.scheduleInput { beginExternalPolishAfterDraft(deadline: deadline) }
+                } else {
+                    self.finishSession(session, text: raw, latency: 0)
+                }
+            }
+            beginExternalPolishAfterDraft(deadline: Date().addingTimeInterval(0.35))
+        } else {
+            finishSession(session, text: raw, latency: 0)
+        }
+    }
+
     private func finishSession(_ session: Int, text: String, latency: Double) {
         guard currentSession == session, !recognitionFinalReceived else { return }
         let raw = text.trimmingCharacters(in: .whitespacesAndNewlines)
@@ -1035,8 +1143,13 @@ final class AppDelegate: NSObject, NSApplicationDelegate {
             setStatus(L10n.text("No speech recognized"))
         }
         IMicLog.write("mac.session", "finish session=\(session) chars=\(clean.count) latency_ms=\(Int(latency)) pasted=\(pasted) frames=\(frames) samples=\(samples)")
-        recordHistory(original: recognitionFinalReceived ? confirmedTranscript : clean, final: clean,
+        let rawOriginal = recognitionFinalReceived ? confirmedTranscript : clean
+        recordHistory(original: rawOriginal, final: clean,
                       outcome: pasted ? .typed : .kept)
+        let wasExternal = externalSessionActive
+        let externalCallback = externalTextCompletion
+        externalSessionActive = false
+        externalTextCompletion = nil
         inserting = false
         polishEffect.finishDelivery(succeeded: pasted, finalText: clean,
                                     verified: inputTarget?.requiresConfirmation == true)
@@ -1054,13 +1167,25 @@ final class AppDelegate: NSObject, NSApplicationDelegate {
         lastLatencyMS = latency
         lastInsertSucceeded = pasted
         refreshCloudFailure()
-        link.send(.result(
-            session: session,
-            text: clean,
-            latency: latency,
-            pasted: pasted,
-            target: target
-        ))
+        if wasExternal {
+            externalCallback?(ExternalTextResponse(
+                ok: true,
+                pasted: pasted,
+                targetApp: target,
+                original: rawOriginal,
+                final: clean,
+                polishFallback: polishFallback,
+                error: nil
+            ))
+        } else {
+            link.send(.result(
+                session: session,
+                text: clean,
+                latency: latency,
+                pasted: pasted,
+                target: target
+            ))
+        }
         sendGestureState()
         if headless {
             emit("RESULT_BEGIN")
@@ -1102,6 +1227,16 @@ final class AppDelegate: NSObject, NSApplicationDelegate {
         recordHistory(original: confirmedTranscript.isEmpty ? recovered : confirmedTranscript,
                       final: recovered, outcome: .failed)
         currentSession = nil
+        if externalSessionActive {
+            let callback = externalTextCompletion
+            externalSessionActive = false
+            externalTextCompletion = nil
+            callback?(ExternalTextResponse(
+                ok: false, pasted: false, targetApp: targetAppName,
+                original: confirmedTranscript, final: recovered,
+                polishFallback: polishFallback, error: message
+            ))
+        }
         inputTarget = nil
         inserting = false
         broken = true
@@ -1624,6 +1759,7 @@ final class AppDelegate: NSObject, NSApplicationDelegate {
         asr?.cancel()
         link.stop()
         bleBridge?.stop()
+        externalTextBridge?.stop()
         NSApp.terminate(nil)
     }
 

@@ -30,6 +30,7 @@
 "Accessibility permission is required for gestures" = "Accessibility permission is required for gestures";
 "Accessibility permission required" = "Accessibility permission required";
 "Active app changed · Text kept" = "Active app changed · Text kept";
+"Active · QwenNote A2 messages route directly into VoxChord without system notifications." = "Active · QwenNote A2 messages route directly into VoxChord without system notifications.";
 "Add" = "Add";
 "Add a term" = "Add a term";
 "Advanced" = "Advanced";
@@ -68,6 +69,7 @@
 "Bluetooth has limited bandwidth. Long recordings may keep uploading after release. Use the local network on the same Wi-Fi for faster transfers." = "Bluetooth has limited bandwidth. Long recordings may keep uploading after release. Use the local network on the same Wi-Fi for faster transfers.";
 "Bluetooth has lower bandwidth. Long recordings may keep uploading." = "Bluetooth has lower bandwidth. Long recordings may keep uploading.";
 "Bluetooth · Encrypted" = "Bluetooth · Encrypted";
+"Built-in QwenNote helper is missing from this VoxChord build." = "Built-in QwenNote helper is missing from this VoxChord build.";
 "Cancel" = "Cancel";
 "Cancel session and forget" = "Cancel session and forget";
 "Cancel session and switch" = "Cancel session and switch";
@@ -508,6 +510,7 @@
 "Pull up to delete a character" = "Pull up to delete a character";
 "Pull up to delete. Slide left or right to move the cursor." = "Pull up to delete. Slide left or right to move the cursor.";
 "Quit VoxChord" = "Quit VoxChord";
+"QwenNote A2 input" = "QwenNote A2 input";
 "Reading Mac preferences" = "Reading Mac preferences";
 "Real microphone" = "Real microphone";
 "Rebuild audio route" = "Rebuild audio route";
@@ -567,6 +570,7 @@
 "Returned to foreground" = "Returned to foreground";
 "Route details show the last active session check. Copy diagnostics to include port IDs." = "Route details show the last active session check. Copy diagnostics to include port IDs.";
 "Route rebuilt. Speak to check the level." = "Route rebuilt. Speak to check the level.";
+"Routes QwenNote A2 voice messages through VoxChord polish and typing. Disabling restores your previous CLI." = "Routes QwenNote A2 voice messages through VoxChord polish and typing. Disabling restores your previous CLI.";
 "Sarcastic" = "Sarcastic";
 "Save" = "Save";
 "Saved only on this Mac. Never uploaded." = "Saved only on this Mac. Never uploaded.";
@@ -630,6 +634,7 @@
 "Synthetic test · Not a real recording" = "Synthetic test · Not a real recording";
 "System audio input is unavailable. Try playing any audio, then record again." = "System audio input is unavailable. Try playing any audio, then record again.";
 "System permissions" = "System permissions";
+"Take over QwenNote A2 voice input" = "Take over QwenNote A2 voice input";
 "Tap Start using VoxChord to request Microphone access (required), then Speech Recognition access (optional, for live preview on your phone)." = "Tap Start using VoxChord to request Microphone access (required), then Speech Recognition access (optional, for live preview on your phone).";
 "Tap a Mac, then confirm with the pairing code in its window." = "Tap a Mac, then confirm with the pairing code in its window.";
 "Term" = "Term";
@@ -700,6 +705,7 @@
 "Typing in 3 seconds. Click the target text field." = "Typing in 3 seconds. Click the target text field.";
 "Typing permission has not taken effect" = "Typing permission has not taken effect";
 "US (Virginia)" = "US (Virginia)";
+"Unable to read qwnotecli configuration." = "Unable to read qwnotecli configuration.";
 "Undo" = "Undo";
 "Unknown app" = "Unknown app";
 "Unknown link frame type" = "Unknown link frame type";
@@ -765,6 +771,7 @@
 "https://workspace.ap-southeast-1.maas.aliyuncs.com/compatible-mode/v1" = "https://workspace.ap-southeast-1.maas.aliyuncs.com/compatible-mode/v1";
 "iPhone disconnected" = "iPhone disconnected";
 "macOS could not find this app's login item. Reopen VoxChord from Applications." = "macOS could not find this app's login item. Reopen VoxChord from Applications.";
+"qwnotecli not found. Install and sign in to qwnotecli first." = "qwnotecli not found. Install and sign in to qwnotecli first.";
 "the active app" = "the active app";
 "○ Waiting for your iPhone" = "○ Waiting for your iPhone";
 "● Connected to %@" = "● Connected to %@";

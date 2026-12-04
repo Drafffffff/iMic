@@ -12,7 +12,7 @@ source=(root/'mac/main.swift').read_text().split('// MARK: - Entry point')[0]
 (work/'AppDelegate.swift').write_text(source)
 # Use the production build's source list, rather than maintaining a second UI list.
 paths=re.findall(r'"\$ROOT/([^"\n]+\.swift)"', (root/'scripts/build-mac.sh').read_text())
-paths=[str(root/p) if p!='mac/main.swift' else str(work/'AppDelegate.swift') for p in paths if p!='tools/icon.swift']
+paths=[str(root/p) if p!='mac/main.swift' else str(work/'AppDelegate.swift') for p in paths if not p.startswith('tools/')]
 (work/'sources.txt').write_text('\n'.join(paths)+'\n')
 PY
 SOURCES=()

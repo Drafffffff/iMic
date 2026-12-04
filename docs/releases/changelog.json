@@ -1,5 +1,15 @@
 [
   {
+    "version": "1.5.4",
+    "date": "2026-12-04",
+    "zh": [
+      "Mac：内置本机同用户外部文本入口（external.sock）与 QwenNote A2 语音输入一键接管开关，支持直接复用 VoxChord 的 AI 润色、词库、下划线/扫光动效与文本历史，并自动关闭重复系统通知；关闭开关后自动恢复原有 CLI 配置。"
+    ],
+    "en": [
+      "Mac: added a local same-user external text socket and built-in one-click QwenNote A2 voice input takeover, routing A2 voice messages through VoxChord polish, custom vocabulary, highlight animations and text history while suppressing duplicate system notifications and restoring the previous CLI when disabled."
+    ]
+  },
+  {
     "version": "1.5.3",
     "date": "2026-12-01",
     "zh": [

@@ -30,6 +30,7 @@
 "Accessibility permission is required for gestures" = "需要辅助功能权限才能执行手势";
 "Accessibility permission required" = "需要辅助功能权限";
 "Active app changed · Text kept" = "前台应用已变化 · 文字已保留";
+"Active · QwenNote A2 messages route directly into VoxChord without system notifications." = "已接管 · QwenNote A2 语音消息直接进入 VoxChord，并关闭系统通知。";
 "Add" = "添加";
 "Add a term" = "添加词条";
 "Advanced" = "高级";
@@ -68,6 +69,7 @@
 "Bluetooth has limited bandwidth. Long recordings may keep uploading after release. Use the local network on the same Wi-Fi for faster transfers." = "蓝牙带宽有限，长录音松手后仍需补传。建议在同一 Wi-Fi 下改用局域网。";
 "Bluetooth has lower bandwidth. Long recordings may keep uploading." = "蓝牙带宽较低，长录音可能需要补传。";
 "Bluetooth · Encrypted" = "蓝牙 · 加密";
+"Built-in QwenNote helper is missing from this VoxChord build." = "当前 VoxChord 构建缺少内置 QwenNote 桥接程序。";
 "Cancel" = "取消";
 "Cancel session and forget" = "取消语音并删除";
 "Cancel session and switch" = "取消语音并切换";
@@ -508,6 +510,7 @@
 "Pull up to delete a character" = "上拉删除一字";
 "Pull up to delete. Slide left or right to move the cursor." = "向上拉弦删除；左右滑动移动光标";
 "Quit VoxChord" = "退出 VoxChord";
+"QwenNote A2 input" = "QwenNote A2 语音输入";
 "Reading Mac preferences" = "正在读取 Mac 偏好";
 "Real microphone" = "真实麦克风";
 "Rebuild audio route" = "重建音频通路";
@@ -567,6 +570,7 @@
 "Returned to foreground" = "返回前台";
 "Route details show the last active session check. Copy diagnostics to include port IDs." = "路由信息来自最近一次会话激活检查。复制诊断信息可包含端口 ID。";
 "Route rebuilt. Speak to check the level." = "路由已重建，请说话检查电平。";
+"Routes QwenNote A2 voice messages through VoxChord polish and typing. Disabling restores your previous CLI." = "开启后将 QwenNote A2 语音消息直接接入 VoxChord 润色并输入；关闭后自动恢复原有 CLI。";
 "Sarcastic" = "阴阳怪气";
 "Save" = "保存";
 "Saved only on this Mac. Never uploaded." = "仅保存在这台 Mac 上，不会上传。";
@@ -630,6 +634,7 @@
 "Synthetic test · Not a real recording" = "合成测试 · 非真实录音";
 "System audio input is unavailable. Try playing any audio, then record again." = "系统音频输入异常，请播放任意一段声音后再尝试录音。";
 "System permissions" = "系统权限";
+"Take over QwenNote A2 voice input" = "接管 QwenNote A2 语音输入";
 "Tap Start using VoxChord to request Microphone access (required), then Speech Recognition access (optional, for live preview on your phone)." = "点「开始使用」后，系统会依次请求麦克风权限（必需）和语音识别权限（用于手机上的实时预览，可以拒绝）。";
 "Tap a Mac, then confirm with the pairing code in its window." = "点击 Mac 后，按窗口里的配对码确认。";
 "Term" = "词条";
@@ -700,6 +705,7 @@
 "Typing in 3 seconds. Click the target text field." = "3 秒后输入，请点击目标文本框";
 "Typing permission has not taken effect" = "输入授权尚未生效";
 "US (Virginia)" = "美国（弗吉尼亚）";
+"Unable to read qwnotecli configuration." = "无法读取 qwnotecli 配置文件。";
 "Undo" = "撤销";
 "Unknown app" = "未知应用";
 "Unknown link frame type" = "链路帧类型未知";
@@ -765,6 +771,7 @@
 "https://workspace.ap-southeast-1.maas.aliyuncs.com/compatible-mode/v1" = "https://业务空间.cn-beijing.maas.aliyuncs.com/compatible-mode/v1";
 "iPhone disconnected" = "iPhone 已断开";
 "macOS could not find this app's login item. Reopen VoxChord from Applications." = "系统未找到此应用的登录项，请从「应用程序」重新打开 VoxChord。";
+"qwnotecli not found. Install and sign in to qwnotecli first." = "未检测到 qwnotecli，请先安装并登录 qwnotecli。";
 "the active app" = "当前应用";
 "○ Waiting for your iPhone" = "○ 等待 iPhone 连接";
 "● Connected to %@" = "● 已连接 %@";
