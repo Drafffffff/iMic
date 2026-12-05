@@ -1,5 +1,19 @@
 [
   {
+    "version": "1.5.7",
+    "date": "2026-12-05",
+    "zh": [
+      "Mac：修复 WKWebView / WebKit2 / Tauri 等网页输入框连发退格丢键导致的初稿残留与尾字截断问题，改为润色完成后一次性分块节流（8ms）投递；Electron 编辑器保持原有流式预览与扫光。",
+      "Mac：修复主窗口「已输入」状态区在切换显示时向上溢出覆盖顶部 VoxChord 标题栏的布局重叠问题。",
+      "更新源：修复自动更新弹窗中 Markdown 更新说明未渲染的问题，改为安全 HTML 排版展示。"
+    ],
+    "en": [
+      "Mac: fixed dropped backspaces and truncated tails inside WKWebView, WebKit2, and Tauri web inputs by delivering the final polished text once with 8ms chunk pacing, while keeping Electron streaming intact.",
+      "Mac: fixed an Auto Layout overlap where the main window status area could cover the top VoxChord header after toggling visibility.",
+      "Updater: release notes in the update dialog now render Markdown into styled HTML instead of raw plain text."
+    ]
+  },
+  {
     "version": "1.5.6",
     "date": "2026-12-05",
     "zh": [
