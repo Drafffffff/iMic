@@ -217,7 +217,7 @@ final class InputTarget {
     }
     private var pendingReplacement: PendingReplacement?
 
-    static func initialMode(bundleIdentifier: String?, electron: Bool = false, canObserveRange: Bool) -> Mode {
+    static func initialMode(bundleIdentifier: String?, electron: Bool = false, webArea: Bool = false, canObserveRange: Bool) -> Mode {
         // Otty exposes a rendered screen, not the TUI editor cursor. Codex's
         // rich-text composer advertises range support but AX tail selection can
         // leave a visible selection/formatting popover when replacement fails.
@@ -225,12 +225,35 @@ final class InputTarget {
         // AXManualAccessibility is on, which the polish sweep requests; their
         // Monaco/rich-text inputs move the real caret asynchronously, so AX tail
         // edits land in the wrong place and leave stray text after the result.
+        // WKWebView (WebKit2) and Tauri web areas share the same multi-process
+        // async IPC caret race between the UI and WebContent processes.
         // Choose compatibility before any range mutation, not after a timeout.
-        if electron { return .keyboard }
+        if electron || webArea { return .keyboard }
         switch bundleIdentifier {
-        case "io.appmakes.otty", "com.openai.codex": return .keyboard
+        case "io.appmakes.otty", "com.openai.codex", "com.industryai.duiyoudakaifa": return .keyboard
         default: return canObserveRange ? .verifiedRange : .keyboard
         }
+    }
+
+    static func isInsideWebArea(_ element: AXUIElement?) -> Bool {
+        var current = element
+        var depth = 0
+        while let node = current, depth < 24 {
+            var role: CFTypeRef?
+            if AXUIElementCopyAttributeValue(node, kAXRoleAttribute as CFString, &role) == .success,
+               role as? String == "AXWebArea" {
+                return true
+            }
+            var parent: CFTypeRef?
+            guard AXUIElementCopyAttributeValue(node, kAXParentAttribute as CFString, &parent) == .success,
+                  let parentElement = parent,
+                  CFGetTypeID(parentElement) == AXUIElementGetTypeID() else {
+                return false
+            }
+            current = unsafeBitCast(parentElement, to: AXUIElement.self)
+            depth += 1
+        }
+        return false
     }
 
     static func isElectron(_ bundleURL: URL?) -> Bool {
@@ -271,7 +294,9 @@ final class InputTarget {
         let application = NSRunningApplication(processIdentifier: pid)
         return InputTarget(pid: pid, element: element, initialSelection: selection,
                            mode: initialMode(bundleIdentifier: application?.bundleIdentifier,
-                                             electron: isElectron(application?.bundleURL), canObserveRange: canObserve),
+                                             electron: isElectron(application?.bundleURL),
+                                             webArea: isInsideWebArea(element),
+                                             canObserveRange: canObserve),
                            replacesSelectionDirectly: canReplace)
     }
 

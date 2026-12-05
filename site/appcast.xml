@@ -2,6 +2,43 @@
 <rss xmlns:sparkle="http://www.andymatuschak.org/xml-namespaces/sparkle" version="2.0">
   <channel>
     <item>
+      <title>VoxChord 1.5.6 (14)</title>
+      <pubDate>Sat, 05 Dec 2026 09:23:44 GMT</pubDate>
+      <sparkle:version>14</sparkle:version>
+      <sparkle:shortVersionString>1.5.6</sparkle:shortVersionString>
+      <sparkle:minimumSystemVersion>13.0</sparkle:minimumSystemVersion>
+      <description>&lt;pre&gt;# VoxChord 1.5.6
+
+## 主要更新
+
+### Mac
+
+- **修复 WKWebView / WebKit2 输入框流式替换错位与残留**：`WKWebView`（WebKit2）与 Tauri 等 Web 页面输入框虽然对外声明支持 AX 范围接口，但 UI 进程与 WebContent 进程之间为异步 IPC，在流式修正或润色替换时容易发生选区竞态，导致文字落位偏移与尾字残留。现在会在捕获聚焦元素时自动检测祖先节点是否包含 `AXWebArea`（并对 `com.industryai.duiyoudakaifa` 做定向兜底），统一走键盘兼容模式彻底根治该问题。
+
+iPhone 端无代码变更，继续使用正在 App Store 审核中的 1.5.4（build 14）。
+
+## 下载与安装
+
+- **macOS 13+**：`VoxChord-1.5.6-macOS-universal.dmg`，支持 Apple Silicon 与 Intel，使用 Developer ID 签名并通过 Apple 公证。已安装的 Mac 客户端会通过自动更新收到本版本。
+- **iPhone / iOS 17+**：[App Store](https://apps.apple.com/app/id6829771739)。
+- **自行签名安装**：`iMic-1.5.6-iOS-unsigned.ipa` 是未签名真机包，需使用自己的 Apple ID 或开发团队重新签名，不能直接点击安装。
+- **校验**：安装包与 `SHA256SUMS.txt` 放在同一目录，执行 `shasum -a 256 -c SHA256SUMS.txt`。
+- 完整源码对应本 Release 的 `v1.5.6` 标签。
+
+## 构建
+
+- Mac：1.5.6（14）。
+- iOS：源码营销版本同步为 1.5.6，本次更新仅涉及 Mac 端，不覆盖正在审核的 iOS 1.5.4（14）。
+
+## 验证
+
+- `./scripts/test-input.sh`：输入范围与 `AXWebArea` / `WKWebView` 兼容模式测试全部通过。
+- `./scripts/test-l10n.sh`：双语键、占位符与白名单校验通过。
+- `python3 tools/check-site.py`：官网页面与预算校验通过。
+&lt;/pre&gt;</description>
+      <enclosure url="https://github.com/Drafffffff/iMic/releases/download/v1.5.6/VoxChord-1.5.6-macOS-universal.dmg" length="3184778" type="application/octet-stream" sparkle:edSignature="xY1dVmGDYyJg1mfxfOotB+F2jBRvqvv9wT9kU3a72Ojaj4ErqkdzF33hAqMTnDcRLduMLZncibutpi+GpRyOAg==" />
+    </item>
+    <item>
       <title>VoxChord 1.5.5 (13)</title>
       <pubDate>Sat, 05 Dec 2026 07:36:57 GMT</pubDate>
       <sparkle:version>13</sparkle:version>
