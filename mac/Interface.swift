@@ -313,18 +313,20 @@ extension AppDelegate {
 
         // Stage
         emptyMark.image = MicBrand.logo(size: 42)
-        emptyMark.imageScaling = .scaleProportionallyUpOrDown
+        emptyMark.imageAlignment = .alignLeft
+        emptyMark.imageScaling = .scaleProportionallyDown
         emptyMark.translatesAutoresizingMaskIntoConstraints = false
-        NSLayoutConstraint.activate([
-            emptyMark.widthAnchor.constraint(equalToConstant: 46),
-            emptyMark.heightAnchor.constraint(equalToConstant: 46)
-        ])
+        emptyMark.heightAnchor.constraint(equalToConstant: 46).isActive = true
         stageTitle.font = .systemFont(ofSize: 20, weight: .semibold)
         stageTitle.textColor = .imicIvory
+        stageTitle.setContentHuggingPriority(.required, for: .vertical)
+        stageTitle.setContentCompressionResistancePriority(.required, for: .vertical)
         stageHint.font = .systemFont(ofSize: 12)
         stageHint.textColor = .imicMuted
         stageHint.maximumNumberOfLines = 2
         stageHint.lineBreakMode = .byWordWrapping
+        stageHint.setContentHuggingPriority(.required, for: .vertical)
+        stageHint.setContentCompressionResistancePriority(.required, for: .vertical)
 
         transcript.isEditable = false
         transcript.isSelectable = true
@@ -345,7 +347,9 @@ extension AppDelegate {
         resultScroll.drawsBackground = false
         resultScroll.borderType = .noBorder
         resultScroll.translatesAutoresizingMaskIntoConstraints = false
-        resultScroll.heightAnchor.constraint(greaterThanOrEqualToConstant: 168).isActive = true
+        resultScroll.setContentHuggingPriority(.init(1), for: .vertical)
+        resultScroll.setContentCompressionResistancePriority(.defaultLow, for: .vertical)
+        resultScroll.heightAnchor.constraint(greaterThanOrEqualToConstant: 120).isActive = true
 
         meter.translatesAutoresizingMaskIntoConstraints = false
         meter.setContentHuggingPriority(.init(1), for: .horizontal)
@@ -365,15 +369,12 @@ extension AppDelegate {
         activityHint.textColor = .imicMuted
         let activityDetails = row([elapsedLabel, spinner, activityHint], spacing: 10)
         activityRow = column([meter, activityDetails], spacing: 8)
+        activityRow.alignment = .width
         activityRow.detachesHiddenViews = true
-        fullWidth(meter, in: activityRow)
-        fullWidth(activityDetails, in: activityRow)
 
         stageStack = column([emptyMark, stageTitle, stageHint, resultScroll, activityRow], spacing: 12)
-        stageStack.heightAnchor.constraint(greaterThanOrEqualToConstant: 320).isActive = true
-        for view in [stageTitle, stageHint, resultScroll, activityRow!] as [NSView] {
-            fullWidth(view, in: stageStack)
-        }
+        stageStack.alignment = .width
+        stageStack.detachesHiddenViews = true
 
         issueLabel.font = .systemFont(ofSize: 11); issueLabel.textColor = .imicMuted
         issueLabel.preferredMaxLayoutWidth = 275
@@ -404,18 +405,64 @@ extension AppDelegate {
         permissionSpacer.setContentHuggingPriority(.defaultLow, for: .horizontal)
         permissionRow = row([permissionState, permissionSpacer, permissionButton], spacing: 10)
 
-        let flexible = NSView()
-        flexible.setContentHuggingPriority(.init(1), for: .vertical)
-        flexible.heightAnchor.constraint(greaterThanOrEqualToConstant: 0).isActive = true
-        let stack = column([
-            header, cueView!, waitingPanel, pairPanel, firstPairSteps, stageStack, flexible, issueRow!, controlsRow!, permissionRow!
-        ], spacing: 16)
-        stack.detachesHiddenViews = true
-        attach(stack, to: content, inset: 26, top: 46)
-        for view in [header, cueView!, waitingPanel, pairPanel, firstPairSteps, stageStack, issueRow!, controlsRow!, permissionRow!] as [NSView] {
-            fullWidth(view, in: stack)
-        }
-        flexible.widthAnchor.constraint(equalTo: stack.widthAnchor).isActive = true
+        // Pin fixed header, isolated body container, and footer separately so
+        // hiding/showing stageStack or resultScroll can never overlap the header.
+        header.translatesAutoresizingMaskIntoConstraints = false
+        cueView.translatesAutoresizingMaskIntoConstraints = false
+        let bodyContainer = NSView()
+        bodyContainer.translatesAutoresizingMaskIntoConstraints = false
+        bodyContainer.clipsToBounds = true
+
+        let onboardingStack = column([waitingPanel, pairPanel, firstPairSteps], spacing: 16)
+        onboardingStack.alignment = .width
+        onboardingStack.detachesHiddenViews = true
+        onboardingStack.translatesAutoresizingMaskIntoConstraints = false
+
+        stageStack.translatesAutoresizingMaskIntoConstraints = false
+
+        let footerStack = column([issueRow!, controlsRow!, permissionRow!], spacing: 12)
+        footerStack.alignment = .width
+        footerStack.detachesHiddenViews = true
+        footerStack.translatesAutoresizingMaskIntoConstraints = false
+        footerStack.setContentHuggingPriority(.required, for: .vertical)
+        footerStack.setContentCompressionResistancePriority(.required, for: .vertical)
+
+        content.addSubview(header)
+        content.addSubview(cueView)
+        content.addSubview(bodyContainer)
+        content.addSubview(footerStack)
+        bodyContainer.addSubview(onboardingStack)
+        bodyContainer.addSubview(stageStack)
+
+        NSLayoutConstraint.activate([
+            header.topAnchor.constraint(equalTo: content.topAnchor, constant: 46),
+            header.leadingAnchor.constraint(equalTo: content.leadingAnchor, constant: 26),
+            header.trailingAnchor.constraint(equalTo: content.trailingAnchor, constant: -26),
+            header.heightAnchor.constraint(equalToConstant: 28),
+
+            cueView.topAnchor.constraint(equalTo: header.bottomAnchor, constant: 14),
+            cueView.leadingAnchor.constraint(equalTo: content.leadingAnchor, constant: 26),
+            cueView.trailingAnchor.constraint(equalTo: content.trailingAnchor, constant: -26),
+
+            footerStack.leadingAnchor.constraint(equalTo: content.leadingAnchor, constant: 26),
+            footerStack.trailingAnchor.constraint(equalTo: content.trailingAnchor, constant: -26),
+            footerStack.bottomAnchor.constraint(equalTo: content.bottomAnchor, constant: -20),
+
+            bodyContainer.topAnchor.constraint(equalTo: cueView.bottomAnchor, constant: 16),
+            bodyContainer.leadingAnchor.constraint(equalTo: content.leadingAnchor, constant: 26),
+            bodyContainer.trailingAnchor.constraint(equalTo: content.trailingAnchor, constant: -26),
+            bodyContainer.bottomAnchor.constraint(equalTo: footerStack.topAnchor, constant: -12),
+
+            onboardingStack.topAnchor.constraint(equalTo: bodyContainer.topAnchor),
+            onboardingStack.leadingAnchor.constraint(equalTo: bodyContainer.leadingAnchor),
+            onboardingStack.trailingAnchor.constraint(equalTo: bodyContainer.trailingAnchor),
+            onboardingStack.bottomAnchor.constraint(lessThanOrEqualTo: bodyContainer.bottomAnchor),
+
+            stageStack.topAnchor.constraint(equalTo: bodyContainer.topAnchor),
+            stageStack.leadingAnchor.constraint(equalTo: bodyContainer.leadingAnchor),
+            stageStack.trailingAnchor.constraint(equalTo: bodyContainer.trailingAnchor),
+            stageStack.bottomAnchor.constraint(equalTo: bodyContainer.bottomAnchor)
+        ])
 
         buildSettings()
         refreshUI()
