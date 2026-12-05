@@ -1,5 +1,15 @@
 [
   {
+    "version": "1.5.5",
+    "date": "2026-12-05",
+    "zh": [
+      "Mac：新增「说『发送』直接发送」语音指令（状态栏菜单可随时开关），单独说出「发送」或「发送消息」时跳过润色并直接向当前应用投递回车键发送，同时支持 iPhone 语音与 QwenNote A2 外部输入。"
+    ],
+    "en": [
+      "Mac: added a toggleable menu bar voice send command that skips polish and sends Return directly when the entire utterance is the send command, supporting both iPhone dictation and QwenNote A2 input."
+    ]
+  },
+  {
     "version": "1.5.4",
     "date": "2026-12-04",
     "zh": [

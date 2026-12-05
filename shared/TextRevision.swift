@@ -83,3 +83,13 @@ enum TypedTextSafety {
         }
     }
 }
+
+public enum VoiceSendCommand {
+    public static let phrases: Set<String> = ["发送", "发送消息"]
+    private static let trimCharacters = CharacterSet.whitespacesAndNewlines
+        .union(CharacterSet(charactersIn: "。.,，、!！?？:：;；\"'“”‘’「」『』（）()"))
+
+    public static func matches(_ text: String) -> Bool {
+        phrases.contains(text.trimmingCharacters(in: trimCharacters))
+    }
+}

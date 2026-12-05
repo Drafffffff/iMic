@@ -46,6 +46,7 @@ final class AppDelegate: NSObject, NSApplicationDelegate {
     var menuStatusItem: NSMenuItem!
     var menuPolishItem: NSMenuItem!
     var menuModeItems: [NSMenuItem] = []
+    var menuVoiceSendItem: NSMenuItem!
     var menuQwenNoteItem: NSMenuItem!
     var menuIssueAction: NSMenuItem!
     let issueLabel = NSTextField(wrappingLabelWithString: "")
@@ -419,6 +420,10 @@ final class AppDelegate: NSObject, NSApplicationDelegate {
 
     private var snapReturnEnabled: Bool {
         MacPreferences.defaults.object(forKey: "snapReturn") as? Bool ?? true
+    }
+
+    var voiceSendCommandEnabled: Bool {
+        MacPreferences.defaults.object(forKey: "voiceSendCommand") as? Bool ?? true
     }
     private var pullDeleteEnabled: Bool {
         MacPreferences.defaults.object(forKey: "pullDelete") as? Bool ?? true
@@ -944,6 +949,12 @@ final class AppDelegate: NSObject, NSApplicationDelegate {
         targetIsTerminal = targetPID.map { InputTarget.looksLikeTerminal(pid: $0, element: inputTarget?.visualElement) } ?? false
         IMicLog.write("mac.external", "intake session=\(session) source=\(request.source ?? "-") chars=\(raw.count) target=\(targetAppName ?? "-")")
         sendGestureState()
+        if voiceSendCommandEnabled, VoiceSendCommand.matches(raw) {
+            recognitionFinalReceived = true
+            confirmedTranscript = raw
+            completeVoiceSendCommand(session, raw: raw, latency: 0)
+            return
+        }
         // 当启用润色且目标支持流式输入时，先将原文落进输入框，给目标应用一帧渲染时间，
         // 从而完整触发 TextPolishEffect 的下划线与荧光扫光替换动效。
         if DeepSeekConfiguration.enabled, automatic.state == .on, !disableInput,
@@ -985,6 +996,10 @@ final class AppDelegate: NSObject, NSApplicationDelegate {
         cancelPreview()
         recognitionFinalReceived = true
         confirmedTranscript = raw
+        if voiceSendCommandEnabled, VoiceSendCommand.matches(raw) {
+            completeVoiceSendCommand(session, raw: raw, latency: latency)
+            return
+        }
         let options = DeepSeekConfiguration.options
         let provider = DeepSeekConfiguration.provider
         let polishKey = PolishCredentials.load(for: provider)
@@ -1115,6 +1130,110 @@ final class AppDelegate: NSObject, NSApplicationDelegate {
               automatic.state == .on, !disableInput,
               inputTarget?.allowsStreaming == true else { return }
         _ = insert(confirmedTranscript)
+    }
+
+    private func deliverVoiceSendReturn() -> Bool {
+        guard automatic.state == .on, !disableInput else { return false }
+        guard inputAllowed() else {
+            IMicLog.write("mac.input", "voice_send ignored permission=false")
+            refreshInputPermission()
+            setStatus(L10n.text("Accessibility permission is required for gestures"), transient: true)
+            return false
+        }
+        guard let pid = targetPID else {
+            IMicLog.write("mac.input", "voice_send ignored no target")
+            setStatus(L10n.text("No app available for typing"), transient: true)
+            return false
+        }
+        if let front = NSWorkspace.shared.frontmostApplication,
+           front.processIdentifier != getpid(),
+           front.processIdentifier != pid {
+            IMicLog.write("mac.input", "voice_send ignored frontmost_changed expected=\(pid) actual=\(front.processIdentifier)")
+            setStatus(L10n.text("Active app changed · Text kept"), transient: true)
+            return false
+        }
+        guard let source = CGEventSource(stateID: .privateState),
+              let down = CGEvent(keyboardEventSource: source, virtualKey: 36, keyDown: true),
+              let up = CGEvent(keyboardEventSource: source, virtualKey: 36, keyDown: false) else {
+            IMicLog.write("mac.input", "voice_send event create failed")
+            return false
+        }
+        down.setIntegerValueField(.eventSourceUserData, value: InputTarget.keyboardEventTag)
+        up.setIntegerValueField(.eventSourceUserData, value: InputTarget.keyboardEventTag)
+        down.flags = []
+        up.flags = []
+        down.postToPid(pid)
+        up.postToPid(pid)
+        IMicLog.write("mac.input", "action=voice_send_return pid=\(pid) app=\(targetAppName ?? "-")")
+        setStatus(L10n.text("Return"), transient: true)
+        return true
+    }
+
+    private func completeVoiceSendCommand(_ session: Int, raw: String, latency: Double) {
+        guard currentSession == session else { return }
+        cancelPreview()
+        if !committedInputText.isEmpty, automatic.state == .on, !disableInput {
+            if !inserting {
+                inputMismatchSince = nil
+                inserting = true
+            }
+            guard insert("") != nil else {
+                scheduleInput { [weak self] in
+                    self?.completeVoiceSendCommand(session, raw: raw, latency: latency)
+                }
+                return
+            }
+        }
+        let target = targetAppName
+        let sent = deliverVoiceSendReturn()
+        IMicLog.write("mac.session", "voice_send session=\(session) sent=\(sent) target=\(target ?? "-")")
+        let wasExternal = externalSessionActive
+        let externalCallback = externalTextCompletion
+        externalSessionActive = false
+        externalTextCompletion = nil
+        inserting = false
+        polishEffect.finishDelivery(succeeded: false, finalText: "", verified: false)
+        currentSession = nil
+        polishDeadlineWork?.cancel(); polishDeadlineWork = nil
+        polishTask?.cancel(); polishTask = nil
+        inputTarget = nil
+        asr = nil
+        gate.reset()
+        stopAt = nil
+        waitingForSeq = nil
+        pendingEndMessage = nil
+        audioNeedCount = 0
+        transcriptText = ""
+        lastLatencyMS = latency
+        lastInsertSucceeded = sent
+        refreshCloudFailure()
+        if wasExternal {
+            externalCallback?(ExternalTextResponse(
+                ok: true,
+                pasted: sent,
+                targetApp: target,
+                original: raw,
+                final: "",
+                polishFallback: false,
+                error: nil
+            ))
+        } else {
+            link.send(.result(
+                session: session,
+                text: "",
+                latency: latency,
+                pasted: sent,
+                target: target
+            ))
+        }
+        sendGestureState()
+        if headless {
+            emit("RESULT_BEGIN")
+            emit("")
+            emit("RESULT_END latency_ms=\(Int(latency)) pasted=\(sent)")
+        }
+        refreshUI()
+        updateStatusBar()
     }
 
     private func completeSession(_ session: Int, text: String, latency: Double) {
