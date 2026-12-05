@@ -2,6 +2,44 @@
 <rss xmlns:sparkle="http://www.andymatuschak.org/xml-namespaces/sparkle" version="2.0">
   <channel>
     <item>
+      <title>VoxChord 1.5.5 (13)</title>
+      <pubDate>Sat, 05 Dec 2026 07:36:57 GMT</pubDate>
+      <sparkle:version>13</sparkle:version>
+      <sparkle:shortVersionString>1.5.5</sparkle:shortVersionString>
+      <sparkle:minimumSystemVersion>13.0</sparkle:minimumSystemVersion>
+      <description>&lt;pre&gt;# VoxChord 1.5.5
+
+## 主要更新
+
+### Mac
+
+- **语音「发送 / 发送消息」直接发送**：当整段输入仅为「发送」或「发送消息」（自动忽略前后空白与句末标点）时，跳过 AI 润色、自动清理可能已落入输入框的实时预览文字，并像弹射手势一样向当前前台应用投递回车键发送消息；同时支持 iPhone 语音和 QwenNote A2 外部文本输入。
+- **菜单栏可自由开关**：在状态栏菜单中新增「说「发送」直接发送」（`Voice command: Send`），默认开启，可随时勾选或关闭。
+
+iPhone 端无代码变更，继续使用正在 App Store 审核中的 1.5.4（build 14）。
+
+## 下载与安装
+
+- **macOS 13+**：`VoxChord-1.5.5-macOS-universal.dmg`，支持 Apple Silicon 与 Intel，使用 Developer ID 签名并通过 Apple 公证。已安装的 Mac 客户端会通过自动更新收到本版本。
+- **iPhone / iOS 17+**：[App Store](https://apps.apple.com/app/id6829771739)。
+- **自行签名安装**：`iMic-1.5.5-iOS-unsigned.ipa` 是未签名真机包，需使用自己的 Apple ID 或开发团队重新签名，不能直接点击安装。
+- **校验**：安装包与 `SHA256SUMS.txt` 放在同一目录，执行 `shasum -a 256 -c SHA256SUMS.txt`。
+- 完整源码对应本 Release 的 `v1.5.5` 标签。
+
+## 构建
+
+- Mac：1.5.5（13）。
+- iOS：源码营销版本同步为 1.5.5，本次更新仅涉及 Mac 端，不覆盖正在审核的 iOS 1.5.4（14）。
+
+## 验证
+
+- `DEVELOPER_DIR=/Applications/Xcode.app/Contents/Developer swift test`：93 项全部通过（含 `VoiceSendCommandTests`）。
+- `./scripts/test-l10n.sh`：双语键、占位符与白名单校验通过。
+- `python3 tools/check-site.py`：官网页面与预算校验通过。
+&lt;/pre&gt;</description>
+      <enclosure url="https://github.com/Drafffffff/iMic/releases/download/v1.5.5/VoxChord-1.5.5-macOS-universal.dmg" length="3183647" type="application/octet-stream" sparkle:edSignature="89vC4d/mYp1UvWGSH8DJ0fDDeadACfqNNKmG+oCivGwLzzyAUVgzI4vnH0crrzoLSqLeOvbXpul+zBem/SS2Aw==" />
+    </item>
+    <item>
       <title>VoxChord 1.5.4 (12)</title>
       <pubDate>Fri, 04 Dec 2026 11:54:29 GMT</pubDate>
       <sparkle:version>12</sparkle:version>
