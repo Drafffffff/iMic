@@ -786,3 +786,18 @@ final class LinkDisplayCodeCoverageTests: XCTestCase {
         }
     }
 }
+
+final class VoiceSendCommandTests: XCTestCase {
+    func testMatchesOnlyExactSendPhraseIgnoringSurroundingPunctuation() {
+        XCTAssertTrue(VoiceSendCommand.matches("发送"))
+        XCTAssertTrue(VoiceSendCommand.matches("发送。"))
+        XCTAssertTrue(VoiceSendCommand.matches("发送消息"))
+        XCTAssertTrue(VoiceSendCommand.matches("发送消息。"))
+        XCTAssertTrue(VoiceSendCommand.matches("  发送消息！\n"))
+        XCTAssertTrue(VoiceSendCommand.matches("「发送」"))
+        XCTAssertFalse(VoiceSendCommand.matches(""))
+        XCTAssertFalse(VoiceSendCommand.matches("请帮我发送"))
+        XCTAssertFalse(VoiceSendCommand.matches("请帮我发送消息"))
+        XCTAssertFalse(VoiceSendCommand.matches("发送消息给张三"))
+    }
+}

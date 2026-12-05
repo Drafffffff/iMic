@@ -734,6 +734,7 @@
 "Vocabulary" = "词库";
 "Voice and keystrokes go to the selected Mac" = "语音和按键发送到当前选择的 Mac";
 "Voice and keystrokes go to this Mac over the local network" = "语音和按键通过局域网发送到这台 Mac";
+"Voice send command" = "说「发送」直接发送";
 "VoxChord Settings" = "VoxChord 设置";
 "VoxChord Update" = "VoxChord 更新";
 "VoxChord Vocabulary" = "VoxChord 词库";

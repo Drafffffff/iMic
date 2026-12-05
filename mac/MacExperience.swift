@@ -25,6 +25,8 @@ extension AppDelegate: NSMenuDelegate {
             modes.addItem(value); return value
         }
         let mode = item(L10n.text("Conversion mode"), nil); mode.submenu = modes; menu.addItem(mode)
+        menuVoiceSendItem = item(L10n.text("Voice send command"), #selector(toggleMenuVoiceSend))
+        menu.addItem(menuVoiceSendItem)
         menuQwenNoteItem = item(L10n.text("QwenNote A2 input"), #selector(toggleMenuQwenNote))
         menuQwenNoteItem.isHidden = true
         menu.addItem(menuQwenNoteItem)
@@ -88,6 +90,7 @@ extension AppDelegate: NSMenuDelegate {
         for (index, item) in menuModeItems.enumerated() {
             item.state = PolishMode.allCases[index] == DeepSeekConfiguration.options.mode ? .on : .off
         }
+        menuVoiceSendItem?.state = voiceSendCommandEnabled ? .on : .off
         let qwenStatus = preview == nil ? QwenNoteBridge.status() : .notInstalled
         menuQwenNoteItem?.isHidden = qwenStatus == .notInstalled
         menuQwenNoteItem?.state = qwenStatus == .active ? .on : .off
@@ -101,6 +104,12 @@ extension AppDelegate: NSMenuDelegate {
     @objc func toggleMenuPolish() {
         applyPolishPreferences(LinkPolishPreferences(enabled: !DeepSeekConfiguration.enabled,
             options: DeepSeekConfiguration.options), confirmingSave: false)
+    }
+    @objc func toggleMenuVoiceSend() {
+        let next = !voiceSendCommandEnabled
+        MacPreferences.defaults.set(next, forKey: "voiceSendCommand")
+        IMicLog.write("mac.settings", "voiceSendCommand=\(next)")
+        refreshStatusMenu()
     }
     @objc func toggleMenuQwenNote() {
         guard preview == nil else { return }

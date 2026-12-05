@@ -158,6 +158,11 @@ let menuMode = app.menuModeItems.first { $0.title == PolishMode.agent.title }!
 app.selectMenuMode(menuMode)
 check(DeepSeekConfiguration.options.mode == .agent && DeepSeekConfiguration.options.output == .japanese && DeepSeekConfiguration.options.tone == .rant, "Menu changes mode only, keeping tone and language")
 check(menuMode.state == .on && app.polishModeButtons.selectedSegment == 0, "Menu and settings checks agree")
+check(app.menuVoiceSendItem.state == .on && app.voiceSendCommandEnabled, "Voice send command defaults to on in menu")
+app.toggleMenuVoiceSend()
+check(app.menuVoiceSendItem.state == .off && !app.voiceSendCommandEnabled, "Menu toggles voice send command off")
+app.toggleMenuVoiceSend()
+check(app.menuVoiceSendItem.state == .on && app.voiceSendCommandEnabled, "Menu toggles voice send command back on")
 let updatesIndex = app.statusMenu.items.firstIndex { $0.title == L10n.text("Check for updates…") }!
 let websiteItem = app.statusMenu.items[updatesIndex + 1]
 check(websiteItem.title == L10n.text("VoxChord website and help…") && websiteItem.action == #selector(AppDelegate.openWebsite), "Website help follows updates in menu")

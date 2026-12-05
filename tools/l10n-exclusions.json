@@ -526,5 +526,17 @@
     "reason": "模型提示词与固定中文输入",
     "count": 1,
     "excerpt": "\"专有名词表：<glossary> 中每行是用户确认过写法的词，只用于校正拼写，"
+  },
+  "0fa7304b22f4c3a01243788c0b0a2f4b1e755a557ff151768dd9bd67030d6462": {
+    "path": "shared/TextRevision.swift",
+    "reason": "识别/输入行为匹配词（非界面）",
+    "count": 1,
+    "excerpt": "\"发送消息\""
+  },
+  "3339b58d434a9f010d0ee96fbfd8411153ebcaab08cdde9dc0cf070104b9a30f": {
+    "path": "shared/TextRevision.swift",
+    "reason": "识别/输入行为匹配词（非界面）",
+    "count": 1,
+    "excerpt": "\"发送\""
   }
 }

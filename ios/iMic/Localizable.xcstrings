@@ -13830,6 +13830,22 @@
           }
         }
       }
+    },
+    "Voice send command": {
+      "localizations": {
+        "en": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Voice command: Send"
+          }
+        },
+        "zh-Hans": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "说「发送」直接发送"
+          }
+        }
+      }
     }
   },
   "version": "1.0"
