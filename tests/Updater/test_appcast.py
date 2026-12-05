@@ -117,5 +117,19 @@ class AppcastTests(unittest.TestCase):
         self.feed.write_text('<rss><channel>')
         with self.assertRaises(ET.ParseError): appcast.validate(self.feed)
 
+    def test_markdown_release_notes_render_to_safe_html(self):
+        rendered = appcast.render_markdown(
+            '# VoxChord 1.5.6\n\n'
+            '## 主要更新\n\n'
+            '- **修复**：`AXWebArea` 与 <script>alert(1)</script>。\n'
+            '- 链接：[App Store](https://apps.apple.com/app/id6829771739) 和 [坏链接](javascript:alert(1))\n'
+        )
+        self.assertNotIn('<pre>', rendered)
+        self.assertIn('<h1>VoxChord 1.5.6</h1>', rendered)
+        self.assertIn('<h2>主要更新</h2>', rendered)
+        self.assertIn('<ul><li><strong>修复</strong>：<code>AXWebArea</code> 与 &lt;script&gt;alert(1)&lt;/script&gt;。</li>', rendered)
+        self.assertIn('<a href="https://apps.apple.com/app/id6829771739">App Store</a>', rendered)
+        self.assertNotIn('href="javascript:', rendered)
+
 
 if __name__ == '__main__': unittest.main(verbosity=2)

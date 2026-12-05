@@ -5,6 +5,7 @@ import base64
 import binascii
 import html
 from pathlib import Path
+import re
 import sys
 import xml.etree.ElementTree as ET
 from email.utils import formatdate
@@ -60,6 +61,75 @@ def check_build(path, build):
     return tree
 
 
+NOTES_STYLE = (
+    '<style>'
+    ':root{color-scheme:light dark;}'
+    'body{font-family:-apple-system,BlinkMacSystemFont,"SF Pro Text",sans-serif;font-size:13px;line-height:1.6;margin:14px 16px;}'
+    'h1{font-size:17px;margin:0 0 10px;}'
+    'h2{font-size:14px;margin:14px 0 6px;}'
+    'h3{font-size:13px;margin:10px 0 4px;}'
+    'p{margin:6px 0;}'
+    'ul{margin:6px 0;padding-left:18px;}'
+    'li{margin:4px 0;}'
+    'code{font-family:ui-monospace,SFMono-Regular,Menlo,monospace;font-size:12px;padding:1px 4px;border-radius:4px;background:rgba(128,128,128,.16);}'
+    'a{color:#ff6a00;text-decoration:none;}'
+    '</style>'
+)
+
+
+def _render_inline(text):
+    escaped = html.escape(text, quote=True)
+    code_spans = []
+
+    def stash_code(match):
+        code_spans.append(f'<code>{match.group(1)}</code>')
+        return f'\x00CODE{len(code_spans) - 1}\x00'
+
+    out = re.sub(r'`([^`]+)`', stash_code, escaped)
+    out = re.sub(r'\*\*([^*]+)\*\*', r'<strong>\1</strong>', out)
+    out = re.sub(
+        r'\[([^\]]+)\]\((https?://[^)\s]+)\)',
+        lambda m: f'<a href="{m.group(2)}">{m.group(1)}</a>',
+        out,
+    )
+    for idx, snippet in enumerate(code_spans):
+        out = out.replace(f'\x00CODE{idx}\x00', snippet)
+    return out
+
+
+def render_markdown(notes):
+    """Render safe Markdown release notes into compact HTML for Sparkle's WebView."""
+    blocks = []
+    list_items = []
+
+    def flush_list():
+        nonlocal list_items
+        if list_items:
+            blocks.append('<ul>' + ''.join(f'<li>{item}</li>' for item in list_items) + '</ul>')
+            list_items = []
+
+    for raw_line in notes.splitlines():
+        line = raw_line.strip()
+        if not line:
+            flush_list()
+            continue
+        heading = re.match(r'^(#{1,3})\s+(.*)$', line)
+        if heading:
+            flush_list()
+            level = len(heading.group(1))
+            blocks.append(f'<h{level}>{_render_inline(heading.group(2))}</h{level}>')
+            continue
+        bullet = re.match(r'^[-*]\s+(.*)$', line)
+        if bullet:
+            list_items.append(_render_inline(bullet.group(1)))
+            continue
+        flush_list()
+        blocks.append(f'<p>{_render_inline(line)}</p>')
+
+    flush_list()
+    return NOTES_STYLE + '\n'.join(blocks)
+
+
 def main():
     parser = argparse.ArgumentParser(description=__doc__)
     sub = parser.add_subparsers(dest='command', required=True)
@@ -92,9 +162,9 @@ def main():
             ET.SubElement(item, f'{{{NS}}}version').text = str(a.build)
             ET.SubElement(item, f'{{{NS}}}shortVersionString').text = a.version
             ET.SubElement(item, f'{{{NS}}}minimumSystemVersion').text = '13.0'
-            # Embed escaped release-note text as safe HTML; no remote renderer is required.
+            # Render escaped Markdown release notes into safe HTML for Sparkle's WebView.
             notes = Path(a.notes).read_text()
-            ET.SubElement(item, 'description').text = '<pre>' + html.escape(notes) + '</pre>'
+            ET.SubElement(item, 'description').text = render_markdown(notes)
             ET.SubElement(item, 'enclosure', {'url': url, 'length': str(Path(a.dmg).stat().st_size),
                 'type': 'application/octet-stream', f'{{{NS}}}edSignature': a.signature})
             channel.insert(0, item)
