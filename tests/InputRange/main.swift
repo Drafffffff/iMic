@@ -18,9 +18,9 @@ final class InputRangeTests: XCTestCase {
     func testElectronEditorsStayInKeyboardCompatibilityWhenRangesAppear() {
         // The polish sweep turns on AXManualAccessibility; the next capture must not
         // switch Qoder/Cursor/VS Code inputs to AX tail selection.
-        XCTAssertEqual(InputTarget.initialMode(bundleIdentifier: "com.qoder.ide", electron: true, canObserveRange: true), .keyboard)
-        XCTAssertEqual(InputTarget.initialMode(bundleIdentifier: "com.example.webview", webArea: true, canObserveRange: true), .keyboard)
-        XCTAssertEqual(InputTarget.initialMode(bundleIdentifier: "com.industryai.duiyoudakaifa", canObserveRange: true), .keyboard)
+        XCTAssertEqual(InputTarget.initialMode(bundleIdentifier: "com.qoder.ide", electron: true, webArea: true, canObserveRange: true), .keyboard)
+        XCTAssertEqual(InputTarget.initialMode(bundleIdentifier: "com.example.webview", webArea: true, canObserveRange: true), .finalOnly)
+        XCTAssertEqual(InputTarget.initialMode(bundleIdentifier: "com.industryai.duiyoudakaifa", canObserveRange: true), .finalOnly)
         XCTAssertEqual(InputTarget.initialMode(bundleIdentifier: "com.apple.TextEdit", canObserveRange: true), .verifiedRange)
         XCTAssertEqual(InputTarget.initialMode(bundleIdentifier: "com.openai.codex", canObserveRange: true), .keyboard)
         XCTAssertTrue(InputTarget.isElectron(URL(fileURLWithPath: "/Applications/Cursor.app"))

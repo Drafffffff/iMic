@@ -1573,9 +1573,10 @@ final class AppDelegate: NSObject, NSApplicationDelegate {
                 usleep(4_000)
             }
         }
+        let paceEveryChunk = inputTarget?.isWebArea == true
         var chunk = ""
         var postedChunks = 0
-        func post() -> Bool {
+        func post(final: Bool = false) -> Bool {
             guard !chunk.isEmpty else { return true }
             let utf16 = Array(chunk.utf16)
             guard let down = CGEvent(keyboardEventSource: source, virtualKey: 0, keyDown: true),
@@ -1588,8 +1589,12 @@ final class AppDelegate: NSObject, NSApplicationDelegate {
             up.postToPid(pid)
             chunk = ""
             postedChunks += 1
-            if postedChunks % 4 == 0 {
-                usleep(1_500)
+            if !final {
+                if paceEveryChunk {
+                    usleep(8_000)
+                } else if postedChunks % 4 == 0 {
+                    usleep(1_500)
+                }
             }
             return true
         }
@@ -1597,7 +1602,7 @@ final class AppDelegate: NSObject, NSApplicationDelegate {
             if chunk.utf16.count + String(character).utf16.count > 20, !post() { return false }
             chunk.append(character)
         }
-        return post()
+        return post(final: true)
     }
 
     // MARK: - Actions

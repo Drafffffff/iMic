@@ -225,12 +225,16 @@ final class InputTarget {
         // AXManualAccessibility is on, which the polish sweep requests; their
         // Monaco/rich-text inputs move the real caret asynchronously, so AX tail
         // edits land in the wrong place and leave stray text after the result.
-        // WKWebView (WebKit2) and Tauri web areas share the same multi-process
-        // async IPC caret race between the UI and WebContent processes.
-        // Choose compatibility before any range mutation, not after a timeout.
-        if electron || webArea { return .keyboard }
+        // WKWebView (WebKit2) and Tauri web areas update DOM selection and consume
+        // key events asynchronously across UIProcess and WebContent; large
+        // backspace bursts get dropped and leave unpolished prefixes or truncated
+        // tails. Deliver only the final polished text once instead of streaming.
+        // Choose the mode before any range mutation, not after a timeout.
+        if electron { return .keyboard }
+        if webArea { return .finalOnly }
         switch bundleIdentifier {
-        case "io.appmakes.otty", "com.openai.codex", "com.industryai.duiyoudakaifa": return .keyboard
+        case "io.appmakes.otty", "com.openai.codex": return .keyboard
+        case "com.industryai.duiyoudakaifa": return .finalOnly
         default: return canObserveRange ? .verifiedRange : .keyboard
         }
     }
@@ -270,6 +274,7 @@ final class InputTarget {
     static let keyboardEventTag = Int64.random(in: 1...Int64.max)
 
     private(set) var mode: Mode
+    let isWebArea: Bool
     var allowsStreaming: Bool { mode != .finalOnly }
     var requiresConfirmation: Bool { mode == .verifiedRange }
     var visualElement: AXUIElement? { element }
@@ -292,20 +297,23 @@ final class InputTarget {
                 && isSettable(kAXSelectedTextAttribute, on: element)
         }
         let application = NSRunningApplication(processIdentifier: pid)
+        let webArea = isInsideWebArea(element)
         return InputTarget(pid: pid, element: element, initialSelection: selection,
                            mode: initialMode(bundleIdentifier: application?.bundleIdentifier,
                                              electron: isElectron(application?.bundleURL),
-                                             webArea: isInsideWebArea(element),
+                                             webArea: webArea,
                                              canObserveRange: canObserve),
+                           isWebArea: webArea || application?.bundleIdentifier == "com.industryai.duiyoudakaifa",
                            replacesSelectionDirectly: canReplace)
     }
 
     private init(pid: pid_t, element: AXUIElement?, initialSelection: CFRange?,
-                 mode: Mode, replacesSelectionDirectly: Bool) {
+                 mode: Mode, isWebArea: Bool, replacesSelectionDirectly: Bool) {
         self.pid = pid
         self.element = element
         self.initialSelection = initialSelection
         self.mode = mode
+        self.isWebArea = isWebArea
         self.replacesSelectionDirectly = replacesSelectionDirectly
         let start = initialSelection.map { $0.location + $0.length }
         ownedStart = start
