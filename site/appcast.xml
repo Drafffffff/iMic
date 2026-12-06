@@ -2,6 +2,25 @@
 <rss xmlns:sparkle="http://www.andymatuschak.org/xml-namespaces/sparkle" version="2.0">
   <channel>
     <item>
+      <title>VoxChord 1.5.8 (16)</title>
+      <pubDate>Sun, 06 Dec 2026 05:01:05 GMT</pubDate>
+      <sparkle:version>16</sparkle:version>
+      <sparkle:shortVersionString>1.5.8</sparkle:shortVersionString>
+      <sparkle:minimumSystemVersion>13.0</sparkle:minimumSystemVersion>
+      <description>&lt;style&gt;:root{color-scheme:light dark;}body{font-family:-apple-system,BlinkMacSystemFont,"SF Pro Text",sans-serif;font-size:13px;line-height:1.6;margin:14px 16px;}h1{font-size:17px;margin:0 0 10px;}h2{font-size:14px;margin:14px 0 6px;}h3{font-size:13px;margin:10px 0 4px;}p{margin:6px 0;}ul{margin:6px 0;padding-left:18px;}li{margin:4px 0;}code{font-family:ui-monospace,SFMono-Regular,Menlo,monospace;font-size:12px;padding:1px 4px;border-radius:4px;background:rgba(128,128,128,.16);}a{color:#ff6a00;text-decoration:none;}&lt;/style&gt;&lt;h1&gt;VoxChord 1.5.8&lt;/h1&gt;
+&lt;h2&gt;主要更新&lt;/h2&gt;
+&lt;h3&gt;Mac&lt;/h3&gt;
+&lt;ul&gt;&lt;li&gt;&lt;strong&gt;修复主窗口等待界面右偏&lt;/strong&gt;：用 &lt;code&gt;FullWidthColumn&lt;/code&gt;（&lt;code&gt;alignment = .leading&lt;/code&gt; 配合 &lt;code&gt;didAddSubview&lt;/code&gt; 自动补齐左右约束）替代无效的 &lt;code&gt;NSStackView.alignment = .width&lt;/code&gt;，彻底解决首次打开时「等待 iPhone 连接」界面整体向右偏移的问题。&lt;/li&gt;&lt;li&gt;&lt;strong&gt;修复后台静默退出&lt;/strong&gt;：&lt;/li&gt;&lt;li&gt;自动更新重启前（&lt;code&gt;prepareForUpdateRestart&lt;/code&gt;）提前释放 &lt;code&gt;instance.lock&lt;/code&gt; 与外部文本 socket，并在新进程启动争锁时对正在退出的旧进程短暂重试，消除 Sparkle 更新重启时新进程误判重复实例而直接退出的竞态；&lt;/li&gt;&lt;li&gt;进程启动全局忽略 &lt;code&gt;SIGPIPE&lt;/code&gt;，防止断开的本地 socket/管道写入无声终止进程；&lt;/li&gt;&lt;li&gt;显式关闭 macOS Automatic/Sudden Termination 并实现 &lt;code&gt;applicationShouldTerminateAfterLastWindowClosed -&amp;gt; false&lt;/code&gt;，确保关闭窗口后持续稳驻菜单栏。&lt;/li&gt;&lt;/ul&gt;
+&lt;p&gt;iPhone 端无代码变更，继续使用正在 App Store 审核中的 1.5.4（build 14）。&lt;/p&gt;
+&lt;h2&gt;下载与安装&lt;/h2&gt;
+&lt;ul&gt;&lt;li&gt;&lt;strong&gt;macOS 13+&lt;/strong&gt;：&lt;code&gt;VoxChord-1.5.8-macOS-universal.dmg&lt;/code&gt;，支持 Apple Silicon 与 Intel，使用 Developer ID 签名并通过 Apple 公证。已安装的 Mac 客户端会通过自动更新收到本版本。&lt;/li&gt;&lt;li&gt;&lt;strong&gt;iPhone / iOS 17+&lt;/strong&gt;：&lt;a href="https://apps.apple.com/app/id6829771739"&gt;App Store&lt;/a&gt;。&lt;/li&gt;&lt;li&gt;&lt;strong&gt;自行签名安装&lt;/strong&gt;：&lt;code&gt;iMic-1.5.8-iOS-unsigned.ipa&lt;/code&gt; 是未签名真机包，需使用自己的 Apple ID 或开发团队重新签名，不能直接点击安装。&lt;/li&gt;&lt;li&gt;&lt;strong&gt;校验&lt;/strong&gt;：安装包与 &lt;code&gt;SHA256SUMS.txt&lt;/code&gt; 放在同一目录，执行 &lt;code&gt;shasum -a 256 -c SHA256SUMS.txt&lt;/code&gt;。&lt;/li&gt;&lt;li&gt;完整源码对应本 Release 的 &lt;code&gt;v1.5.8&lt;/code&gt; 标签。&lt;/li&gt;&lt;/ul&gt;
+&lt;h2&gt;构建&lt;/h2&gt;
+&lt;ul&gt;&lt;li&gt;Mac：1.5.8（16）。&lt;/li&gt;&lt;li&gt;iOS：源码营销版本同步为 1.5.8，本次更新仅涉及 Mac 端，不覆盖正在审核的 iOS 1.5.4（14）。&lt;/li&gt;&lt;/ul&gt;
+&lt;h2&gt;验证&lt;/h2&gt;
+&lt;ul&gt;&lt;li&gt;主窗口全状态布局探针：&lt;code&gt;waitingPanel&lt;/code&gt;、&lt;code&gt;pairPanel&lt;/code&gt;、&lt;code&gt;stageTitle&lt;/code&gt;、&lt;code&gt;resultScroll&lt;/code&gt;、&lt;code&gt;controlsRow&lt;/code&gt; 均严格对齐 &lt;code&gt;x=26..454&lt;/code&gt; 且无顶栏重叠。&lt;/li&gt;&lt;li&gt;&lt;code&gt;./scripts/test-l10n.sh&lt;/code&gt;、&lt;code&gt;python3 tools/check-site.py&lt;/code&gt;：双语与官网校验全部通过。&lt;/li&gt;&lt;/ul&gt;</description>
+      <enclosure url="https://github.com/Drafffffff/iMic/releases/download/v1.5.8/VoxChord-1.5.8-macOS-universal.dmg" length="3188143" type="application/octet-stream" sparkle:edSignature="aD2CQdZFCR4qKd85kzqrRQTuqRDDxqaxku+AXNXAGsR6Sjv75vV9SxFalACn3EZfGOwjVCaKv8RmPdTYcxSCCQ==" />
+    </item>
+    <item>
       <title>VoxChord 1.5.7 (15)</title>
       <pubDate>Sat, 05 Dec 2026 10:31:55 GMT</pubDate>
       <sparkle:version>15</sparkle:version>
