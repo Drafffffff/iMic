@@ -1,5 +1,17 @@
 [
   {
+    "version": "1.5.8",
+    "date": "2026-12-06",
+    "zh": [
+      "Mac：修复主窗口首次打开时「等待 iPhone 连接」等界面右偏错位的问题，确保所有视图在显隐切换后保持严格左对齐与全宽。",
+      "Mac：修复后台静默退出的三处隐患——自动更新重启前提前释放单实例锁避免新旧进程争锁退出、进程入口全局忽略 SIGPIPE，并显式关闭 macOS 自动终止。"
+    ],
+    "en": [
+      "Mac: fixed rightward misalignment on the main window waiting screen so all panels stay flush-left and full-width across visibility changes.",
+      "Mac: fixed silent background exits by releasing the single-instance lock before Sparkle relaunches, ignoring SIGPIPE process-wide, and disabling macOS automatic and sudden termination."
+    ]
+  },
+  {
     "version": "1.5.7",
     "date": "2026-12-05",
     "zh": [
