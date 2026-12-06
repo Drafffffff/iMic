@@ -29,6 +29,7 @@ final class AppDelegate: NSObject, NSApplicationDelegate {
     var settingsWindow: NSWindow!
     var settingsCoordinator: SettingsWindowCoordinator?
     var setupWizard: SetupWizard?
+    var instanceLock: SingleInstanceLock?
     lazy var macUpdater = MacUpdater(app: self)
     /// Fake wizard state for --ui-preview=setup-*; never used with real permissions.
     var previewSetup: SetupSnapshot?
@@ -223,6 +224,8 @@ final class AppDelegate: NSObject, NSApplicationDelegate {
         }
 
         if preview == nil {
+            ProcessInfo.processInfo.disableAutomaticTermination("VoxChord stays ready in the menu bar")
+            ProcessInfo.processInfo.disableSuddenTermination()
             TextPolishEffect.prewarm()
             DeepSeekConfiguration.migrateDefaultProvider(hasDeepSeekKey: {
                 PolishCredentials.resolve(for: .deepseek) != nil
@@ -269,6 +272,10 @@ final class AppDelegate: NSObject, NSApplicationDelegate {
         }
     }
 
+    func applicationShouldTerminateAfterLastWindowClosed(_ sender: NSApplication) -> Bool {
+        false
+    }
+
     func applicationShouldTerminate(_ sender: NSApplication) -> NSApplication.TerminateReply {
         guard settingsWindow?.isVisible == true, let coordinator = settingsCoordinator else { return .terminateNow }
         let allowed = coordinator.confirmClose(
@@ -279,10 +286,13 @@ final class AppDelegate: NSObject, NSApplicationDelegate {
     }
 
     func applicationWillTerminate(_ notification: Notification) {
+        IMicLog.write("mac.app", "willTerminate")
         watchdog?.invalidate()
         asr?.cancel()
         link.stop()
         bleBridge?.stop()
+        externalTextBridge?.stop()
+        instanceLock?.release()
         externalTextBridge?.stop()
     }
 
@@ -2093,6 +2103,10 @@ extension AppDelegate: SetupWizardHost {
 
 // MARK: - Entry point
 
+// Ignore SIGPIPE process-wide so writing to a closed local socket or pipe
+// never terminates the background menu-bar app silently.
+signal(SIGPIPE, SIG_IGN)
+
 if headlessMode || previewMode != nil {
     let app = NSApplication.shared
     let delegate = AppDelegate()
@@ -2106,7 +2120,21 @@ if headlessMode || previewMode != nil {
     let instanceLock = SingleInstanceLock(url: instanceURL)
     let reopenNotification = SingleInstance.reopenNotification
     do {
-        if try !instanceLock.acquire() {
+        var acquired = try instanceLock.acquire()
+        if !acquired {
+            // During a Sparkle update relaunch or rapid restart, the previous
+            // process may still be tearing down; wait briefly if no live owner
+            // is running before treating this launch as a duplicate.
+            for _ in 0..<10 where !acquired {
+                let owner = instanceLock.ownerPID.flatMap { NSRunningApplication(processIdentifier: $0) }
+                if let owner, !owner.isTerminated, owner.bundleIdentifier == "com.drafffffff.imic" {
+                    break
+                }
+                usleep(50_000)
+                acquired = try instanceLock.acquire()
+            }
+        }
+        if !acquired {
             if let pid = instanceLock.ownerPID {
                 DistributedNotificationCenter.default().postNotificationName(
                     reopenNotification,
@@ -2127,6 +2155,7 @@ if headlessMode || previewMode != nil {
     }
     let app = NSApplication.shared
     let delegate = AppDelegate()
+    delegate.instanceLock = instanceLock
     app.delegate = delegate
     DistributedNotificationCenter.default().addObserver(
         delegate,

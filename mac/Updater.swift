@@ -140,11 +140,15 @@ extension AppDelegate {
             && !SetupProgress.isSetupInProgress(windowVisible: setupWizard?.window?.isVisible == true)
     }
     func prepareForUpdateRestart() {
-        // Called only after the idle gate passes; disconnect before Sparkle terminates.
+        // Called only after the idle gate passes; disconnect and release the
+        // single-instance lock before Sparkle terminates and relaunches.
+        IMicLog.write("mac.updater", "prepareForUpdateRestart")
         link.disconnect()
         link.stop()
         _ = link.isConnected // Serial-queue barrier: the disconnect completes before exit.
         bleBridge?.stop()
+        externalTextBridge?.stop()
+        instanceLock?.release()
     }
     @objc func checkForUpdates() { macUpdater.check() }
 }
