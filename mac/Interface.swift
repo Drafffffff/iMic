@@ -97,6 +97,19 @@ final class AudioActivityView: NSControl {
     }
 }
 
+/// Vertical stack whose attached children always span its full width, even
+/// after `detachesHiddenViews` hides and re-attaches them.
+private final class FullWidthColumn: NSStackView {
+    override func didAddSubview(_ subview: NSView) {
+        super.didAddSubview(subview)
+        subview.translatesAutoresizingMaskIntoConstraints = false
+        NSLayoutConstraint.activate([
+            subview.leadingAnchor.constraint(equalTo: leadingAnchor),
+            subview.trailingAnchor.constraint(equalTo: trailingAnchor)
+        ])
+    }
+}
+
 extension AppDelegate {
     // MARK: - Helpers
 
@@ -152,6 +165,16 @@ extension AppDelegate {
         stack.orientation = .vertical
         stack.alignment = .leading
         stack.spacing = spacing
+        return stack
+    }
+
+    func fullWidthColumn(_ views: [NSView], spacing: CGFloat = 12) -> NSStackView {
+        let stack = FullWidthColumn()
+        stack.orientation = .vertical
+        stack.alignment = .leading
+        stack.spacing = spacing
+        stack.detachesHiddenViews = true
+        for view in views { stack.addArrangedSubview(view) }
         return stack
     }
 
@@ -368,13 +391,9 @@ extension AppDelegate {
         activityHint.font = .systemFont(ofSize: 11)
         activityHint.textColor = .imicMuted
         let activityDetails = row([elapsedLabel, spinner, activityHint], spacing: 10)
-        activityRow = column([meter, activityDetails], spacing: 8)
-        activityRow.alignment = .width
-        activityRow.detachesHiddenViews = true
+        activityRow = fullWidthColumn([meter, activityDetails], spacing: 8)
 
-        stageStack = column([emptyMark, stageTitle, stageHint, resultScroll, activityRow], spacing: 12)
-        stageStack.alignment = .width
-        stageStack.detachesHiddenViews = true
+        stageStack = fullWidthColumn([emptyMark, stageTitle, stageHint, resultScroll, activityRow], spacing: 12)
 
         issueLabel.font = .systemFont(ofSize: 11); issueLabel.textColor = .imicMuted
         issueLabel.preferredMaxLayoutWidth = 275
@@ -413,16 +432,12 @@ extension AppDelegate {
         bodyContainer.translatesAutoresizingMaskIntoConstraints = false
         bodyContainer.clipsToBounds = true
 
-        let onboardingStack = column([waitingPanel, pairPanel, firstPairSteps], spacing: 16)
-        onboardingStack.alignment = .width
-        onboardingStack.detachesHiddenViews = true
+        let onboardingStack = fullWidthColumn([waitingPanel, pairPanel, firstPairSteps], spacing: 16)
         onboardingStack.translatesAutoresizingMaskIntoConstraints = false
 
         stageStack.translatesAutoresizingMaskIntoConstraints = false
 
-        let footerStack = column([issueRow!, controlsRow!, permissionRow!], spacing: 12)
-        footerStack.alignment = .width
-        footerStack.detachesHiddenViews = true
+        let footerStack = fullWidthColumn([issueRow!, controlsRow!, permissionRow!], spacing: 12)
         footerStack.translatesAutoresizingMaskIntoConstraints = false
         footerStack.setContentHuggingPriority(.required, for: .vertical)
         footerStack.setContentCompressionResistancePriority(.required, for: .vertical)
