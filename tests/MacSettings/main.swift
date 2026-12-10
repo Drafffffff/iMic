@@ -354,6 +354,83 @@ mockSession.invalidateAndCancel()
 pasteboard.clearContents(); pasteboard.writeObjects(clipboard)
 print("Key fields: Cmd+V/A via native events, mocked discovery, cleanup, format rejection, single-line masks and ordinary C/X/Z/redo passed")
 
+// Automatic pairing popup tests across menu-bar background state, retained transcript history,
+// active old-phone connection, minimized window, window close reset, and mid-session deferral.
+do {
+    check(app.window.collectionBehavior.contains(.moveToActiveSpace), "Main window moves to the active Space when surfaced")
+    app.installLinkHandlers()
+    app.window.orderOut(nil)
+    check(!app.window.isVisible, "Main window hidden before background pairing request")
+
+    // 1. Retained transcript from an earlier session + window hidden in menu bar:
+    //    incoming pairing request must pop up the window and reveal pairPanel (not stageStack).
+    app.transcriptText = "Earlier recognized utterance kept in main window"
+    app.lastInsertSucceeded = true
+    app.refreshUI()
+    check(app.pairPanel.isHidden && !app.stageStack.isHidden, "Idle with retained transcript shows stage before pairing request")
+
+    app.link.onPairRequest?()
+    wait(until: { app.window.isVisible && !app.pairPanel.isHidden })
+    check(!app.pairPanel.isHidden && app.stageStack.isHidden && !app.pairCollapseButton.isHidden,
+          "New phone pairing popup reveals pair code over retained transcript")
+    check(app.pairCodeLabel.stringValue == PairingCode.formatted(app.store.currentCode()), "Popup displays formatted current pairing code")
+    check(app.statusItem.button?.title == " PAIR", "Menu bar badge indicates PAIR while awaiting code")
+    check(app.menuStatusItem.title == L10n.text("Enter the pairing code on your iPhone"), "Status menu indicates pairing code entry")
+
+    // 2. Completing pairing hides pair code and returns to the ready stage.
+    app.link.onState?(.connected("New iPhone"))
+    check(app.connectedName == "New iPhone" && !app.pairingRequested && !app.pairPanelVisible,
+          "Connected transition clears pairing flags when no pending pair remains")
+    check(app.pairPanel.isHidden && !app.stageStack.isHidden && app.statusItem.button?.title == "",
+          "Completing pairing hides pair code and returns to connected stage")
+
+    // 3. Another new phone requesting pairing while an existing phone is actively connected
+    //    must still reveal the pairing code; closing the window resets pairing prompt state.
+    app.window.orderOut(nil)
+    app.link.onPairRequest?()
+    wait(until: { app.window.isVisible && !app.pairPanel.isHidden })
+    check(app.stageStack.isHidden && app.statusItem.button?.title == " PAIR"
+          && app.menuStatusItem.title == L10n.text("Enter the pairing code on your iPhone"),
+          "Pairing code reveals even while an existing iPhone is connected")
+    app.window.performClose(nil)
+    wait(until: { !app.window.isVisible && !app.pairingRequested })
+    check(!app.pairPanelVisible && app.statusItem.button?.title == ""
+          && app.stateLabel.stringValue == L10n.text("Connected to %@", L10n.argument("New iPhone")),
+          "Closing main window clears pairing badge and restores connected status")
+
+    // 4. Minimized window deminiaturizes on incoming pairing request.
+    app.show()
+    app.window.miniaturize(nil)
+    wait(until: { app.window.isMiniaturized })
+    app.link.onPairRequest?()
+    wait(until: { !app.window.isMiniaturized && app.window.isVisible && !app.pairPanel.isHidden })
+    app.hidePairCode()
+    check(app.pairPanel.isHidden && !app.pairingRequested
+          && app.stateLabel.stringValue == L10n.text("Connected to %@", L10n.argument("New iPhone")),
+          "Collapsing pairing code restores connected status")
+    app.window.orderOut(nil)
+
+    // 5. Pairing request arriving during an active recording session defers focus-stealing
+    //    until the session finishes, then presents the pairing code.
+    app.currentSession = 77
+    app.refreshUI()
+    app.link.onPairRequest?()
+    check(!app.window.isVisible && app.pendingPairPresentation && !app.stageStack.isHidden,
+          "Mid-session pairing request defers window popup without hiding active recording stage")
+    app.currentSession = nil
+    app.presentPendingPairRequestIfNeeded()
+    wait(until: { app.window.isVisible && !app.pairPanel.isHidden && !app.pendingPairPresentation })
+
+    // Restore clean baseline fixture state for subsequent settings tests.
+    app.hidePairCode()
+    app.connectedName = nil
+    app.transcriptText = ""
+    app.lastInsertSucceeded = false
+    app.setStatus(L10n.text("Waiting for your iPhone"))
+    app.window.orderOut(nil)
+    app.refreshUI()
+}
+
 #if DEBUG
 if let output = ProcessInfo.processInfo.arguments.first(where: { $0.hasPrefix("--capture-onboarding=") }) {
     let directory = URL(fileURLWithPath: String(output.dropFirst("--capture-onboarding=".count)))

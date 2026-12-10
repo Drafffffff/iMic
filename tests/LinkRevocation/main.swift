@@ -95,8 +95,7 @@ final class Phone {
         try expectEncrypted("ready")
     }
 
-    func pair(code: String, token: Data) throws {
-        try hello(hasToken: false)
+    func submitPair(code: String, token: Data) throws {
         guard let serverPublicKey else { throw Failure.failed("Missing hello") }
         let pairing = try LinkCrypto.pairingCipher(privateKey: key, peerPublicKey: serverPublicKey, code: code)
         try send(.pair(deviceID: deviceID, deviceName: "Replacement fixture", token: token.base64EncodedString()), using: pairing)
@@ -105,6 +104,11 @@ final class Phone {
         try require(try LinkMessage.decode(pairing.open(frame.payload)).t == "paired", "Pairing failed")
         cipher = try LinkCrypto.sessionCipher(privateKey: key, peerPublicKey: serverPublicKey, token: token)
         try expectEncrypted("ready")
+    }
+
+    func pair(code: String, token: Data) throws {
+        try hello(hasToken: false)
+        try submitPair(code: code, token: token)
     }
 
     func expectEncrypted(_ type: String) throws {
@@ -182,6 +186,36 @@ do {
     try latest.expectClosed()
     try until("active peer revoked") { !server.isConnected }
     print("PASS single-device revocation closes matching pending/active peers and preserves unrelated connection")
+
+    // Verify onPairRequest and hasPendingPair across an old phone reconnecting while
+    // a new phone is mid-pairing (.awaitingPair), then clearing once the new phone finishes pairing.
+    RunLoop.main.add(Port(), forMode: .default)
+    _ = RunLoop.main.run(mode: .default, before: Date().addingTimeInterval(0.05))
+    let pairCountLock = NSLock()
+    var pairRequestCount = 0
+    server.onPairRequest = {
+        pairCountLock.lock(); pairRequestCount += 1; pairCountLock.unlock()
+    }
+    let existingID = UUID().uuidString
+    let existingToken = SymmetricKey(size: .bits256).withUnsafeBytes { Data($0) }
+    try store.trust(deviceID: existingID, name: "Existing phone", token: existingToken)
+    let incomingNew = phone(UUID().uuidString)
+    try incomingNew.hello(hasToken: false)
+    try require(server.hasPendingPair, "Server must report hasPendingPair while new phone awaits 6-digit code")
+    try until("onPairRequest delivered on main queue") {
+        _ = RunLoop.main.run(mode: .default, before: Date().addingTimeInterval(0.01))
+        pairCountLock.lock(); defer { pairCountLock.unlock() }
+        return pairRequestCount == 1
+    }
+    let reconnectingOld = phone(existingID)
+    try reconnectingOld.authenticate(token: existingToken)
+    try require(server.isConnected && server.hasPendingPair,
+                "Old phone authenticating must not clear hasPendingPair for in-flight new phone")
+    let incomingNewToken = SymmetricKey(size: .bits256).withUnsafeBytes { Data($0) }
+    try incomingNew.submitPair(code: store.currentCode(), token: incomingNewToken)
+    try require(server.isConnected && !server.hasPendingPair,
+                "Completing new phone pairing clears hasPendingPair and promotes new phone")
+    print("PASS onPairRequest and hasPendingPair survive concurrent old-phone reconnect and clear on pair completion")
 } catch {
     fputs("FAIL \(error)\n", stderr)
     exitCode = 1
