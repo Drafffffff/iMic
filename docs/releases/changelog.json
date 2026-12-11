@@ -1,5 +1,15 @@
 [
   {
+    "version": "1.5.9",
+    "date": "2026-12-11",
+    "zh": [
+      "Mac：修复新 iPhone 发起配对时主窗口不主动弹出配对码或被历史文字/已连设备状态遮挡的问题；录音或输入期间延迟至本轮结束后弹出，避免打断当前输入。"
+    ],
+    "en": [
+      "Mac: fixed the pairing code window not appearing or staying hidden behind previous text or an active connection when a new iPhone requests pairing, deferring the popup until active dictation finishes."
+    ]
+  },
+  {
     "version": "1.5.8",
     "date": "2026-12-06",
     "zh": [

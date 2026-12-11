@@ -70,6 +70,10 @@ final class LinkServer {
         queue.sync { active != nil }
     }
 
+    var hasPendingPair: Bool {
+        queue.sync { pending.contains { $0.phase == .awaitingPair } }
+    }
+
     /// 本机回环端口，供蓝牙 GATT 兜底桥接使用。
     var localPort: UInt16? {
         queue.sync { listenerPort }

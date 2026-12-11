@@ -247,6 +247,8 @@ extension AppDelegate {
         window.titlebarAppearsTransparent = true
         window.isReleasedWhenClosed = false
         window.isMovableByWindowBackground = true
+        window.collectionBehavior.insert(.moveToActiveSpace)
+        window.delegate = self
         window.backgroundColor = .imicInk
         window.appearance = NSAppearance(named: .darkAqua)
         window.minSize = NSSize(width: 440, height: 560)
@@ -492,14 +494,14 @@ extension AppDelegate {
     func refreshUI() {
         guard window != nil else { return }
         let connected = connectedName != nil
-        let revealingPairCode = pairPanelVisible && currentSession == nil
+        let revealingPairCode = (pairPanelVisible || pairingRequested) && currentSession == nil
         let showStage = (connected || !transcriptText.isEmpty || currentSession != nil) && !revealingPairCode
         let pairedWaiting = store.isPaired && !connected && transcriptText.isEmpty && currentSession == nil
         waitingPanel.isHidden = !pairedWaiting
         pairedNames.stringValue = store.devices.prefix(3).map(\.name).joined(separator: " · ")
             + (store.devices.count > 3 ? L10n.text(" · %@ more (see iPhone settings)", L10n.argument(store.devices.count - 3)) : "")
         pairCollapseButton.isHidden = !store.isPaired && !connected && transcriptText.isEmpty
-        pairPanel.isHidden = showStage || (pairedWaiting && !pairPanelVisible && !pairingRequested)
+        pairPanel.isHidden = showStage || (pairedWaiting && !revealingPairCode)
         firstPairSteps.isHidden = showStage || store.isPaired || connected
         stageStack.isHidden = !showStage
 
@@ -571,7 +573,10 @@ extension AppDelegate {
         updateStatusBar()
         refreshStatusMenu()
         refreshCloudFailure()
-        if settingsWindow != nil { rebuildPairedList() }
+        if settingsWindow != nil {
+            settingsCoordinator?.refreshPairCode()
+            rebuildPairedList()
+        }
     }
 
     func refreshInputPermission() {
@@ -593,10 +598,12 @@ extension AppDelegate {
     func updateStatusBar() {
         guard let button = statusItem?.button else { return }
         let phase: MicStatusBarPresentation.Phase
-        if connectedName == nil {
-            phase = pairingRequested ? .pairing : .offline
-        } else if currentSession != nil {
+        if currentSession != nil {
             phase = stopAt == nil ? .listening : .processing
+        } else if pairingRequested {
+            phase = .pairing
+        } else if connectedName == nil {
+            phase = .offline
         } else {
             phase = .ready
         }

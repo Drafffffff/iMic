@@ -20,7 +20,7 @@ enum SingleInstance {
     }
 }
 
-final class AppDelegate: NSObject, NSApplicationDelegate {
+final class AppDelegate: NSObject, NSApplicationDelegate, NSWindowDelegate {
     let store = PairingStore(directory: previewMode == nil ? PairingStore.defaultDirectory : FileManager.default.temporaryDirectory.appendingPathComponent("iMic-preview-\(UUID().uuidString)"))
     lazy var link = LinkServer(store: store, port: portArgument)
 
@@ -180,6 +180,7 @@ final class AppDelegate: NSObject, NSApplicationDelegate {
     var inserting = false
     var connectedName: String?
     var pairingRequested = false
+    var pendingPairPresentation = false
     var watchdog: Timer?
     var statusResetWork: DispatchWorkItem?
     var launched = false
@@ -298,7 +299,7 @@ final class AppDelegate: NSObject, NSApplicationDelegate {
 
     // MARK: - Link
 
-    private func installLinkHandlers() {
+    func installLinkHandlers() {
         polishEffect.onVisualFinished = { [weak self] in self?.sendGestureState() }
         link.onState = { [weak self] state in
             guard let self = self else { return }
@@ -312,9 +313,14 @@ final class AppDelegate: NSObject, NSApplicationDelegate {
                 self.setStatus(self.key.stringValue.isEmpty ? L10n.text("Configure your Model Studio API Key first##b5e24567") : L10n.text("Waiting for your iPhone"))
             case .connected(let name):
                 self.connectedName = name
-                self.pairingRequested = false
-                self.pairPanelVisible = false
-                self.setStatus(L10n.text("Connected to %@", L10n.argument(name)))
+                if self.link.hasPendingPair {
+                    self.setStatus(L10n.text("Enter the pairing code on your iPhone"))
+                } else {
+                    self.pairingRequested = false
+                    self.pairPanelVisible = false
+                    self.pendingPairPresentation = false
+                    self.setStatus(L10n.text("Connected to %@", L10n.argument(name)))
+                }
                 self.sendFeatureSettings()
             case .failed(let message):
                 self.connectedName = nil
@@ -324,21 +330,14 @@ final class AppDelegate: NSObject, NSApplicationDelegate {
             self.updateStatusBar()
         }
         link.onPairRequest = { [weak self] in
-            guard let self = self else { return }
-            IMicLog.write("mac.link", "pair requested")
-            self.pairingRequested = true
-            self.show()
-            self.cuePairing()
-            self.setStatus(L10n.text("Enter the pairing code on your iPhone"))
-            self.refreshUI()
-            self.updateStatusBar()
+            self?.handlePairRequest()
         }
         link.onDisconnect = { [weak self] in
             guard let self = self else { return }
             IMicLog.write("mac.link", "disconnected")
             self.connectedName = nil
             self.abortSession(notifyPhone: false, message: L10n.text("iPhone disconnected"))
-            self.setStatus(L10n.text("iPhone disconnected"))
+            self.setStatus(self.pairingRequested ? L10n.text("Enter the pairing code on your iPhone") : L10n.text("iPhone disconnected"))
             self.refreshUI()
             self.updateStatusBar()
         }
@@ -386,7 +385,7 @@ final class AppDelegate: NSObject, NSApplicationDelegate {
     }
 
     private func startBLEBridge() {
-        guard bleFallbackEnabled, bleBridge == nil, let port = link.localPort else { return }
+        guard preview == nil, bleFallbackEnabled, bleBridge == nil, let port = link.localPort else { return }
         let bridge = BLEBridge(port: port, macID: store.macID)
         bridge.start()
         bleBridge = bridge
@@ -516,6 +515,7 @@ final class AppDelegate: NSObject, NSApplicationDelegate {
                 message: applied ? nil : L10n.text("This text field cannot be safely cleared. Clear it on your computer.")))
             self.sendGestureState()
             self.setStatus(applied ? L10n.text("Text field cleared##0c8ec41f") : L10n.text("Could not clear this text field"), transient: true)
+            self.presentPendingPairRequestIfNeeded()
         }
     }
 
@@ -717,6 +717,8 @@ final class AppDelegate: NSObject, NSApplicationDelegate {
         clearCloudFailure()
         currentSession = session
         pairPanelVisible = false
+        pairingRequested = false
+        pendingPairPresentation = false
         sendGestureState()
         frames = 0
         samples = 0
@@ -857,6 +859,7 @@ final class AppDelegate: NSObject, NSApplicationDelegate {
             setStatus(L10n.text("Recording too short. Ignored."), transient: true)
             refreshUI()
             updateStatusBar()
+            presentPendingPairRequestIfNeeded()
             return
         }
         // 先补齐节流队列，保留已输入的文字；最终识别和润色不阻塞实时尾部。
@@ -929,6 +932,8 @@ final class AppDelegate: NSObject, NSApplicationDelegate {
         externalSessionActive = true
         externalTextCompletion = completion
         pairPanelVisible = false
+        pairingRequested = false
+        pendingPairPresentation = false
         frames = 0
         samples = 0
         broken = false
@@ -1244,6 +1249,7 @@ final class AppDelegate: NSObject, NSApplicationDelegate {
         }
         refreshUI()
         updateStatusBar()
+        presentPendingPairRequestIfNeeded()
     }
 
     private func completeSession(_ session: Int, text: String, latency: Double) {
@@ -1323,6 +1329,7 @@ final class AppDelegate: NSObject, NSApplicationDelegate {
         }
         refreshUI()
         updateStatusBar()
+        presentPendingPairRequestIfNeeded()
     }
 
     private func abortSession(notifyPhone: Bool, code: String = "asr", message: String) {
@@ -1342,6 +1349,7 @@ final class AppDelegate: NSObject, NSApplicationDelegate {
             sendGestureState()
             refreshUI()
             updateStatusBar()
+            presentPendingPairRequestIfNeeded()
             return
         }
         IMicLog.write("mac.session", "abort session=\(session) notify=\(notifyPhone) frames=\(frames) samples=\(samples) waiting=\(waitingForSeq ?? -1) pendingEnd=\(pendingEndMessage != nil) reason=\(message)")
@@ -1385,6 +1393,7 @@ final class AppDelegate: NSObject, NSApplicationDelegate {
         setStatus(message)
         refreshUI()
         updateStatusBar()
+        presentPendingPairRequestIfNeeded()
     }
 
     private func tick() {
@@ -1619,8 +1628,61 @@ final class AppDelegate: NSObject, NSApplicationDelegate {
 
     @objc func show() {
         DockPresence.willShowWindow()
+        if window.isMiniaturized { window.deminiaturize(nil) }
         window.makeKeyAndOrderFront(nil)
+        window.orderFrontRegardless()
         NSApp.activate(ignoringOtherApps: true)
+    }
+
+    func handlePairRequest() {
+        IMicLog.write("mac.link", "pair requested")
+        let wasVisiblePairing = window?.isVisible == true && !pairPanel.isHidden && pairingRequested
+        pairingRequested = true
+        pairPanelVisible = true
+        settingsCoordinator?.refreshPairCode()
+        if currentSession != nil || inserting || clearingInput {
+            pendingPairPresentation = true
+            refreshUI()
+            updateStatusBar()
+            return
+        }
+        pendingPairPresentation = false
+        setStatus(L10n.text("Enter the pairing code on your iPhone"))
+        refreshUI()
+        updateStatusBar()
+        presentPairingWindow()
+        cuePairing(playSound: !wasVisiblePairing)
+    }
+
+    func presentPairingWindow() {
+        pendingPairPresentation = false
+        guard !headless else { return }
+        show()
+        DispatchQueue.main.async { [weak self] in
+            guard let self, self.pairingRequested, self.currentSession == nil,
+                  self.window.isVisible else { return }
+            self.window.makeKeyAndOrderFront(nil)
+            self.window.orderFrontRegardless()
+            NSApp.activate(ignoringOtherApps: true)
+        }
+    }
+
+    func presentPendingPairRequestIfNeeded() {
+        guard pendingPairPresentation, currentSession == nil, !inserting, !clearingInput else { return }
+        pendingPairPresentation = false
+        guard pairingRequested else { return }
+        setStatus(L10n.text("Enter the pairing code on your iPhone"))
+        refreshUI()
+        updateStatusBar()
+        presentPairingWindow()
+        cuePairing()
+    }
+
+    func windowWillClose(_ notification: Notification) {
+        guard (notification.object as? NSWindow) === window else { return }
+        if pairPanelVisible || pairingRequested {
+            dismissPairingPrompt()
+        }
     }
 
     @objc func statusClicked() {
@@ -1907,7 +1969,9 @@ final class AppDelegate: NSObject, NSApplicationDelegate {
         if transient {
             let work = DispatchWorkItem { [weak self] in
                 guard let self = self else { return }
-                if let name = self.connectedName {
+                if self.pairingRequested, self.currentSession == nil {
+                    self.setStatus(L10n.text("Enter the pairing code on your iPhone"))
+                } else if let name = self.connectedName {
                     self.setStatus(L10n.text("Connected to %@", L10n.argument(name)))
                 } else {
                     self.setStatus(L10n.text("Waiting for your iPhone"))
@@ -1919,7 +1983,7 @@ final class AppDelegate: NSObject, NSApplicationDelegate {
         if headless { emit("STATUS \(text)") }
     }
 
-    func cuePairing() {
+    func cuePairing(playSound: Bool = true) {
         guard let cue = cueView else { return }
         cue.isHidden = false
         NSAnimationContext.runAnimationGroup { context in
@@ -1931,7 +1995,7 @@ final class AppDelegate: NSObject, NSApplicationDelegate {
                 cue.animator().alphaValue = 0.15
             }
         }
-        NSSound(named: "Ping")?.play()
+        if playSound { NSSound(named: "Ping")?.play() }
     }
 
     // MARK: - Preview

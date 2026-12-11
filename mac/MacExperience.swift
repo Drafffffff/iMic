@@ -80,6 +80,8 @@ extension AppDelegate: NSMenuDelegate {
             menuStatusItem.title = cloudFailure.title(service: issueServiceName)
         } else if automatic.state == .on && !inputPermissionState().allowed {
             menuStatusItem.title = L10n.text("Setup required: Accessibility")
+        } else if pairingRequested && currentSession == nil {
+            menuStatusItem.title = L10n.text("Enter the pairing code on your iPhone")
         } else if let connectedName {
             menuStatusItem.title = L10n.text("● Connected to %@", L10n.argument(connectedName))
         } else { menuStatusItem.title = L10n.text("○ Waiting for your iPhone") }
@@ -142,7 +144,25 @@ extension AppDelegate: NSMenuDelegate {
         pairPanelVisible = true
         refreshUI(); show()
     }
-    @objc func hidePairCode() { pairPanelVisible = false; pairingRequested = false; refreshUI() }
+    @objc func hidePairCode() { dismissPairingPrompt() }
+
+    func dismissPairingPrompt() {
+        let wasRequested = pairingRequested
+        pairPanelVisible = false
+        pairingRequested = false
+        pendingPairPresentation = false
+        if wasRequested, currentSession == nil {
+            if let name = connectedName {
+                setStatus(L10n.text("Connected to %@", L10n.argument(name)))
+            } else {
+                setStatus(key.stringValue.isEmpty
+                    ? L10n.text("Configure your Model Studio API Key first##b5e24567")
+                    : L10n.text("Waiting for your iPhone"))
+            }
+        }
+        refreshUI()
+        updateStatusBar()
+    }
 
     var issueServiceName: String {
         switch issueProvider {
