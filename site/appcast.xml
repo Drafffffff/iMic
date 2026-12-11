@@ -2,6 +2,25 @@
 <rss xmlns:sparkle="http://www.andymatuschak.org/xml-namespaces/sparkle" version="2.0">
   <channel>
     <item>
+      <title>VoxChord 1.5.9 (17)</title>
+      <pubDate>Fri, 11 Dec 2026 11:08:56 GMT</pubDate>
+      <sparkle:version>17</sparkle:version>
+      <sparkle:shortVersionString>1.5.9</sparkle:shortVersionString>
+      <sparkle:minimumSystemVersion>13.0</sparkle:minimumSystemVersion>
+      <description>&lt;style&gt;:root{color-scheme:light dark;}body{font-family:-apple-system,BlinkMacSystemFont,"SF Pro Text",sans-serif;font-size:13px;line-height:1.6;margin:14px 16px;}h1{font-size:17px;margin:0 0 10px;}h2{font-size:14px;margin:14px 0 6px;}h3{font-size:13px;margin:10px 0 4px;}p{margin:6px 0;}ul{margin:6px 0;padding-left:18px;}li{margin:4px 0;}code{font-family:ui-monospace,SFMono-Regular,Menlo,monospace;font-size:12px;padding:1px 4px;border-radius:4px;background:rgba(128,128,128,.16);}a{color:#ff6a00;text-decoration:none;}&lt;/style&gt;&lt;h1&gt;VoxChord 1.5.9&lt;/h1&gt;
+&lt;h2&gt;主要更新&lt;/h2&gt;
+&lt;h3&gt;Mac&lt;/h3&gt;
+&lt;ul&gt;&lt;li&gt;&lt;strong&gt;修复新 iPhone 配对不自动弹出配对码&lt;/strong&gt;：&lt;/li&gt;&lt;li&gt;收到新设备配对握手（&lt;code&gt;onPairRequest&lt;/code&gt;）时同步展开配对面板（&lt;code&gt;pairPanelVisible&lt;/code&gt; / &lt;code&gt;pairingRequested&lt;/code&gt;），修复曾有历史识别文字或已有旧 iPhone 在线时主窗口被识别结果视图遮挡配对码卡片的问题；&lt;/li&gt;&lt;li&gt;增强主窗口跨空间与后台唤起：自动移至当前活动桌面空间、展开最小化窗口并在切换前台模式后重申置前；若当前正在录音或向目标应用输入文字，则延迟至本轮会话结束后再弹出，避免打断输入焦点；&lt;/li&gt;&lt;li&gt;旧手机后台自动重连在存在待完成配对握手（&lt;code&gt;hasPendingPair&lt;/code&gt;）时不再收起当前配对码；手动关闭或收起配对面板时同步复位菜单栏 &lt;code&gt;PAIR&lt;/code&gt; 徽标与状态文案。&lt;/li&gt;&lt;/ul&gt;
+&lt;p&gt;iPhone 端无代码变更，继续使用正在 App Store 审核中的 1.5.4（build 14）。&lt;/p&gt;
+&lt;h2&gt;下载与安装&lt;/h2&gt;
+&lt;ul&gt;&lt;li&gt;&lt;strong&gt;macOS 13+&lt;/strong&gt;：&lt;code&gt;VoxChord-1.5.9-macOS-universal.dmg&lt;/code&gt;，支持 Apple Silicon 与 Intel，使用 Developer ID 签名并通过 Apple 公证。已安装的 Mac 客户端会通过自动更新收到本版本。&lt;/li&gt;&lt;li&gt;&lt;strong&gt;iPhone / iOS 17+&lt;/strong&gt;：&lt;a href="https://apps.apple.com/app/id6829771739"&gt;App Store&lt;/a&gt;。&lt;/li&gt;&lt;li&gt;&lt;strong&gt;自行签名安装&lt;/strong&gt;：&lt;code&gt;iMic-1.5.9-iOS-unsigned.ipa&lt;/code&gt; 是未签名真机包，需使用自己的 Apple ID 或开发团队重新签名，不能直接点击安装。&lt;/li&gt;&lt;li&gt;&lt;strong&gt;校验&lt;/strong&gt;：安装包与 &lt;code&gt;SHA256SUMS.txt&lt;/code&gt; 放在同一目录，执行 &lt;code&gt;shasum -a 256 -c SHA256SUMS.txt&lt;/code&gt;。&lt;/li&gt;&lt;li&gt;完整源码对应本 Release 的 &lt;code&gt;v1.5.9&lt;/code&gt; 标签。&lt;/li&gt;&lt;/ul&gt;
+&lt;h2&gt;构建&lt;/h2&gt;
+&lt;ul&gt;&lt;li&gt;Mac：1.5.9（17）。&lt;/li&gt;&lt;li&gt;iOS：源码营销版本同步为 1.5.9，本次更新仅涉及 Mac 端，不覆盖正在审核的 iOS 1.5.4（14）。&lt;/li&gt;&lt;/ul&gt;
+&lt;h2&gt;验证&lt;/h2&gt;
+&lt;ul&gt;&lt;li&gt;&lt;code&gt;./scripts/test-pairing-popup.sh&lt;/code&gt;、&lt;code&gt;./scripts/test-link-revocation.sh&lt;/code&gt;、&lt;code&gt;./scripts/test-asr.sh&lt;/code&gt;、&lt;code&gt;./scripts/test-input.sh&lt;/code&gt;、&lt;code&gt;./scripts/test-polish.sh&lt;/code&gt;、&lt;code&gt;./scripts/test-text-history.sh&lt;/code&gt;：新 iPhone 配对弹窗（中英文）、旧设备并发重连保留配对码、录音期间延迟弹出及桌面核心回归测试全部通过。&lt;/li&gt;&lt;li&gt;&lt;code&gt;DEVELOPER_DIR=/Applications/Xcode.app/Contents/Developer swift test&lt;/code&gt;、&lt;code&gt;python3 -m unittest discover -s tests/Updater&lt;/code&gt;、&lt;code&gt;./scripts/test-l10n.sh&lt;/code&gt;、&lt;code&gt;python3 tools/check-site.py&lt;/code&gt;：协议、自动更新源、双语与官网校验全部通过。&lt;/li&gt;&lt;/ul&gt;</description>
+      <enclosure url="https://github.com/Drafffffff/iMic/releases/download/v1.5.9/VoxChord-1.5.9-macOS-universal.dmg" length="3193361" type="application/octet-stream" sparkle:edSignature="wZIpJAebYOv5k7zr6JlcA2/Kfw3SN34lF8PXGDbstvDt07PRVDEgZN4dmJgjuhf7BKBCg5xkd5qOK2U43Gu5CQ==" />
+    </item>
+    <item>
       <title>VoxChord 1.5.8 (16)</title>
       <pubDate>Sun, 06 Dec 2026 05:01:05 GMT</pubDate>
       <sparkle:version>16</sparkle:version>
