@@ -1,5 +1,19 @@
 [
   {
+    "version": "1.6.0",
+    "date": "2026-12-18",
+    "zh": [
+      "蓝牙后台重连彻底优化：iPhone 启用 CoreBluetooth 后台模式与状态恢复（State Preservation & Restoration），持久化已配对外设 UUID 并在后台挂起连接、支持 Mac RPA 地址轮换后扫描自动接管；Mac 端补齐休眠/亮屏唤醒广播重启与本地回环重建，前台空闲死链 2 秒快速检测并自动恢复。",
+      "AI 语音润色升级：阿里云百炼默认模型升级为 DeepSeek-V4.1-Flash-1214（旧版默认模型一次性平滑迁移，且对未开通 1214 的 Key/工作空间自动回退并缓存旧别名 deepseek-v4.1-flash）；润色提示词升级为意图优先模式，自动剔除口语改口、自我纠正和否定口头禅，只输出你最终想表达的话。",
+      "弦上光点体验修复：iPhone 说完话后若未弹射，下一次说话不再清空弦上已有光点，而是持续保留并累加（设置视觉上限）；仅在真正弹射或主动清空时才清除，取消、识别失败或 Mac 前台切换未输入时仅回滚本轮预览光点且不误武装回车。"
+    ],
+    "en": [
+      "Bluetooth background reconnection overhaul: iPhone now enables CoreBluetooth background mode with State Preservation & Restoration, persists paired peripheral UUIDs for pending system reconnects, and seamlessly takes over via service scan after Mac RPA address rotation; Mac restores BLE advertising and local bridge recovery across sleep/wake, while foreground idle dead-link checks now fail fast in 2 seconds.",
+      "AI voice polish upgrade: Alibaba Cloud Model Studio defaults to DeepSeek-V4.1-Flash-1214 (with one-time migration from the previous default and automatic cached fallback to deepseek-v4.1-flash when a key lacks 1214 access); polish prompts now prioritize speaker intent and spoken self-corrections, stripping retracted false starts and verbal backtracks automatically.",
+      "Unlaunched string glow dots: starting a new dictation without launching no longer clears existing glow dots on the string—committed dots stay and accumulate (with a visual cap) until you launch or explicitly clear, while cancelled, failed, or unpasted utterances roll back only their own preview dots without arming Return."
+    ]
+  },
+  {
     "version": "1.5.9",
     "date": "2026-12-11",
     "zh": [
