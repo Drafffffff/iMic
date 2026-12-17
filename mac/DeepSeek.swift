@@ -26,7 +26,7 @@ enum PolishProvider: String, CaseIterable {
     var defaultModel: String {
         switch self {
         case .deepseek: return DeepSeekConfiguration.model
-        case .bailian: return "deepseek-v4.1-flash"
+        case .bailian: return "deepseek-v4.1-flash-1214"
         case .custom: return ""
         }
     }
@@ -45,6 +45,8 @@ enum PolishProvider: String, CaseIterable {
 
 enum DeepSeekConfiguration {
     static let model = "deepseek-flash"
+    static let legacyBailianModel = "deepseek-v4.1-flash"
+    private static let bailianModelMigrationKey = "polishBailianModelVersion"
     static var provider: PolishProvider { provider(in: MacPreferences.defaults) }
     static func provider(in defaults: UserDefaults) -> PolishProvider {
         defaults.string(forKey: "polishProvider").flatMap(PolishProvider.init(rawValue:)) ?? .bailian
@@ -53,6 +55,17 @@ enum DeepSeekConfiguration {
     static func migrateDefaultProvider(in defaults: UserDefaults = MacPreferences.defaults, hasDeepSeekKey _: () -> Bool) {
         guard defaults.string(forKey: "polishProvider") == nil else { return }
         defaults.set(PolishProvider.bailian.rawValue, forKey: "polishProvider")
+    }
+    /// One-time migration from the previous Bailian default (`deepseek-v4.1-flash`) to `1214`.
+    /// Custom models chosen by the user are left untouched.
+    static func migrateBailianDefaultModel(in defaults: UserDefaults = MacPreferences.defaults) {
+        guard defaults.integer(forKey: bailianModelMigrationKey) < 1 else { return }
+        if let saved = defaults.string(forKey: PolishProvider.bailian.modelKey)?
+            .trimmingCharacters(in: .whitespacesAndNewlines),
+           saved == legacyBailianModel {
+            defaults.set(PolishProvider.bailian.defaultModel, forKey: PolishProvider.bailian.modelKey)
+        }
+        defaults.set(1, forKey: bailianModelMigrationKey)
     }
     static var enabled: Bool {
         enabled(in: MacPreferences.defaults, hasBailianKey: { MicCredentials.resolve() != nil })

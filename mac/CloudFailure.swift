@@ -27,7 +27,7 @@ enum BailianIssue: Error, Equatable {
         switch self {
         case .invalidKey: return L10n.text("The Key is invalid, deleted, or incomplete. Copy it again. For a sub-workspace, paste the console's Base URL under Advanced options.")
         case .plan: return L10n.text("This looks like a Token Plan or Coding Plan Key. These Keys are for coding tools such as Claude Code. VoxChord needs a pay-as-you-go API Key. Create one on the Model Studio console's API Key page.")
-        case .permission: return L10n.text("This Key or workspace lacks model access. Set Key permissions to All in Model Studio, or select qwen-audio-3.1-asr-flash-message and deepseek-v4.1-flash, and activate the speech model.")
+        case .permission: return L10n.text("This Key or workspace lacks model access. Set Key permissions to All in Model Studio, or select qwen-audio-3.1-asr-flash-message and deepseek-v4.1-flash-1214, and activate the speech model.")
         case .ip: return L10n.text("The Key's IP allowlist blocked this network. Disable IP restrictions in Model Studio or add your network's public IP address.")
         case .billing: return L10n.text("Your account has overdue charges or no free quota remaining. International new-user quota is offered for eligible Singapore models. Complete your account information, add funds, and check Free Quota Only and budget settings before retrying.")
         case .activation: return L10n.text("Model Studio is not activated. Complete your account information, accept the service agreement, and activate the required speech model in the console, then retry.")

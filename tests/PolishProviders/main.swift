@@ -158,6 +158,39 @@ final class PolishProviderTests: XCTestCase {
         XCTAssertEqual(DeepSeekConfiguration.endpoint(for: .custom, defaults: defaults), "http://127.0.0.1:1234/v1/chat/completions")
     }
 
+    func testBailianDefaultModelIs1214AndMigratesOnlyOldDefaultOnce() {
+        XCTAssertEqual(PolishProvider.bailian.defaultModel, "deepseek-v4.1-flash-1214")
+        XCTAssertEqual(DeepSeekConfiguration.model, "deepseek-flash")
+        XCTAssertEqual(DeepSeekConfiguration.modelName(for: .bailian, defaults: defaults), "deepseek-v4.1-flash-1214")
+
+        // Saved legacy default migrates to 1214.
+        defaults.set("deepseek-v4.1-flash", forKey: PolishProvider.bailian.modelKey)
+        DeepSeekConfiguration.migrateBailianDefaultModel(in: defaults)
+        XCTAssertEqual(DeepSeekConfiguration.modelName(for: .bailian, defaults: defaults), "deepseek-v4.1-flash-1214")
+
+        // If user explicitly sets legacy or custom model after migration, do not overwrite it again.
+        defaults.set("deepseek-v4.1-flash", forKey: PolishProvider.bailian.modelKey)
+        DeepSeekConfiguration.migrateBailianDefaultModel(in: defaults)
+        XCTAssertEqual(DeepSeekConfiguration.modelName(for: .bailian, defaults: defaults), "deepseek-v4.1-flash")
+
+        // Custom model is never overwritten even on first migration.
+        let customSuite = "imic.polish.custom.\(UUID().uuidString)"
+        let customDefaults = UserDefaults(suiteName: customSuite)!
+        defer { customDefaults.removePersistentDomain(forName: customSuite) }
+        customDefaults.set("deepseek-v4-pro", forKey: PolishProvider.bailian.modelKey)
+        DeepSeekConfiguration.migrateBailianDefaultModel(in: customDefaults)
+        XCTAssertEqual(DeepSeekConfiguration.modelName(for: .bailian, defaults: customDefaults), "deepseek-v4-pro")
+    }
+
+    func testAcceptedContentHandlesSpokenSelfCorrection() {
+        let raw = "帮我把明天的评审改到下午三点，啊不对不对，不不不，算了明天取消吧"
+        let response = Data(#"{"choices":[{"finish_reason":"stop","message":{"content":"帮我把明天的评审取消吧。"}}]}"#.utf8)
+        XCTAssertEqual(
+            DeepSeekClient.acceptedContent(data: response, status: 200, raw: raw, options: PolishOptions(output: .chinese, mode: .agent)),
+            "帮我把明天的评审取消吧。"
+        )
+    }
+
     func testPastedKeyCleanupPreservesStrictLiteralFormat() {
         for value in ["  \(bailianKey) ", "\t\r\n\(bailianKey)\r\n", "\"\(bailianKey)\"", "'\(bailianKey)'", "“\(bailianKey)”", "export DASHSCOPE_API_KEY='\(bailianKey)'\r\n", "DASHSCOPE_API_KEY = \"\(bailianKey)\"", " export\tDASHSCOPE_API_KEY=“\(bailianKey)” "] {
             XCTAssertEqual(ShellCredentials.clean(value), bailianKey)
@@ -372,7 +405,7 @@ final class PolishProviderTests: XCTestCase {
         return answer
     }
     private func modelList(asr: Bool = true, polish: Bool = true) -> Data {
-        let ids = (asr ? ["qwen-audio-3.1-asr-flash-message"] : []) + (polish ? ["deepseek-v4.1-flash"] : [])
+        let ids = (asr ? ["qwen-audio-3.1-asr-flash-message"] : []) + (polish ? ["deepseek-v4.1-flash-1214"] : [])
         return try! JSONSerialization.data(withJSONObject: ["data": ids.map { ["id": $0] }])
     }
     func testRegionDiscoveryUniqueSingaporeAlsoUpdatesPolishEndpoint() throws {

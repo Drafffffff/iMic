@@ -672,7 +672,7 @@
 "The selected Mac is offline or not yet found. Waiting to connect." = "所选 Mac 离线或尚未发现，正在等待连接";
 "This Key belongs to %@, which does not currently support VoxChord's speech model. Select Singapore in Model Studio and create a new Key." = "这个 Key 属于%@地域，该地域暂不支持 VoxChord 使用的语音识别模型。请在百炼控制台右上角切换到「华北2（北京）」，重新创建一个 Key。";
 "This Key cannot use the polish model yet. You can enable it later in Settings." = "这个 Key 暂时不能使用润色模型，可以稍后在设置中开启。";
-"This Key or workspace lacks model access. Set Key permissions to All in Model Studio, or select qwen-audio-3.1-asr-flash-message and deepseek-v4.1-flash, and activate the speech model." = "Key 或业务空间没有模型权限。请在百炼控制台将 Key 权限改为「全部」，或勾选 qwen-audio-3.1-asr-flash-message 和 deepseek-v4.1-flash，并开通语音模型权限。";
+"This Key or workspace lacks model access. Set Key permissions to All in Model Studio, or select qwen-audio-3.1-asr-flash-message and deepseek-v4.1-flash-1214, and activate the speech model." = "Key 或业务空间没有模型权限。请在百炼控制台将 Key 权限改为「全部」，或勾选 qwen-audio-3.1-asr-flash-message 和 deepseek-v4.1-flash-1214，并开通语音模型权限。";
 "This Mac does not support phone settings yet" = "这台 Mac 暂不支持手机设置";
 "This Mac no longer supports changing polish preferences from your phone. Update VoxChord on your Mac." = "当前 Mac 不再支持手机修改润色偏好，请更新 Mac 端。";
 "This build has no update public key. Wait for an official build from the publisher." = "此构建尚未配置更新公钥，请等待发布者提供正式版本。";

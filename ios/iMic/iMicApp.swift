@@ -3,6 +3,8 @@ import UIKit
 
 @main
 struct iMicApp: App {
+    @UIApplicationDelegateAdaptor(IMicApplicationDelegate.self) private var appDelegate
+
     var body: some Scene {
         WindowGroup {
             #if DEBUG
@@ -11,22 +13,39 @@ struct iMicApp: App {
             } else if ProcessInfo.processInfo.arguments.contains("--ui-preview=sounds") {
                 SoundPreviewRoot()
             } else {
-                LiveApplicationView()
+                LiveApplicationView(link: appDelegate.link)
             }
             #else
-            LiveApplicationView()
+            LiveApplicationView(link: appDelegate.link)
             #endif
         }
     }
 }
 
+final class IMicApplicationDelegate: NSObject, UIApplicationDelegate {
+    let link = LinkClient()
+
+    func application(
+        _ application: UIApplication,
+        didFinishLaunchingWithOptions launchOptions: [UIApplication.LaunchOptionsKey: Any]? = nil
+    ) -> Bool {
+        // 仅在系统因 CoreBluetooth State Restoration 后台拉起应用时提前恢复 BLE 管理器，
+        // 避免全新未配对首次启动触发蓝牙授权弹窗。
+        if let centralIDs = launchOptions?[.bluetoothCentrals] as? [String],
+           centralIDs.contains(BLEReconnectPolicy.restoreIdentifier) {
+            IMicLog.write("iphone.ble", "application launched for Bluetooth state restoration")
+            link.startForBackgroundBluetoothRestoration()
+        }
+        return true
+    }
+}
+
 private struct LiveApplicationView: View {
-    @StateObject private var link: LinkClient
+    @ObservedObject private var link: LinkClient
     @StateObject private var session: SessionModel
 
-    init() {
-        let link = LinkClient()
-        _link = StateObject(wrappedValue: link)
+    init(link: LinkClient) {
+        _link = ObservedObject(wrappedValue: link)
         _session = StateObject(wrappedValue: SessionModel(link: link))
     }
 

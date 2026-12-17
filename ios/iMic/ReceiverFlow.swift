@@ -8,56 +8,49 @@ import simd
 @MainActor
 final class ReceiverFlowStore: ObservableObject {
     @Published private(set) var unifiedAvailable = true
+    @Published private(set) var hasUnlaunchedLoad = false
     fileprivate func unavailable() { unifiedAvailable = false }
     fileprivate weak var renderer: ReceiverFlowSurface?
-    private var previous = ""
-    private var previousCount = 0
-    private var pending: [Character] = []
-    private var pendingHead = 0
-    private var suspended = false
-    fileprivate var hasPending: Bool { pendingHead < pending.count }
+    private var buffer = ReceiverLoadBuffer()
+    fileprivate var hasPending: Bool { buffer.hasPending }
     fileprivate var sourceTouchFraction: CGFloat?
 
     func updateTouch(xFraction: CGFloat) {
         sourceTouchFraction = xFraction.isFinite ? min(1, max(0, xFraction)) : nil
     }
 
+    /// 开始新一轮说话时只复位本轮增量游标并解除暂停，不清空弦上尚未弹射的光点与文字。
+    func beginUtterance() {
+        buffer.beginUtterance()
+        syncLoadFlag()
+    }
+
+    func resume() {
+        buffer.resume()
+    }
+
     func update(text: String) {
-        guard !suspended, text != previous else { return }
-        let revision = TextRevision(from: previous, to: text)
-        let count = previousCount - revision.deleteCount + revision.insertion.count
-        let appended = max(0, count - previousCount)
-        if appended > 0 {
-            if pendingHead == pending.count {
-                pending.removeAll(keepingCapacity: true)
-                pendingHead = 0
-            } else if pendingHead > 512, pendingHead > pending.count / 2 {
-                pending.removeFirst(pendingHead)
-                pendingHead = 0
-            }
-            for character in revision.insertion.suffix(appended)
-                where !character.isWhitespace && !character.isPunctuation {
-                pending.append(character)
-            }
+        let added = buffer.update(text: text)
+        syncLoadFlag()
+        if !added.isEmpty {
+            renderer?.wake()
         }
-        previous = text
-        previousCount = count
-        renderer?.wake()
     }
 
     func reset() {
         // Keep the touch anchor: listening resets after touchDown, and recognition can
         // continue delivering text after touchUp. The next press supplies a new anchor.
-        previous = ""
-        previousCount = 0
-        pending.removeAll(keepingCapacity: true)
-        pendingHead = 0
-        suspended = false
+        buffer.reset()
+        syncLoadFlag()
         renderer?.reset()
     }
 
     /// The caller has validated and queued Return at the first upward neutral crossing.
-    func fire() { renderer?.fire() }
+    func fire() {
+        buffer.fire()
+        syncLoadFlag()
+        renderer?.fire()
+    }
 
     #if DEBUG
     func debugCollapse(elapsed: Double?, ending: PhosphorCollapse.Ending, reduced: Bool = false) {
@@ -67,19 +60,26 @@ final class ReceiverFlowStore: ObservableObject {
     var debugArtworkRasterCount: Int? { renderer?.debugArtworkRasterCount }
     #endif
 
+    /// 仅停止正在飞行的弹射/入场动画，保留已落在弦上的未弹射光点。
     func cancelFlight() {
-        pending.removeAll(keepingCapacity: true)
-        pendingHead = 0
-        suspended = true
-        renderer?.reset()
+        buffer.suspendInFlight()
+        syncLoadFlag()
+        renderer?.cancelFlight()
     }
 
     fileprivate func peekCharacter(offset: Int = 0) -> Character? {
-        let index = pendingHead + offset
-        return index < pending.count ? pending[index] : nil
+        buffer.peek(offset: offset)
     }
 
-    fileprivate func consumeCharacter() { pendingHead += 1 }
+    fileprivate func consumeCharacter() {
+        _ = buffer.consume()
+        syncLoadFlag()
+    }
+
+    private func syncLoadFlag() {
+        let next = buffer.hasUnlaunchedLoad
+        if hasUnlaunchedLoad != next { hasUnlaunchedLoad = next }
+    }
 }
 
 struct ReceiverFlowView: UIViewRepresentable {
@@ -400,6 +400,21 @@ final class ReceiverFlowSurface: UIView, StringMotionRendering {
         placementSeed = .random(in: .min ... .max)
         if window != nil { _ = drawing?.draw(draws, size: bounds.size, scene: artworkState == nil ? nil:scene) }
         hadVisibleText = false
+    }
+
+    /// 停止进行中的飞出/火花动画，但保留已经附着在弦上的未弹射光点与粒子；
+    /// 尚未落定的 incoming 粒子直接结算为 attached 并写入光点，避免切后台或弹窗丢点。
+    func cancelFlight() {
+        let now = spectrum?.frame.time ?? 0
+        particles.removeAll { $0.phase == .projectile }
+        debris.removeAll(keepingCapacity: true)
+        for index in particles.indices where particles[index].phase == .incoming {
+            particles[index].phase = .attached
+            particles[index].landPhase = now
+            spectrum?.ink.deposit(at: particles[index].ring, angle: particles[index].angle, weight: 0.65, phase: now)
+        }
+        wasPendingReturn = false
+        wake()
     }
 
     private func updateGeometry(_ spectrum: SpectrumStore) {

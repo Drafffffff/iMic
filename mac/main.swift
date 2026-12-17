@@ -189,6 +189,7 @@ final class AppDelegate: NSObject, NSApplicationDelegate, NSWindowDelegate {
     var lastStatusBarKey: String?
 
     var bleBridge: BLEBridge?
+    var sleepWakeObservers: [NSObjectProtocol] = []
     var preview: String? { previewMode }
     var headless: Bool { headlessMode }
 
@@ -231,6 +232,7 @@ final class AppDelegate: NSObject, NSApplicationDelegate, NSWindowDelegate {
             DeepSeekConfiguration.migrateDefaultProvider(hasDeepSeekKey: {
                 PolishCredentials.resolve(for: .deepseek) != nil
             })
+            DeepSeekConfiguration.migrateBailianDefaultModel()
         }
 
         NSApp.setActivationPolicy(.accessory)
@@ -257,6 +259,7 @@ final class AppDelegate: NSObject, NSApplicationDelegate, NSWindowDelegate {
         ASRConfiguration.migrateDefaults()
 
         installLinkHandlers()
+        installSleepWakeObservers()
         link.start()
         if !headless && preview == nil {
             let bridge = ExternalTextBridge { [weak self] request, reply in
@@ -288,6 +291,7 @@ final class AppDelegate: NSObject, NSApplicationDelegate, NSWindowDelegate {
 
     func applicationWillTerminate(_ notification: Notification) {
         IMicLog.write("mac.app", "willTerminate")
+        removeSleepWakeObservers()
         watchdog?.invalidate()
         asr?.cancel()
         link.stop()
@@ -384,9 +388,31 @@ final class AppDelegate: NSObject, NSApplicationDelegate, NSWindowDelegate {
         emit("HEADLESS_READY")
     }
 
+    private func installSleepWakeObservers() {
+        guard !headless, preview == nil, sleepWakeObservers.isEmpty else { return }
+        let center = NSWorkspace.shared.notificationCenter
+        let willSleep = center.addObserver(forName: NSWorkspace.willSleepNotification, object: nil, queue: .main) { [weak self] _ in
+            self?.bleBridge?.handleSystemWillSleep()
+        }
+        let didWake = center.addObserver(forName: NSWorkspace.didWakeNotification, object: nil, queue: .main) { [weak self] _ in
+            self?.link.handleSystemDidWake()
+            self?.bleBridge?.handleSystemDidWake()
+        }
+        let screensDidWake = center.addObserver(forName: NSWorkspace.screensDidWakeNotification, object: nil, queue: .main) { [weak self] _ in
+            self?.bleBridge?.handleScreenDidWake()
+        }
+        sleepWakeObservers = [willSleep, didWake, screensDidWake]
+    }
+
+    private func removeSleepWakeObservers() {
+        let center = NSWorkspace.shared.notificationCenter
+        for observer in sleepWakeObservers { center.removeObserver(observer) }
+        sleepWakeObservers.removeAll()
+    }
+
     private func startBLEBridge() {
         guard preview == nil, bleFallbackEnabled, bleBridge == nil, let port = link.localPort else { return }
-        let bridge = BLEBridge(port: port, macID: store.macID)
+        let bridge = BLEBridge(portProvider: { [weak self] in self?.link.localPort }, macID: store.macID)
         bridge.start()
         bleBridge = bridge
         IMicLog.write("mac.ble", "bridge started port=\(port)")

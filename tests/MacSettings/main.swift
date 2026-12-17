@@ -209,7 +209,7 @@ final class KeyModelsProtocol: URLProtocol {
         let status = request.url!.host == BailianAddress.hosts[0] ? 200 : 401
         let response = HTTPURLResponse(url: request.url!, statusCode: status, httpVersion: "HTTP/1.1", headerFields: nil)!
         client?.urlProtocol(self, didReceive: response, cacheStoragePolicy: .notAllowed)
-        client?.urlProtocol(self, didLoad: Data(#"{"data":[{"id":"deepseek-v4.1-flash"}]}"#.utf8))
+        client?.urlProtocol(self, didLoad: Data(#"{"data":[{"id":"deepseek-v4.1-flash-1214"}]}"#.utf8))
         client?.urlProtocolDidFinishLoading(self)
     }
     override func stopLoading() {}

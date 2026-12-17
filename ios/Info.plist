@@ -40,6 +40,10 @@
 	<string>VoxChord connects to your Mac over Bluetooth when the local network is unavailable.</string>
 	<key>NSBluetoothPeripheralUsageDescription</key>
 	<string>VoxChord establishes a local voice link with your Mac over Bluetooth.</string>
+	<key>UIBackgroundModes</key>
+	<array>
+		<string>bluetooth-central</string>
+	</array>
 	<key>UIApplicationSceneManifest</key>
 	<dict>
 		<key>UIApplicationSupportsMultipleScenes</key>

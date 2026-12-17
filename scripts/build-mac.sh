@@ -70,6 +70,7 @@ build_binary() {
     "$ROOT/shared/PolishOptions.swift" \
     "$ROOT/shared/GestureControl.swift" \
     "$ROOT/shared/Vocabulary.swift" \
+    "$ROOT/shared/BLEReconnectPolicy.swift" \
     "$ROOT/mac/CloudFailure.swift" \
     "$ROOT/mac/DeepSeek.swift" \
     "$ROOT/mac/BLEBridge.swift" \

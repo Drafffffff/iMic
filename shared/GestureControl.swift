@@ -79,3 +79,95 @@ public struct StringPullRatchet {
         return true
     }
 }
+
+/// Accumulates visual characters on the string across consecutive utterances until
+/// the user explicitly launches (`fire`) or clears (`reset`). Starting a new utterance
+/// resets only the per-utterance transcript diff baseline so unlaunched glow dots stay.
+public struct ReceiverLoadBuffer: Equatable {
+    public private(set) var previous = ""
+    public private(set) var previousCount = 0
+    public private(set) var queued: [Character] = []
+    public private(set) var head = 0
+    public private(set) var totalDeposited = 0
+    public private(set) var suspended = false
+
+    public var hasPending: Bool { head < queued.count }
+    public var pendingCount: Int { queued.count - head }
+    public var hasUnlaunchedLoad: Bool { totalDeposited > 0 || hasPending }
+
+    public init() {}
+
+    /// Start a new utterance without wiping already-settled characters on the string.
+    public mutating func beginUtterance() {
+        previous = ""
+        previousCount = 0
+        suspended = false
+    }
+
+    /// Resume ingestion after a transient UI or lifecycle pause while preserving settled dots.
+    public mutating func resume() {
+        suspended = false
+    }
+
+    @discardableResult
+    public mutating func update(text: String) -> [Character] {
+        guard !suspended, text != previous else { return [] }
+        let revision = TextRevision(from: previous, to: text)
+        let count = previousCount - revision.deleteCount + revision.insertion.count
+        let appended = max(0, count - previousCount)
+        var added: [Character] = []
+        if appended > 0 {
+            if head == queued.count {
+                queued.removeAll(keepingCapacity: true)
+                head = 0
+            } else if head > 512, head > queued.count / 2 {
+                queued.removeFirst(head)
+                head = 0
+            }
+            for character in revision.insertion.suffix(appended)
+                where !character.isWhitespace && !character.isPunctuation {
+                queued.append(character)
+                added.append(character)
+            }
+        }
+        previous = text
+        previousCount = count
+        return added
+    }
+
+    public func peek(offset: Int = 0) -> Character? {
+        let index = head + offset
+        return index < queued.count ? queued[index] : nil
+    }
+
+    @discardableResult
+    public mutating func consume() -> Character? {
+        guard head < queued.count else { return nil }
+        let character = queued[head]
+        head += 1
+        totalDeposited += 1
+        return character
+    }
+
+    /// Launch (`return` gesture) shoots and clears the accumulated load.
+    public mutating func fire() {
+        totalDeposited = 0
+    }
+
+    /// Pause ingestion and drop unconsumed transient queue without wiping settled load.
+    public mutating func suspendInFlight() {
+        queued.removeAll(keepingCapacity: true)
+        head = 0
+        suspended = true
+    }
+
+    /// Explicit clear (`clear` gesture, target Mac switch, or full reset).
+    public mutating func reset() {
+        previous = ""
+        previousCount = 0
+        queued.removeAll(keepingCapacity: true)
+        head = 0
+        totalDeposited = 0
+        suspended = false
+    }
+}

@@ -49,6 +49,8 @@ final class LinkServer {
     private let fixedPort: UInt16?
     private let queue = DispatchQueue(label: "imic.link.server")
     private var listener: NWListener?
+    private var listenerRestartWork: DispatchWorkItem?
+    private var running = false
     private var active: Peer?
     private var pending: [Peer] = []
     private var heartbeat: DispatchSourceTimer?
@@ -94,15 +96,38 @@ final class LinkServer {
     }
 
     func start() {
-        queue.async { self.startLocked() }
+        queue.async {
+            self.running = true
+            self.startLocked()
+        }
     }
 
     func stop() {
         queue.async {
+            self.running = false
+            self.listenerRestartWork?.cancel()
+            self.listenerRestartWork = nil
             self.closeAllLocked(notify: false)
             self.listener?.cancel()
             self.listener = nil
             self.listenerPort = nil
+        }
+    }
+
+    /// 系统休眠唤醒后检查监听与活跃连接：监听失效则立即重建，活跃连接立刻触发心跳探测。
+    func handleSystemDidWake() {
+        queue.async {
+            guard self.running else { return }
+            IMicLog.write("mac.link", "system did wake listener=\(self.listener != nil) active=\(self.active != nil)")
+            if self.listener == nil {
+                self.startLocked()
+            } else if let peer = self.active {
+                if Date().timeIntervalSince(peer.lastReceiveAt) > 40 {
+                    self.sendErrorAndClose(peer, "connection_timeout", L10n.text("Connection expired"))
+                } else {
+                    self.sendActiveAsync(.ping(Date().timeIntervalSince1970))
+                }
+            }
         }
     }
 
@@ -143,16 +168,20 @@ final class LinkServer {
                 domain: nil,
                 txtRecord: txt
             )
-            listener.stateUpdateHandler = { [weak self] state in
-                guard let self = self else { return }
+            listener.stateUpdateHandler = { [weak self, weak listener] state in
+                guard let self, let listener, self.listener === listener else { return }
                 switch state {
                 case .ready:
+                    self.listenerRestartWork?.cancel()
+                    self.listenerRestartWork = nil
                     self.listenerPort = listener.port?.rawValue
                     self.emit(.advertising)
                 case .failed(let error):
                     self.emit(.failed(error.localizedDescription))
                     self.listener?.cancel()
                     self.listener = nil
+                    self.listenerPort = nil
+                    self.scheduleListenerRestartLocked()
                 default:
                     break
                 }
@@ -169,8 +198,22 @@ final class LinkServer {
     }
 
     private func stopListenerLocked() {
+        listenerRestartWork?.cancel()
+        listenerRestartWork = nil
         listener?.cancel()
         listener = nil
+    }
+
+    private func scheduleListenerRestartLocked() {
+        guard running else { return }
+        listenerRestartWork?.cancel()
+        let work = DispatchWorkItem { [weak self] in
+            guard let self, self.running, self.listener == nil else { return }
+            IMicLog.write("mac.link", "restarting listener after failure")
+            self.startLocked()
+        }
+        listenerRestartWork = work
+        queue.asyncAfter(deadline: .now() + 2, execute: work)
     }
 
     private func accept(_ connection: NWConnection) {

@@ -294,6 +294,7 @@ struct HomeView: View {
                 receiver.cancelFlight()
             }
             if phase == .active {
+                receiver.resume()
                 session.handleForeground()
                 warmUpSounds()
             } else if phase == .background {
@@ -318,6 +319,8 @@ struct HomeView: View {
             if !phase.isReady {
                 stringMotion.cancel()
                 receiver.cancelFlight()
+            } else {
+                receiver.resume()
             }
             switch phase {
             case .needsCode:
@@ -338,13 +341,20 @@ struct HomeView: View {
                 break
             }
         }
+        .onChange(of: link.selectedMacID) { oldID, newID in
+            guard oldID != newID else { return }
+            receiver.reset()
+            loadSpent = true
+        }
         .onChange(of: session.phase) { _, phase in
-            if phase == .listening { loadSpent = false }
+            if phase == .listening {
+                loadSpent = false
+                receiver.beginUtterance()
+            }
             if phase != .listening && !pressing && !session.isRecordingRequested {
                 interactionStart = false
             }
             if phase == .listening || phase == .idle {
-                if !stringMotion.isClearing { receiver.reset() }
                 showResult = false
             }
         }
@@ -360,10 +370,13 @@ struct HomeView: View {
                 showPairing = false
                 stringMotion.cancel()
                 receiver.cancelFlight()
+            } else {
+                receiver.resume()
             }
         }
         .onChange(of: showMicrophoneTest) { _, presented in
             if presented { stringMotion.cancel(); receiver.cancelFlight() }
+            else { receiver.resume() }
             session.spectrumStore.setVisible(!presented && scenePhase == .active && !showPairing && !showResult && !showDevices)
         }
         .onChange(of: showPairing) { _, presented in
@@ -858,9 +871,10 @@ struct HomeView: View {
         session.phase == .transcribing || macFinishing
     }
 
-    /// Polished and typed: pulling the string now shoots it. Not after the load has gone.
+    /// Polished and typed: pulling the string now shoots it. Remains armed across
+    /// unlaunched utterances until fired or explicitly cleared.
     private var stringReady: Bool {
-        session.phase == .result && canUseString && session.snapReturnEnabled && !loadSpent
+        (session.phase == .result || receiver.hasUnlaunchedLoad) && canUseString && session.snapReturnEnabled && !loadSpent
     }
 
     private var hasResultText: Bool {
