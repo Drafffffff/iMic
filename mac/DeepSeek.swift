@@ -1,3 +1,4 @@
+import CryptoKit
 import Foundation
 
 /// All preview actions use an isolated domain. Credentials remain in the existing store.
@@ -440,6 +441,41 @@ enum DeepSeekClient {
         return handle
     }
 
+    private static let legacyFallbackLock = NSLock()
+    private static var legacyFallbackCache: Set<String> = []
+    private static let legacyFallbackCacheLimit = 64
+
+    private static func legacyFallbackCacheKey(endpoint: String, key: String) -> String {
+        let normalized = endpoint.trimmingCharacters(in: .whitespacesAndNewlines)
+        let digest = SHA256.hash(data: Data((normalized + "\0" + key).utf8))
+        return digest.map { String(format: "%02x", $0) }.joined()
+    }
+
+    static func effectiveModel(provider: PolishProvider, model: String, endpoint: String, key: String) -> String {
+        guard provider == .bailian, model == PolishProvider.bailian.defaultModel else { return model }
+        let cacheKey = legacyFallbackCacheKey(endpoint: endpoint, key: key)
+        legacyFallbackLock.lock()
+        let hit = legacyFallbackCache.contains(cacheKey)
+        legacyFallbackLock.unlock()
+        return hit ? DeepSeekConfiguration.legacyBailianModel : model
+    }
+
+    static func rememberLegacyBailianFallback(endpoint: String, key: String) {
+        let cacheKey = legacyFallbackCacheKey(endpoint: endpoint, key: key)
+        legacyFallbackLock.lock()
+        if legacyFallbackCache.count >= legacyFallbackCacheLimit {
+            legacyFallbackCache.removeAll(keepingCapacity: true)
+        }
+        legacyFallbackCache.insert(cacheKey)
+        legacyFallbackLock.unlock()
+    }
+
+    static func resetLegacyBailianFallbackCache() {
+        legacyFallbackLock.lock()
+        legacyFallbackCache.removeAll()
+        legacyFallbackLock.unlock()
+    }
+
     /// 仅当百炼默认 1214 快照遭遇模型不存在或未授权时，允许自动回退一次旧默认别名 `deepseek-v4.1-flash`。
     static func shouldFallbackToLegacyBailianModel(
         provider: PolishProvider,
@@ -467,19 +503,22 @@ enum DeepSeekClient {
         failure: ((CloudFailure) -> Void)? = nil,
         completion: @escaping (String?) -> Void
     ) -> URLSessionDataTask? {
+        let activeModel = allowLegacyFallback
+            ? effectiveModel(provider: provider, model: model, endpoint: endpoint, key: key)
+            : model
         guard !text.isEmpty,
-              let request = try? request(text: text, key: key, model: model, endpoint: endpoint, provider: provider, options: options, glossary: glossary) else {
+              let request = try? request(text: text, key: key, model: activeModel, endpoint: endpoint, provider: provider, options: options, glossary: glossary) else {
             IMicLog.write("mac.polish", "skipped provider=\(provider.rawValue) reason=invalid_configuration")
             DispatchQueue.main.async { failure?(.service); completion(nil) }
             return nil
         }
         let started = Date()
-        let modelIsSafe = model.count <= 80 && model != key && !model.hasPrefix("sk-")
-            && model.utf8.allSatisfy {
+        let modelIsSafe = activeModel.count <= 80 && activeModel != key && !activeModel.hasPrefix("sk-")
+            && activeModel.utf8.allSatisfy {
                 (48...57).contains($0) || (65...90).contains($0) || (97...122).contains($0)
                     || $0 == 45 || $0 == 46 || $0 == 47 || $0 == 58 || $0 == 95
             }
-        let diagnosticModel = modelIsSafe ? model : "redacted"
+        let diagnosticModel = modelIsSafe ? activeModel : "redacted"
         let task = (session ?? Self.session).dataTask(with: request) { data, response, error in
             let status = (response as? HTTPURLResponse)?.statusCode ?? 0
             let result = error == nil ? acceptedContent(data: data, status: status, raw: text, options: options) : nil
@@ -488,7 +527,8 @@ enum DeepSeekClient {
             let code = (error as NSError?)?.code ?? 0
             if result == nil, allowLegacyFallback,
                handle?.isCancelled != true,
-               shouldFallbackToLegacyBailianModel(provider: provider, model: model, status: status, data: data, error: error) {
+               shouldFallbackToLegacyBailianModel(provider: provider, model: activeModel, status: status, data: data, error: error) {
+                rememberLegacyBailianFallback(endpoint: endpoint, key: key)
                 IMicLog.write("mac.polish", "fallback_legacy_model from=\(diagnosticModel) to=\(DeepSeekConfiguration.legacyBailianModel) status=\(status) ms=\(milliseconds)")
                 let retryTask = polish(
                     text: text, key: key, model: DeepSeekConfiguration.legacyBailianModel, endpoint: endpoint,

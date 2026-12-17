@@ -53,6 +53,7 @@ final class PolishProviderTests: XCTestCase {
         defaults.removePersistentDomain(forName: suite)
         try FileManager.default.removeItem(at: home)
         PolishResponseProtocol.handler = nil
+        DeepSeekClient.resetLegacyBailianFallbackCache()
     }
 
     private func response(content: String? = nil, reasoning: String? = nil, finish: String = "stop") throws -> Data {
@@ -518,6 +519,41 @@ final class PolishProviderTests: XCTestCase {
         XCTAssertEqual(requestedModels, [PolishProvider.bailian.defaultModel, DeepSeekConfiguration.legacyBailianModel])
         XCTAssertEqual(polishedOut, "帮我整理一下明天的会议安排，可以吗？")
         XCTAssertNil(failureOut)
+
+        // Second request with the same key & endpoint reuses the cached legacy model without an extra 404 round-trip.
+        let done2 = expectation(description: "bailian cached fallback")
+        var polishedOut2: String?
+        DeepSeekClient.polish(
+            text: raw, key: bailianKey, model: PolishProvider.bailian.defaultModel,
+            endpoint: PolishProvider.bailian.defaultEndpoint, provider: .bailian, options: .default,
+            session: session
+        ) { result in
+            polishedOut2 = result
+            done2.fulfill()
+        }
+        wait(for: [done2], timeout: 3)
+        XCTAssertEqual(requestedModels, [
+            PolishProvider.bailian.defaultModel,
+            DeepSeekConfiguration.legacyBailianModel,
+            DeepSeekConfiguration.legacyBailianModel
+        ])
+        XCTAssertEqual(polishedOut2, "帮我整理一下明天的会议安排，可以吗？")
+
+        // A different key or endpoint does NOT inherit the cached fallback and still tries 1214 first.
+        XCTAssertEqual(
+            DeepSeekClient.effectiveModel(
+                provider: .bailian, model: PolishProvider.bailian.defaultModel,
+                endpoint: PolishProvider.bailian.defaultEndpoint, key: "sk-another-bailian-key"
+            ),
+            PolishProvider.bailian.defaultModel
+        )
+        XCTAssertEqual(
+            DeepSeekClient.effectiveModel(
+                provider: .bailian, model: PolishProvider.bailian.defaultModel,
+                endpoint: "https://dashscope-intl.aliyuncs.com/compatible-mode/v1/chat/completions", key: bailianKey
+            ),
+            PolishProvider.bailian.defaultModel
+        )
 
         // Does NOT fall back on HTTP 401 invalid API key or custom models.
         XCTAssertFalse(DeepSeekClient.shouldFallbackToLegacyBailianModel(

@@ -144,6 +144,7 @@ enum StandbyDiagnostics {
             try check(springSettled, "spring settles")
 
             receiver.reset()
+            receiver.beginUtterance()
             receiver.update(text: "省电待机之后文字仍能正常落到弦上")
             try check(spectrum.isClockRunning, "new glyphs wake clock")
             let textSettled = try await settle(spectrum)

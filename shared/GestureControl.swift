@@ -146,6 +146,8 @@ public struct ReceiverLoadBuffer: Equatable {
         head = 0
         currentUtteranceDeposited = 0
         hasActiveUtterance = false
+        activeUtteranceCommitted = false
+        suspended = true
         return rolledBackID
     }
 
@@ -156,7 +158,7 @@ public struct ReceiverLoadBuffer: Equatable {
 
     @discardableResult
     public mutating func update(text: String) -> [Character] {
-        guard !suspended, text != previous else { return [] }
+        guard hasActiveUtterance, !suspended, text != previous else { return [] }
         let revision = TextRevision(from: previous, to: text)
         let count = previousCount - revision.deleteCount + revision.insertion.count
         let appended = max(0, count - previousCount)
@@ -195,9 +197,9 @@ public struct ReceiverLoadBuffer: Equatable {
         guard head < queued.count else { return nil }
         let character = queued[head]
         head += 1
-        if activeUtteranceCommitted || !hasActiveUtterance {
+        if hasActiveUtterance && activeUtteranceCommitted {
             committedDeposited = min(Self.maximumVisualLoad, committedDeposited + 1)
-        } else {
+        } else if hasActiveUtterance {
             currentUtteranceDeposited = min(Self.maximumVisualLoad, currentUtteranceDeposited + 1)
         }
         return character
@@ -205,11 +207,16 @@ public struct ReceiverLoadBuffer: Equatable {
 
     /// Launch (`return` gesture) shoots and clears all accumulated load.
     public mutating func fire() {
+        previous = ""
+        previousCount = 0
+        queued.removeAll(keepingCapacity: true)
+        head = 0
         committedDeposited = 0
         committedUtteranceCount = 0
         currentUtteranceDeposited = 0
         hasActiveUtterance = false
         activeUtteranceCommitted = false
+        suspended = true
     }
 
     /// Pause ingestion and drop unconsumed transient queue without wiping settled load.

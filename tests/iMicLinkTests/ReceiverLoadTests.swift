@@ -148,4 +148,68 @@ final class ReceiverLoadTests: XCTestCase {
         XCTAssertFalse(buffer.hasCommittedLoad)
         XCTAssertFalse(buffer.hasPending)
     }
+
+    func testLateLivePreviewAfterRollbackFireOrResetNeverArmsReturn() {
+        // Fresh buffer without beginUtterance must ignore updates.
+        var fresh = ReceiverLoadBuffer()
+        XCTAssertEqual(fresh.update(text: "未开始录音的迟到文本"), [])
+        XCTAssertNil(fresh.consume())
+        XCTAssertFalse(fresh.hasCommittedLoad)
+        XCTAssertEqual(fresh.previous, "")
+
+        // Repro A: pasted == false -> rollbackUtterance -> late Speech final callback (even after resume()).
+        var afterRollback = ReceiverLoadBuffer()
+        _ = afterRollback.beginUtterance()
+        _ = afterRollback.update(text: "前景切走了")
+        while afterRollback.consume() != nil {}
+        XCTAssertNotNil(afterRollback.rollbackUtterance())
+        XCTAssertFalse(afterRollback.hasCommittedLoad)
+        // Late Speech callback arrives after rollback (with and without an intervening resume()).
+        XCTAssertEqual(afterRollback.update(text: "前景切走了迟到回调"), [])
+        XCTAssertNil(afterRollback.consume())
+        XCTAssertFalse(afterRollback.hasCommittedLoad)
+        XCTAssertEqual(afterRollback.totalDeposited, 0)
+        afterRollback.resume()
+        XCTAssertEqual(afterRollback.update(text: "再次迟到回调"), [])
+        XCTAssertNil(afterRollback.consume())
+        XCTAssertFalse(afterRollback.hasCommittedLoad)
+        XCTAssertEqual(afterRollback.previous, "")
+
+        // Repro B: fast launch (fire) while Speech still finishing -> late callback -> next round cancelled.
+        var afterFire = ReceiverLoadBuffer()
+        _ = afterFire.beginUtterance()
+        _ = afterFire.update(text: "快弹射")
+        while afterFire.consume() != nil {}
+        afterFire.commitUtterance()
+        XCTAssertTrue(afterFire.hasCommittedLoad)
+        afterFire.fire()
+        XCTAssertFalse(afterFire.hasCommittedLoad)
+        XCTAssertEqual(afterFire.update(text: "快弹射迟到尾音"), [])
+        XCTAssertNil(afterFire.consume())
+        XCTAssertFalse(afterFire.hasCommittedLoad)
+        afterFire.resume()
+        XCTAssertEqual(afterFire.update(text: "快弹射二次迟到尾音"), [])
+        XCTAssertNil(afterFire.consume())
+        XCTAssertFalse(afterFire.hasCommittedLoad)
+        // Next utterance starts and is cancelled: must still NOT arm Return.
+        _ = afterFire.beginUtterance()
+        _ = afterFire.update(text: "取消这一句")
+        while afterFire.consume() != nil {}
+        XCTAssertNotNil(afterFire.rollbackUtterance())
+        XCTAssertFalse(afterFire.hasCommittedLoad)
+
+        // After reset(): late callback must also be completely ignored.
+        var afterReset = ReceiverLoadBuffer()
+        _ = afterReset.beginUtterance()
+        _ = afterReset.update(text: "清空前")
+        while afterReset.consume() != nil {}
+        afterReset.commitUtterance()
+        afterReset.reset()
+        XCTAssertFalse(afterReset.hasCommittedLoad)
+        XCTAssertEqual(afterReset.update(text: "清空后迟到文本"), [])
+        XCTAssertNil(afterReset.consume())
+        XCTAssertFalse(afterReset.hasCommittedLoad)
+        XCTAssertEqual(afterReset.totalDeposited, 0)
+        XCTAssertEqual(afterReset.previous, "")
+    }
 }

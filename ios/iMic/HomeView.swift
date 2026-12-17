@@ -271,6 +271,7 @@ struct HomeView: View {
                    let fraction = Double(value.replacingOccurrences(of: "--debug-flight-origin=", with: "")) {
                     receiver.updateTouch(xFraction: CGFloat(fraction))
                 }
+                receiver.beginUtterance()
                 receiver.update(text: String(String(repeating: phrase, count: count / phrase.count + 1).prefix(count)))
                 if arguments.contains("--debug-flight-status") {
                     try? await Task.sleep(for: .seconds(1))

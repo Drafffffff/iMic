@@ -122,6 +122,7 @@ final class LinkClient: ObservableObject {
     private var pendingToken: Data?
     private var ready = false
     private var running = false
+    private var startedForBackgroundRestoration = false
     private var lastMac: DiscoveredMac?
     private var discoveredMacs: [DiscoveredMac] = []
     private var activeLinkSession: Int?
@@ -307,12 +308,19 @@ final class LinkClient: ObservableObject {
     func start() {
         guard !startDeferred, !isPreview else { return }
         if running {
-            // 若此前由后台蓝牙恢复提前启动，前台 HomeView 出现时补齐发现与激活逻辑。
-            activate()
+            var needsForegroundActivation = false
+            queue.sync {
+                if self.startedForBackgroundRestoration {
+                    self.startedForBackgroundRestoration = false
+                    needsForegroundActivation = true
+                }
+            }
+            if needsForegroundActivation { activate() }
             return
         }
         running = true
         queue.async {
+            self.startedForBackgroundRestoration = false
             self.resetSelectionLocked()
             if self.forceBLE {
                 self.startBLELocked()
@@ -334,6 +342,9 @@ final class LinkClient: ObservableObject {
         queue.sync {
             let ble = self.ensureBLEClientLocked()
             ble.prepareForSystemRestoration()
+            if !self.running {
+                self.startedForBackgroundRestoration = true
+            }
             self.running = true
             if self.backgroundAt == nil {
                 self.backgroundAt = ProcessInfo.processInfo.systemUptime
@@ -353,6 +364,7 @@ final class LinkClient: ObservableObject {
             return
         }
         queue.async {
+            self.startedForBackgroundRestoration = false
             let returning = self.backgroundAt != nil
             self.backgroundAt = nil
             self.backgroundBLELosses = 0

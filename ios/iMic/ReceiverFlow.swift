@@ -22,6 +22,9 @@ final class ReceiverFlowStore: ObservableObject {
 
     /// 开始新一轮说话时只开启新轮次游标并解除暂停，不清空弦上先前已确认投递但尚未弹射的光点。
     func beginUtterance() {
+        if let staleUncommittedID = buffer.rollbackUtterance() {
+            renderer?.rollbackUtterance(staleUncommittedID)
+        }
         _ = buffer.beginUtterance()
         syncLoadFlag()
     }
