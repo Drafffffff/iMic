@@ -375,6 +375,7 @@ enum DeepSeekClient {
             let task = polish(
                 text: segments.first ?? trimmed, key: key, model: model, endpoint: endpoint,
                 provider: provider, options: options, glossary: glossary, session: session,
+                handle: handle,
                 failure: failure, completion: completion
             )
             handle.track(task)
@@ -408,6 +409,7 @@ enum DeepSeekClient {
             let task = polish(
                 text: segments[index], key: key, model: model, endpoint: endpoint,
                 provider: provider, options: options, glossary: glossary, session: session,
+                handle: handle,
                 failure: { issue in
                     segmentIssue = issue
                     if firstIssue == nil { firstIssue = issue }
@@ -438,12 +440,30 @@ enum DeepSeekClient {
         return handle
     }
 
+    /// 仅当百炼默认 1214 快照遭遇模型不存在或未授权时，允许自动回退一次旧默认别名 `deepseek-v4.1-flash`。
+    static func shouldFallbackToLegacyBailianModel(
+        provider: PolishProvider,
+        model: String,
+        status: Int,
+        data: Data?,
+        error: Error?
+    ) -> Bool {
+        guard provider == .bailian,
+              model == PolishProvider.bailian.defaultModel,
+              error == nil else { return false }
+        if status == 404 { return true }
+        guard status == 400 || status == 403 else { return false }
+        return BailianIssue.response(status: status, data: data, error: nil) == .permission
+    }
+
     @discardableResult
     static func polish(
         text: String, key: String, model: String, endpoint: String,
         provider: PolishProvider, options: PolishOptions,
         glossary: [String] = [],
         session: URLSession? = nil,
+        handle: PolishRequestHandle? = nil,
+        allowLegacyFallback: Bool = true,
         failure: ((CloudFailure) -> Void)? = nil,
         completion: @escaping (String?) -> Void
     ) -> URLSessionDataTask? {
@@ -466,6 +486,19 @@ enum DeepSeekClient {
             let milliseconds = Int(Date().timeIntervalSince(started) * 1000)
             // Never log endpoints, response bodies, error descriptions or credentials.
             let code = (error as NSError?)?.code ?? 0
+            if result == nil, allowLegacyFallback,
+               handle?.isCancelled != true,
+               shouldFallbackToLegacyBailianModel(provider: provider, model: model, status: status, data: data, error: error) {
+                IMicLog.write("mac.polish", "fallback_legacy_model from=\(diagnosticModel) to=\(DeepSeekConfiguration.legacyBailianModel) status=\(status) ms=\(milliseconds)")
+                let retryTask = polish(
+                    text: text, key: key, model: DeepSeekConfiguration.legacyBailianModel, endpoint: endpoint,
+                    provider: provider, options: options, glossary: glossary, session: session,
+                    handle: handle, allowLegacyFallback: false,
+                    failure: failure, completion: completion
+                )
+                handle?.track(retryTask)
+                return
+            }
             IMicLog.write("mac.polish", "\(result == nil ? "fallback" : "ok") provider=\(provider.rawValue) model=\(diagnosticModel) glossary=\(glossary.count) status=\(status) code=\(code) in=\(text.count) out=\(result?.count ?? 0) ms=\(milliseconds)")
             DispatchQueue.main.async {
                 if result == nil {

@@ -50,6 +50,7 @@ final class LinkServer {
     private let queue = DispatchQueue(label: "imic.link.server")
     private var listener: NWListener?
     private var listenerRestartWork: DispatchWorkItem?
+    private var listenerRestartAttempts = 0
     private var running = false
     private var active: Peer?
     private var pending: [Peer] = []
@@ -119,6 +120,7 @@ final class LinkServer {
         queue.async {
             guard self.running else { return }
             IMicLog.write("mac.link", "system did wake listener=\(self.listener != nil) active=\(self.active != nil)")
+            self.listenerRestartAttempts = 0
             if self.listener == nil {
                 self.startLocked()
             } else if let peer = self.active {
@@ -174,6 +176,7 @@ final class LinkServer {
                 case .ready:
                     self.listenerRestartWork?.cancel()
                     self.listenerRestartWork = nil
+                    self.listenerRestartAttempts = 0
                     self.listenerPort = listener.port?.rawValue
                     self.emit(.advertising)
                 case .failed(let error):
@@ -206,14 +209,20 @@ final class LinkServer {
 
     private func scheduleListenerRestartLocked() {
         guard running else { return }
+        guard listenerRestartAttempts < 10 else {
+            IMicLog.write("mac.link", "listener restart limit reached; waiting for wake or manual restart")
+            return
+        }
+        listenerRestartAttempts += 1
+        let delay = min(30.0, 2.0 * pow(2.0, Double(listenerRestartAttempts - 1)))
         listenerRestartWork?.cancel()
         let work = DispatchWorkItem { [weak self] in
             guard let self, self.running, self.listener == nil else { return }
-            IMicLog.write("mac.link", "restarting listener after failure")
+            IMicLog.write("mac.link", "restarting listener attempt=\(self.listenerRestartAttempts)")
             self.startLocked()
         }
         listenerRestartWork = work
-        queue.asyncAfter(deadline: .now() + 2, execute: work)
+        queue.asyncAfter(deadline: .now() + delay, execute: work)
     }
 
     private func accept(_ connection: NWConnection) {

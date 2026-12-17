@@ -48,23 +48,46 @@ Task { @MainActor in
         UserDefaults.standard.set([macID: "Studio Mac"], forKey: "imic.macNames")
         try require(TokenStore.save(Data(repeating: 0x5A, count: 32), for: macID), "Failed to seed paired token")
 
-        // 1. Background BLE loss immediately re-engages persistent CoreBluetooth reconnect (no timer dependency).
+        // 1. Background BLE loss immediately re-engages persistent CoreBluetooth reconnect (no timer dependency),
+        //    and caps consecutive rapid background losses to prevent a tight reconnect loop.
         let bgClient = LinkClient()
         await bgClient.bleTestConfigurePairedTarget(macID: macID, name: "Studio Mac")
-        let ble1 = await bgClient.bleTestSimulateReadyBLE(macID: macID)
+        let (ble1, token1) = await bgClient.bleTestSimulateReadyBLE(macID: macID)
         bgClient.enterBackground()
-        await bgClient.bleTestTriggerLoss(ble1, retryable: true)
+        await bgClient.bleTestFireCallbackLoss(ble1, token: token1, retryable: true)
         try await until("background BLE loss re-engages persistent BLE without timer backoff", timeout: 2) {
             let snap = await bgClient.bleTestSnapshot()
             return snap.usingBLE && snap.attempted.isEmpty
         }
         print("PASS background BLE loss immediately re-engages persistent BLE")
+
+        // Repeated background losses hit maxBackgroundFastReconnects cap and back off instead of looping forever.
+        for _ in 0..<BLEReconnectPolicy.maxBackgroundFastReconnects {
+            await bgClient.bleTestTriggerLoss(ble1, retryable: true)
+        }
+        try await until("excessive consecutive background BLE losses stop tight-loop re-engagement", timeout: 2) {
+            let snap = await bgClient.bleTestSnapshot()
+            return !snap.usingBLE
+        }
+        print("PASS background BLE loss caps consecutive rapid re-engagements")
         await bgClient.bleTestStop()
+
+        // 1b. Stale BLE callback token from an older session cannot disrupt a newer BLE session (generation guard).
+        let genClient = LinkClient()
+        await genClient.bleTestConfigurePairedTarget(macID: macID, name: "Studio Mac")
+        let (genBLE, oldToken) = await genClient.bleTestSimulateReadyBLE(macID: macID)
+        let (_, newToken) = await genClient.bleTestSimulateReadyBLE(macID: macID)
+        try require(newToken == oldToken + 1, "Expected generation token to advance")
+        await genClient.bleTestFireCallbackLoss(genBLE, token: oldToken, retryable: true)
+        let genSnap = await genClient.bleTestSnapshot()
+        try require(genSnap.usingBLE && genSnap.ready, "Stale token onLost must not disrupt active BLE session")
+        print("PASS stale BLE callback token is ignored by generation guard")
+        await genClient.bleTestStop()
 
         // 2. Foreground BLE loss with high reconnectAttempts does NOT deadlock via attemptedThisRound.
         let fgLossClient = LinkClient()
         await fgLossClient.bleTestConfigurePairedTarget(macID: macID, name: "Studio Mac")
-        let ble2 = await fgLossClient.bleTestSimulateReadyBLE(macID: macID)
+        let (ble2, _) = await fgLossClient.bleTestSimulateReadyBLE(macID: macID)
         await fgLossClient.bleTestTriggerLoss(ble2, retryable: true)
         try await until("foreground BLE loss schedules reconnect without poisoning attemptedThisRound", timeout: 2) {
             let snap = await fgLossClient.bleTestSnapshot()
@@ -137,7 +160,7 @@ Task { @MainActor in
         server.stop()
         print("PASS Mac LinkServer and BLEBridge sleep/wake lifecycle hooks clean")
 
-        print("ALL 6 BLE reconnect lifecycle regressions PASSED")
+        print("ALL 8 BLE reconnect lifecycle regressions PASSED")
     } catch {
         fputs("FAIL \(error)\n", stderr)
         exitCode = 1

@@ -48,6 +48,9 @@ public enum BLEReconnectPolicy {
     public static let fastBLEFallbackDelay: TimeInterval = 0.25
     public static let standardBLEFallbackDelay: TimeInterval = 3.0
     public static let transientRetryDelay: TimeInterval = 0.5
+    public static let directConnectGrace: TimeInterval = 0.4
+    public static let maxBackgroundFastReconnects = 4
+    public static let maxBackgroundPeripheralTransientFailures = 3
     public static let bridgeDrainTimeout: TimeInterval = 2.0
     public static let bridgeMaxSessions = 4
     public static let bridgeAdvertisingRetryDelay: TimeInterval = 2.0
@@ -69,6 +72,16 @@ public enum BLEReconnectPolicy {
         hasPairedBLECandidate: Bool
     ) -> Bool {
         hasPairedBLECandidate && (forceBLE || wasUsingBLE || lastTransportWasBLE)
+    }
+
+    /// Bounds consecutive background reconnect attempts so a broken peer (e.g. Mac waking
+    /// with no loopback listener yet) cannot spin CoreBluetooth in a tight battery-draining loop.
+    public static func shouldReengageBLEInBackground(
+        consecutiveBackgroundLosses: Int,
+        retryable: Bool,
+        hasPairedBLECandidate: Bool
+    ) -> Bool {
+        retryable && hasPairedBLECandidate && consecutiveBackgroundLosses < maxBackgroundFastReconnects
     }
 
     public static func restoredPeripheralAction(

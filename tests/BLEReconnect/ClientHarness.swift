@@ -18,11 +18,12 @@ extension LinkClient {
         }
     }
 
-    func bleTestSimulateReadyBLE(macID: String) async -> BLELinkClient {
+    func bleTestSimulateReadyBLE(macID: String) async -> (ble: BLELinkClient, token: UInt64) {
         await withCheckedContinuation { continuation in
             queue.async {
-                let ble = self.bleClient ?? BLELinkClient()
-                self.bleClient = ble
+                let ble = self.ensureBLEClientLocked()
+                self.bleSessionGeneration &+= 1
+                let token = self.bleSessionGeneration
                 self.usingBLE = true
                 self.ready = true
                 self.lastSuccessfulTransport = .bluetooth
@@ -30,8 +31,15 @@ extension LinkClient {
                 self.currentMacID = macID
                 self.preferredMacID = macID
                 self.reconnectAttempts = 3 // High backoff count that previously triggered deadlock
-                continuation.resume(returning: ble)
+                continuation.resume(returning: (ble, token))
             }
+        }
+    }
+
+    func bleTestFireCallbackLoss(_ ble: BLELinkClient, token: UInt64, retryable: Bool = true) async {
+        ble.onLost?(token, retryable)
+        await withCheckedContinuation { continuation in
+            queue.async { continuation.resume() }
         }
     }
 

@@ -147,6 +147,7 @@ final class LinkClient: ObservableObject {
     private var connectionGeneration = 0
     private var bleClient: BLELinkClient?
     private var bleSessionGeneration: UInt64 = 0
+    private var backgroundBLELosses = 0
     private var usingBLE = false
     private var lastSuccessfulTransport: Transport?
     private var bleSelectedMacID: String?
@@ -304,7 +305,12 @@ final class LinkClient: ObservableObject {
     // MARK: - Lifecycle
 
     func start() {
-        guard !startDeferred, !isPreview, !running else { return }
+        guard !startDeferred, !isPreview else { return }
+        if running {
+            // 若此前由后台蓝牙恢复提前启动，前台 HomeView 出现时补齐发现与激活逻辑。
+            activate()
+            return
+        }
         running = true
         queue.async {
             self.resetSelectionLocked()
@@ -322,13 +328,17 @@ final class LinkClient: ObservableObject {
     }
 
     /// 仅在 iOS 因 CoreBluetooth State Restoration 后台唤醒进程时调用。
+    /// 按 Apple 指南同步重建相同 restoreIdentifier 的 CBCentralManager，即使无候选也能清理残留外设。
     func startForBackgroundBluetoothRestoration() {
         guard !startDeferred, !isPreview else { return }
-        queue.async {
+        queue.sync {
+            let ble = self.ensureBLEClientLocked()
+            ble.prepareForSystemRestoration()
             self.running = true
             if self.backgroundAt == nil {
                 self.backgroundAt = ProcessInfo.processInfo.systemUptime
             }
+            self.backgroundBLELosses = 0
             self.lastSuccessfulTransport = .bluetooth
             self.resetSelectionLocked()
             guard !self.ready, !self.usingBLE else { return }
@@ -345,6 +355,7 @@ final class LinkClient: ObservableObject {
         queue.async {
             let returning = self.backgroundAt != nil
             self.backgroundAt = nil
+            self.backgroundBLELosses = 0
             self.bleClient?.setBackgroundMode(false)
             guard self.foregroundRestartEpoch == nil else {
                 // A suspended socket's loss can reach this queue before the
@@ -384,6 +395,7 @@ final class LinkClient: ObservableObject {
         guard !startDeferred, !isPreview else { return }
         queue.async {
             self.backgroundAt = ProcessInfo.processInfo.systemUptime
+            self.backgroundBLELosses = 0
             self.bleClient?.setBackgroundMode(true)
             if self.foregroundProbe != nil {
                 self.foregroundProbeWork?.cancel()
@@ -1155,6 +1167,7 @@ final class LinkClient: ObservableObject {
             let name = currentMacName ?? "Mac"
             let transport: Transport = usingBLE ? .bluetooth : .network
             lastSuccessfulTransport = transport
+            backgroundBLELosses = 0
             publish {
                 self.phase = .ready(name)
                 self.transport = transport
@@ -1377,6 +1390,42 @@ final class LinkClient: ObservableObject {
         return !accepted.isEmpty
     }
 
+    /// 仅在首次需要 BLE 时创建并一次性绑定回调；后续会话复用该实例并通过 sessionToken 隔离代际，
+    /// 彻底避免 LinkClient 队列改写闭包与 BLE 队列读取闭包的跨队列数据竞争。
+    private func ensureBLEClientLocked() -> BLELinkClient {
+        if let existing = bleClient { return existing }
+        let ble = BLELinkClient()
+        ble.onConnected = { [weak self, weak ble] token, macID in
+            guard let self, let ble else { return }
+            self.queue.async { [weak self] in
+                guard let self, self.bleSessionGeneration == token else { return }
+                self.bleConnected(ble, macID: macID)
+            }
+        }
+        ble.onData = { [weak self, weak ble] token, data in
+            guard let self, let ble else { return }
+            self.queue.async { [weak self] in
+                guard let self, self.bleSessionGeneration == token else { return }
+                self.bleReceived(ble, data: data)
+            }
+        }
+        ble.onLost = { [weak self, weak ble] token, retryable in
+            guard let self, let ble else { return }
+            self.queue.async { [weak self] in
+                guard let self, self.bleSessionGeneration == token else { return }
+                self.bleLost(ble, retryable: retryable)
+            }
+        }
+        ble.onWriteProgress = { [weak self, weak ble] in
+            guard let self, let ble else { return }
+            self.queue.async { [weak self] in
+                self?.bleWriteProgressed(ble)
+            }
+        }
+        bleClient = ble
+        return ble
+    }
+
     private func startBLELocked() {
         #if DEBUG
         if !forceBLE, ProcessInfo.processInfo.arguments.contains("--debug-no-ble-fallback") { return }
@@ -1416,41 +1465,12 @@ final class LinkClient: ObservableObject {
         bleSelectedMacID = nil
         bleSessionGeneration &+= 1
         let bleGeneration = bleSessionGeneration
-        let ble = bleClient ?? BLELinkClient()
-        bleClient = ble
-        ble.onConnected = { [weak self, weak ble] macID in
-            guard let self, let ble else { return }
-            self.queue.async { [weak self] in
-                guard let self, self.bleSessionGeneration == bleGeneration else { return }
-                self.bleConnected(ble, macID: macID)
-            }
-        }
-        ble.onData = { [weak self, weak ble] data in
-            guard let self, let ble else { return }
-            self.queue.async { [weak self] in
-                guard let self, self.bleSessionGeneration == bleGeneration else { return }
-                self.bleReceived(ble, data: data)
-            }
-        }
-        ble.onLost = { [weak self, weak ble] retryable in
-            guard let self, let ble else { return }
-            self.queue.async { [weak self] in
-                guard let self, self.bleSessionGeneration == bleGeneration else { return }
-                self.bleLost(ble, retryable: retryable)
-            }
-        }
-        ble.onWriteProgress = { [weak self, weak ble] in
-            guard let self, let ble else { return }
-            self.queue.async { [weak self] in
-                guard let self, self.bleSessionGeneration == bleGeneration else { return }
-                self.bleWriteProgressed(ble)
-            }
-        }
+        let ble = ensureBLEClientLocked()
         let inBackground = backgroundAt != nil
-        IMicLog.write("iphone.link", "start BLE fallback background=\(inBackground)")
+        IMicLog.write("iphone.link", "start BLE fallback background=\(inBackground) token=\(bleGeneration)")
         let name = currentMacName ?? L10n.text("Bluetooth Mac")
         publish { self.phase = .connecting(name); self.transport = nil }
-        ble.start(acceptedMacIDs: accepted, background: inBackground)
+        ble.start(acceptedMacIDs: accepted, background: inBackground, sessionToken: bleGeneration)
     }
 
     private func bleWriteProgressed(_ ble: BLELinkClient) {
@@ -1522,9 +1542,17 @@ final class LinkClient: ObservableObject {
                 if self.foregroundRestartEpoch == epoch { self.foregroundRestartEpoch = nil }
                 if self.resumeDeferredForegroundLocked() { return }
                 if self.backgroundAt != nil || inBackground {
-                    // 后台断连不依赖会被 iOS 冻结的退避定时器，直接重挂 CoreBluetooth 原生 connect/scan。
-                    if retryable, self.hasPairedBLECandidateLocked() {
+                    // 后台断连优先重挂 CoreBluetooth 原生 connect/scan，但限制连续失败次数防紧循环耗电。
+                    let priorLosses = self.backgroundBLELosses
+                    self.backgroundBLELosses += 1
+                    if BLEReconnectPolicy.shouldReengageBLEInBackground(
+                        consecutiveBackgroundLosses: priorLosses,
+                        retryable: retryable,
+                        hasPairedBLECandidate: self.hasPairedBLECandidateLocked()
+                    ) {
                         self.startBLELocked()
+                    } else {
+                        IMicLog.write("iphone.link", "background BLE reconnect deferred losses=\(self.backgroundBLELosses) retryable=\(retryable)")
                     }
                     return
                 }

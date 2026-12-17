@@ -602,24 +602,28 @@ final class DeepSeekPolicyTests: XCTestCase {
         ] {
             XCTAssertTrue(DeepSeekPolicy.hasSpokenSelfCorrection(corrected), corrected)
         }
+        // Loose everyday narrative phrases MUST NOT trigger self-correction relaxation.
         for ordinary in [
             "帮我把这个接口改成异步的，可以吗？",
             "我想让你把今天讨论的交互细节整理成一页说明，重点保留按住说话和松开即输入的节奏。",
-            "请把明天的会议纪要整理一下发给我"
+            "请把明天的会议纪要整理一下发给我",
+            "他刚才说错了一个数字。你能帮我把第三季度预算表重新核对一遍吗？",
+            "让他重说一遍，这样可以吗？",
+            "算了明天再说吧，你觉得可以吗？"
         ] {
             XCTAssertFalse(DeepSeekPolicy.hasSpokenSelfCorrection(ordinary), ordinary)
         }
     }
 
-    func testAcceptsShortenedSelfCorrectionWhileStillRejectingAnswers() {
+    func testAcceptsShortenedSelfCorrectionWhileStillEnforcingTailGuardrails() {
         let options = PolishOptions(output: .chinese, mode: .agent)
-        // Retracting a long first half yields a shorter final sentence; must be accepted.
+        // Retracting a long first half yields a shorter final sentence; tail baseline accepts it.
         XCTAssertTrue(DeepSeekPolicy.isAcceptable(
             raw: "帮我把明天的产品评审会议改到下午三点钟然后通知一下所有人，啊不对不对，不不不，算了明天取消吧",
             polished: "明天的产品评审会议取消吧。",
             options: options
         ))
-        // Retracting a question into a direct statement must be accepted.
+        // Retracting a question into a direct statement: tail has no question mark -> accepted.
         XCTAssertTrue(DeepSeekPolicy.isAcceptable(
             raw: "这个按钮要不要加上动画呢？不对不对，算了直接去掉吧",
             polished: "这个按钮直接去掉吧。",
@@ -631,10 +635,27 @@ final class DeepSeekPolicyTests: XCTestCase {
             polished: "Push the release to Friday.",
             options: PolishOptions(output: .english, mode: .agent)
         ))
-        // Still rejects assistant-style replies even when self-correction markers appear.
+        // Tail STILL contains a question: answering/dropping the tail question MUST be rejected.
+        XCTAssertFalse(DeepSeekPolicy.isAcceptable(
+            raw: "这个功能要不要改？不不不，你能帮我把整个模块都检查一遍吗？",
+            polished: "已检查完毕，没有问题。",
+            options: options
+        ))
         XCTAssertFalse(DeepSeekPolicy.isAcceptable(
             raw: "这个功能要不要改？不不不，这样行吗？",
             polished: "可以，没问题。",
+            options: options
+        ))
+        // Narrative sentence containing "说错了" must NOT bypass anti-answering guardrails.
+        XCTAssertFalse(DeepSeekPolicy.isAcceptable(
+            raw: "他刚才说错了一个数字。你能帮我把第三季度预算表重新核对一遍吗？",
+            polished: "已核对完毕，预算没问题。",
+            options: options
+        ))
+        // Reordered non-self-correction sentence that keeps its question must NOT be falsely rejected.
+        XCTAssertTrue(DeepSeekPolicy.isAcceptable(
+            raw: "这个能不能做？可以的话今天给我",
+            polished: "可以的话今天给我，这个能不能做？",
             options: options
         ))
     }

@@ -46,11 +46,6 @@
     "path": "ios/iMic/LinkClient.swift",
     "reason": "日志原因（非界面）"
   },
-  "1411b7bdf89212cbef4ca7e3d49958045b6d852e6db7f23c9ae53d4f199fcb55": {
-    "count": 1,
-    "path": "shared/DeepSeekPolicy.swift",
-    "reason": "识别/输入行为匹配词（非界面）"
-  },
   "14fe1f4dc03b38b1e3e89d6ad7887fdf7a544371e90879e7b7c3e0ec6f81b60c": {
     "count": 1,
     "path": "shared/DeepSeekPolicy.swift",
@@ -115,12 +110,12 @@
     "path": "shared/PolishOptions.swift",
     "reason": "模型提示词与固定中文输入"
   },
-  "2bcd902afcd39fb17040002da386f62b94ac45f44c60c1db397430d158e6a694": {
+  "2bbd2e048d2727748af34abc2d6ffec63d411c0df82d48f4c231d729382eb425": {
     "count": 1,
     "path": "shared/DeepSeekPolicy.swift",
     "reason": "识别/输入行为匹配词（非界面）"
   },
-  "3009ad3520f16f2ae1678de16009a90522663fffa638e38d95ee5bb2dff931a7": {
+  "2bcd902afcd39fb17040002da386f62b94ac45f44c60c1db397430d158e6a694": {
     "count": 1,
     "path": "shared/DeepSeekPolicy.swift",
     "reason": "识别/输入行为匹配词（非界面）"
@@ -232,16 +227,6 @@
     "path": "shared/PolishOptions.swift",
     "reason": "模型提示词与固定中文输入"
   },
-  "59fa2e8288ebcc8f47ffec65808e5d81fb7d01214bffc7deac4b32ace7baf413": {
-    "count": 1,
-    "path": "shared/DeepSeekPolicy.swift",
-    "reason": "识别/输入行为匹配词（非界面）"
-  },
-  "5ac275ca9531d660d91ecc24ab6018cc65f09d2db6c5c49d412e154c5142ff37": {
-    "count": 1,
-    "path": "shared/DeepSeekPolicy.swift",
-    "reason": "识别/输入行为匹配词（非界面）"
-  },
   "5b192b343d42c5eb43868741460b9f563c5f8b58bb6497f5e08309fd308e0683": {
     "count": 1,
     "excerpt": "\"省电待机之后文字仍能正常落到弦上\"",
@@ -295,11 +280,6 @@
     "path": "ios/iMic/Demo/DemoScript.swift",
     "reason": "DEBUG 演示语音与样例"
   },
-  "69396f0999c87e3eabe02de906dee5b3009e7f8243900a5ca4e6aea8917a5025": {
-    "count": 1,
-    "path": "shared/DeepSeekPolicy.swift",
-    "reason": "识别/输入行为匹配词（非界面）"
-  },
   "6ee12ed98a348cc5600f5cf0acb2b8cfcb254ddfe0545b06c46e1c002bcb3dcb": {
     "count": 1,
     "path": "shared/DeepSeekPolicy.swift",
@@ -332,11 +312,6 @@
     "excerpt": "\"连接超时\"",
     "path": "ios/iMic/LinkClient.swift",
     "reason": "日志原因（非界面）"
-  },
-  "765c21583093146bd3a1b07d8336a8e8b67ae09548d004efde07323c5b1a0c83": {
-    "count": 1,
-    "path": "shared/DeepSeekPolicy.swift",
-    "reason": "识别/输入行为匹配词（非界面）"
   },
   "76b4e23e12b3e143c237a4146cfe8360b47767b0d1a8f2ff3667d26cc83884ee": {
     "count": 1,
@@ -372,11 +347,6 @@
     "path": "shared/PolishOptions.swift",
     "reason": "模型提示词与固定中文输入"
   },
-  "85360fd9a1bddb5dddd9fb4f6cd6b2306f46df5af810a71a10d8402ae907d19a": {
-    "count": 1,
-    "path": "shared/DeepSeekPolicy.swift",
-    "reason": "识别/输入行为匹配词（非界面）"
-  },
   "858b1487c53d22ddc90a70a827ccaaea426d4e241af23c23c3acd6521bb556a1": {
     "count": 1,
     "excerpt": "\"仅生成单行 zsh 命令，使用独立命令规则。\"",
@@ -406,11 +376,6 @@
     "excerpt": "\"配对信息已失效\"",
     "path": "ios/iMic/LinkClient.swift",
     "reason": "日志原因（非界面）"
-  },
-  "9036b2bb85ec99a9fc7924084c7c80c7eadb661ac1a6275edc942f15e04d18ee": {
-    "count": 1,
-    "path": "shared/DeepSeekPolicy.swift",
-    "reason": "识别/输入行为匹配词（非界面）"
   },
   "93a8626e6b826d53f38ae6068c8bcad7d21a9681571d63c96bff97e8f9dc333f": {
     "count": 1,
@@ -517,17 +482,12 @@
     "path": "shared/iMicLink.swift",
     "reason": "解码诊断（非界面）"
   },
-  "b2e080c52d5fdf0f70d3de2e660c5935469ae750baf53cdfe1dd98a8a1a743b6": {
-    "count": 1,
-    "path": "shared/DeepSeekPolicy.swift",
-    "reason": "识别/输入行为匹配词（非界面）"
-  },
-  "b5d2989f4a037eb04d943be812f151cca8612da3665a56aef7fd08f68f1b7c9b": {
-    "count": 1,
-    "path": "shared/DeepSeekPolicy.swift",
-    "reason": "识别/输入行为匹配词（非界面）"
-  },
   "b88a315f9917ae6b1ab50f9cd42b3f276b97a96e0a9e4b581993e97f7fe5a9d1": {
+    "count": 1,
+    "path": "shared/DeepSeekPolicy.swift",
+    "reason": "识别/输入行为匹配词（非界面）"
+  },
+  "b8daf17b47080913df6b8f7dada89ba92380c8b30756b2f083c626a1a88da3ca": {
     "count": 1,
     "path": "shared/DeepSeekPolicy.swift",
     "reason": "识别/输入行为匹配词（非界面）"
@@ -561,11 +521,6 @@
     "reason": "模型提示词与固定中文输入"
   },
   "ccfb0051bf7d034130cfaf2bfb2887553c1d29207c919ac589a95c3002fd36ed": {
-    "count": 1,
-    "path": "shared/DeepSeekPolicy.swift",
-    "reason": "识别/输入行为匹配词（非界面）"
-  },
-  "ce21f331434f0c9baef3765bbf13f518c6bb18d0853f807bf1f7e732534ea6f1": {
     "count": 1,
     "path": "shared/DeepSeekPolicy.swift",
     "reason": "识别/输入行为匹配词（非界面）"
@@ -638,11 +593,6 @@
     "path": "shared/DeepSeekPolicy.swift",
     "reason": "识别/输入行为匹配词（非界面）"
   },
-  "e36c4763f4d11bf8aa2ab2f8c93250ce9f0f5a808064e209a6c5027673878fe0": {
-    "count": 1,
-    "path": "shared/DeepSeekPolicy.swift",
-    "reason": "识别/输入行为匹配词（非界面）"
-  },
   "e61bff9c2bf9095f44da948014dcda9ddf301f28f0d753e102190ec0270e0dbf": {
     "count": 1,
     "excerpt": "\"给我\"",
@@ -670,11 +620,6 @@
     "excerpt": "\"输出语言必须为中、英、日、韩之一\"",
     "path": "shared/PolishOptions.swift",
     "reason": "解码诊断（非界面）"
-  },
-  "f4ce37c9aeb91c43ec5c54319a502f9643a5d03c155916340613109bf3e0df17": {
-    "count": 1,
-    "path": "shared/DeepSeekPolicy.swift",
-    "reason": "识别/输入行为匹配词（非界面）"
   },
   "f59a4dad1da084e2932f2ced1055de4948677a29f932f92017f0c62212619823": {
     "count": 1,

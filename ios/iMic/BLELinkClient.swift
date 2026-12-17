@@ -3,7 +3,7 @@ import Foundation
 
 /// BLE 只搬运 Link 字节流；握手、加密、音频序号与补发仍由 LinkClient 处理。
 /// 复用单实例 CBCentralManager（iOS 启用 State Preservation & Restoration），
-/// 结合持久化的外设 UUID + 挂起式 connect + 带明确 Service UUID 的扫描实现后台唤醒与快速重连。
+/// 回调在首次启动前固定绑定并通过队列内 sessionToken 严格隔离代际，避免跨队列竞态。
 final class BLELinkClient: NSObject, CBCentralManagerDelegate, CBPeripheralDelegate {
     static let service = CBUUID(string: IMicLink.bleServiceUUID)
     static let uplink = CBUUID(string: IMicLink.bleUplinkUUID)
@@ -27,8 +27,10 @@ final class BLELinkClient: NSObject, CBCentralManagerDelegate, CBPeripheralDeleg
 
     private var manager: CBCentralManager?
     private var peripheral: CBPeripheral?
-    /// 并行发出的已知外设挂起连接；若对端 Mac 轮换了 RPA，扫描发现新外设时可无缝切换。
+    /// 并行发出的已知/恢复外设挂起连接；在扫描候选通过身份验证前绝不提前取消，确保已知 Mac 与 RPA 轮换扫描共存。
     private var pendingDirectPeripheral: CBPeripheral?
+    private var directConnectGraceUntil: TimeInterval = 0
+    private var deferredDiscoveryWork: DispatchWorkItem?
     private var restoredPeripherals: [CBPeripheral] = []
     private var uplink: CBCharacteristic?
     private var downlink: CBCharacteristic?
@@ -44,21 +46,25 @@ final class BLELinkClient: NSObject, CBCentralManagerDelegate, CBPeripheralDeleg
     private var connected = false
     private var lost = false
     private var generation: UInt64 = 0
+    private var sessionToken: UInt64 = 0
     private var orderedAcceptedMacIDs: [UUID] = []
     private var acceptedMacIDs: Set<UUID> = []
     private var verifiedMacID: String?
     /// 本轮仅永久排除身份明确不匹配的 Mac；连接超时、瞬断或 GATT 瞬时错误允许重试。
     private var permanentlyRejected: Set<UUID> = []
+    /// 后台同一外设连续瞬时失败计数，达到上限后仅保留被动扫描，避免紧循环耗电。
+    private var transientFailureCounts: [UUID: Int] = [:]
+    private var backgroundThrottledPeripherals: Set<UUID> = []
     private var timeout: DispatchWorkItem?
     private var retryWork: DispatchWorkItem?
     private var transferredBytes = 0
     private var reportedBytes = 0
     private var reportTime = ProcessInfo.processInfo.systemUptime
 
-    var onConnected: ((String) -> Void)?
-    var onData: ((Data) -> Void)?
-    /// 参数 `retryable` 表示是否适合在后台立即重挂 CoreBluetooth 连接（蓝牙不可用/未授权为 false）。
-    var onLost: ((Bool) -> Void)?
+    /// 回调只在首次启动前绑定一次，所有触发均携带在 BLE 队列中保存的 sessionToken。
+    var onConnected: ((UInt64, String) -> Void)?
+    var onData: ((UInt64, Data) -> Void)?
+    var onLost: ((UInt64, Bool) -> Void)?
     var onWriteProgress: (() -> Void)?
 
     /// 供 LinkClient 跨队列无死锁读取当前是否有排队中的上行数据。
@@ -68,7 +74,7 @@ final class BLELinkClient: NSObject, CBCentralManagerDelegate, CBPeripheralDeleg
         return _hasQueuedBacklog
     }
 
-    /// 供 LinkClient 判断 BLE 是否已在 GATT 层建立连接（仅扫描中时允许局域网发现优先接管）。
+    /// 供 LinkClient 判断 BLE 是否已在 GATT 层建立连接（包含正在读身份/订阅阶段，仅扫描阶段允许 TCP 抢占）。
     var isTransportConnected: Bool {
         stateLock.lock()
         defer { stateLock.unlock() }
@@ -84,10 +90,19 @@ final class BLELinkClient: NSObject, CBCentralManagerDelegate, CBPeripheralDeleg
         manager?.delegate = nil
     }
 
-    func start(acceptedMacIDs: [String], background: Bool = false) {
+    /// 系统因 `.bluetoothCentrals` 拉起时同步创建相同 restoreIdentifier 的 CBCentralManager；
+    /// 即使本机已无配对候选也能及时接收 willRestoreState 并释放残留连接。
+    func prepareForSystemRestoration() {
+        queue.sync {
+            self.ensureManagerLocked()
+        }
+    }
+
+    func start(acceptedMacIDs: [String], background: Bool = false, sessionToken: UInt64 = 0) {
         queue.async { [self] in
             self.resetSessionLocked(keepManager: true)
             self.generation &+= 1
+            self.sessionToken = sessionToken
             self.active = true
             self.inBackground = background
             self.lost = false
@@ -95,6 +110,8 @@ final class BLELinkClient: NSObject, CBCentralManagerDelegate, CBPeripheralDeleg
             self.acceptedMacIDs = Set(self.orderedAcceptedMacIDs)
             self.verifiedMacID = nil
             self.permanentlyRejected.removeAll()
+            self.transientFailureCounts.removeAll()
+            self.backgroundThrottledPeripherals.removeAll()
             self.transferredBytes = 0
             self.reportedBytes = 0
             self.reportTime = ProcessInfo.processInfo.systemUptime
@@ -121,18 +138,24 @@ final class BLELinkClient: NSObject, CBCentralManagerDelegate, CBPeripheralDeleg
     }
 
     /// 切换前后台模式：后台取消短连接超时，交由 CoreBluetooth 挂起式 connect + 带 Service UUID 扫描原生保活；
-    /// 回到前台重新刷新发现并恢复前台超时保护。
+    /// 回到前台清除后台节流计数、刷新发现并恢复前台超时保护。
     func setBackgroundMode(_ background: Bool) {
         queue.async { [self] in
             guard self.inBackground != background else { return }
             self.inBackground = background
             IMicLog.write("iphone.ble", "mode=\(background ? "background" : "foreground") active=\(self.active) connected=\(self.connected)")
+            if !background {
+                self.transientFailureCounts.removeAll()
+                self.backgroundThrottledPeripherals.removeAll()
+            }
             guard self.active, !self.connected else { return }
             if background {
                 self.timeout?.cancel()
                 self.timeout = nil
                 self.retryWork?.cancel()
                 self.retryWork = nil
+                self.deferredDiscoveryWork?.cancel()
+                self.deferredDiscoveryWork = nil
                 if let manager = self.manager, manager.state == .poweredOn, self.peripheral == nil {
                     self.beginConnectingLocked()
                 }
@@ -221,6 +244,8 @@ final class BLELinkClient: NSObject, CBCentralManagerDelegate, CBPeripheralDeleg
         guard active, !connected, let manager, manager.state == .poweredOn else { return }
         retryWork?.cancel()
         retryWork = nil
+        deferredDiscoveryWork?.cancel()
+        deferredDiscoveryWork = nil
 
         // 1. 优先接管 willRestoreState 恢复的外设。
         while !restoredPeripherals.isEmpty {
@@ -233,11 +258,12 @@ final class BLELinkClient: NSObject, CBCentralManagerDelegate, CBPeripheralDeleg
             return
         }
 
-        // 2. 检查系统级已连接且提供 VoxChord 服务的外设（避免重新扫描等待）。
-        let cachedIDs = directory.peripheralIDs(for: orderedAcceptedMacIDs, excluding: permanentlyRejected)
+        // 2. 检查系统级已连接且提供 VoxChord 服务的外设（跳过后台已节流故障外设以防紧循环）。
+        let excludedForDirect = permanentlyRejected.union(inBackground ? backgroundThrottledPeripherals : [])
+        let cachedIDs = directory.peripheralIDs(for: orderedAcceptedMacIDs, excluding: excludedForDirect)
         let cachedSet = Set(cachedIDs)
         let osConnected = manager.retrieveConnectedPeripherals(withServices: [Self.service])
-            .filter { !permanentlyRejected.contains($0.identifier) }
+            .filter { !excludedForDirect.contains($0.identifier) }
         if let preferred = osConnected.first(where: { cachedSet.contains($0.identifier) }) ?? osConnected.first {
             IMicLog.write("iphone.ble", "attaching OS-connected peripheral cached=\(cachedSet.contains(preferred.identifier))")
             startCandidateConnectionLocked(preferred, via: manager)
@@ -248,24 +274,29 @@ final class BLELinkClient: NSObject, CBCentralManagerDelegate, CBPeripheralDeleg
         //    同时并行开启带明确 Service UUID 的扫描以兼容 macOS RPA 地址轮换。
         if !cachedIDs.isEmpty {
             let known = manager.retrievePeripherals(withIdentifiers: cachedIDs)
-                .filter { !permanentlyRejected.contains($0.identifier) }
+                .filter { !excludedForDirect.contains($0.identifier) }
             if let candidate = known.first {
-                if pendingDirectPeripheral?.identifier != candidate.identifier {
-                    if let stale = pendingDirectPeripheral {
-                        stale.delegate = nil
-                        manager.cancelPeripheralConnection(stale)
-                    }
-                    pendingDirectPeripheral = candidate
-                    candidate.delegate = self
-                    manager.connect(candidate, options: nil)
-                    IMicLog.write("iphone.ble", "pending direct connect known peripheral background=\(inBackground)")
-                }
+                armPendingDirectConnectLocked(candidate, via: manager)
             }
         }
 
         // 4. 始终带明确 Service UUID 扫描（iOS 后台不允许 withServices: nil）。
         manager.scanForPeripherals(withServices: [Self.service], options: nil)
         IMicLog.write("iphone.ble", "scanning service background=\(inBackground) cached=\(cachedIDs.count)")
+    }
+
+    private func armPendingDirectConnectLocked(_ candidate: CBPeripheral, via manager: CBCentralManager) {
+        if pendingDirectPeripheral?.identifier != candidate.identifier {
+            if let stale = pendingDirectPeripheral {
+                stale.delegate = nil
+                manager.cancelPeripheralConnection(stale)
+            }
+            pendingDirectPeripheral = candidate
+            candidate.delegate = self
+            manager.connect(candidate, options: nil)
+            directConnectGraceUntil = ProcessInfo.processInfo.systemUptime + BLEReconnectPolicy.directConnectGrace
+            IMicLog.write("iphone.ble", "pending direct connect known peripheral background=\(inBackground)")
+        }
     }
 
     private func adoptRestoredPeripheralLocked(_ candidate: CBPeripheral, via manager: CBCentralManager) {
@@ -282,12 +313,13 @@ final class BLELinkClient: NSObject, CBCentralManagerDelegate, CBPeripheralDeleg
             downlinkNotifying: existingDownlink?.isNotifying == true
         )
         IMicLog.write("iphone.ble", "adopt restored peripheral action=\(String(describing: action))")
-        peripheral = candidate
         candidate.delegate = self
         needsResubscribe = false
         switch action {
         case .resubscribeAndVerify:
+            peripheral = candidate
             needsResubscribe = true
+            syncPublishedFlagsLocked()
             if let existingService,
                let up = existingService.characteristics?.first(where: { $0.uuid == Self.uplink }),
                let down = existingDownlink,
@@ -299,22 +331,30 @@ final class BLELinkClient: NSObject, CBCentralManagerDelegate, CBPeripheralDeleg
                 candidate.discoverServices([Self.service])
             }
         case .discoverAndVerify:
+            peripheral = candidate
+            syncPublishedFlagsLocked()
             candidate.discoverServices([Self.service])
         case .keepPendingConnect:
+            // 尚未连上的恢复外设放入 pendingDirectPeripheral（不占 self.peripheral），
+            // 避免 Mac RPA 轮换后并行扫描被阻断。
+            pendingDirectPeripheral = candidate
+            directConnectGraceUntil = ProcessInfo.processInfo.systemUptime + BLEReconnectPolicy.directConnectGrace
             manager.scanForPeripherals(withServices: [Self.service], options: nil)
         case .reconnect:
-            manager.connect(candidate, options: nil)
+            armPendingDirectConnectLocked(candidate, via: manager)
             manager.scanForPeripherals(withServices: [Self.service], options: nil)
         }
     }
 
     private func startCandidateConnectionLocked(_ candidate: CBPeripheral, via manager: CBCentralManager) {
         manager.stopScan()
-        if let pending = pendingDirectPeripheral, pending.identifier != candidate.identifier {
-            pending.delegate = nil
-            manager.cancelPeripheralConnection(pending)
+        deferredDiscoveryWork?.cancel()
+        deferredDiscoveryWork = nil
+        // 若扫描到的是其他外设，保留已知外设的 pendingDirectPeripheral 直到本候选完成身份验证，
+        // 避免邻近无关 VoxChord Mac 打断真正目标的挂起连接。
+        if pendingDirectPeripheral?.identifier == candidate.identifier {
+            pendingDirectPeripheral = nil
         }
-        pendingDirectPeripheral = nil
         peripheral = candidate
         candidate.delegate = self
         needsResubscribe = false
@@ -392,7 +432,7 @@ final class BLELinkClient: NSObject, CBCentralManagerDelegate, CBPeripheralDeleg
 
     private func syncPublishedFlagsLocked() {
         let backlog = queuedBytes > 0 || acknowledgedWriteBytes > 0
-        let transportConnected = connected
+        let transportConnected = connected || (peripheral != nil && peripheral?.state == .connected)
         stateLock.lock()
         _hasQueuedBacklog = backlog
         _isTransportConnected = transportConnected
@@ -408,6 +448,8 @@ final class BLELinkClient: NSObject, CBCentralManagerDelegate, CBPeripheralDeleg
         timeout = nil
         retryWork?.cancel()
         retryWork = nil
+        deferredDiscoveryWork?.cancel()
+        deferredDiscoveryWork = nil
         manager?.stopScan()
         peripheral?.delegate = nil
         if let peripheral { manager?.cancelPeripheralConnection(peripheral) }
@@ -436,9 +478,10 @@ final class BLELinkClient: NSObject, CBCentralManagerDelegate, CBPeripheralDeleg
         guard !lost else { return }
         lost = true
         active = false
+        let token = sessionToken
         IMicLog.write("iphone.ble", "lost reason=\(reason) retryable=\(retryable) queued=\(queuedBytes)")
         resetSessionLocked(keepManager: true)
-        onLost?(retryable)
+        onLost?(token, retryable)
     }
 
     private func rejectCandidate(_ reason: BLECandidateRejectionReason, detail: String, target: CBPeripheral? = nil) {
@@ -448,6 +491,13 @@ final class BLELinkClient: NSObject, CBCentralManagerDelegate, CBPeripheralDeleg
         IMicLog.write("iphone.ble", "candidate rejected reason=\(detail) permanent=\(permanent)")
         if permanent {
             permanentlyRejected.insert(candidate.identifier)
+        } else if inBackground {
+            let count = transientFailureCounts[candidate.identifier, default: 0] + 1
+            transientFailureCounts[candidate.identifier] = count
+            if count >= BLEReconnectPolicy.maxBackgroundPeripheralTransientFailures {
+                backgroundThrottledPeripherals.insert(candidate.identifier)
+                IMicLog.write("iphone.ble", "throttling repeatedly failing peripheral in background count=\(count)")
+            }
         }
         candidate.delegate = nil
         manager?.cancelPeripheralConnection(candidate)
@@ -461,10 +511,15 @@ final class BLELinkClient: NSObject, CBCentralManagerDelegate, CBPeripheralDeleg
         if pendingDirectPeripheral?.identifier == candidate.identifier {
             pendingDirectPeripheral = nil
         }
+        syncPublishedFlagsLocked()
         guard active, !connected, let manager, manager.state == .poweredOn else { return }
         if permanent || inBackground {
-            // 后台不得依赖会被系统挂起的 DispatchQueue 定时器，必须同步把挂起连接/扫描交回 bluetoothd。
-            beginConnectingLocked()
+            // 后台不依赖会被挂起的定时重试；若该外设已达后台节流上限则只保留被动扫描，防止紧循环耗电。
+            if inBackground && backgroundThrottledPeripherals.contains(candidate.identifier) {
+                manager.scanForPeripherals(withServices: [Self.service], options: nil)
+            } else {
+                beginConnectingLocked()
+            }
         } else {
             let generation = self.generation
             retryWork?.cancel()
@@ -496,6 +551,8 @@ final class BLELinkClient: NSObject, CBCentralManagerDelegate, CBPeripheralDeleg
         IMicLog.write("iphone.ble", "state=\(central.state.rawValue) active=\(active) background=\(inBackground)")
         switch central.state {
         case .poweredOn:
+            transientFailureCounts.removeAll()
+            backgroundThrottledPeripherals.removeAll()
             if active && !connected {
                 beginConnectingLocked()
             } else if !active, !restoredPeripherals.isEmpty {
@@ -516,6 +573,7 @@ final class BLELinkClient: NSObject, CBCentralManagerDelegate, CBPeripheralDeleg
                 pendingDirectPeripheral = nil
                 uplink = nil
                 downlink = nil
+                syncPublishedFlagsLocked()
             }
         case .poweredOff:
             if connected {
@@ -530,6 +588,7 @@ final class BLELinkClient: NSObject, CBCentralManagerDelegate, CBPeripheralDeleg
                 pendingDirectPeripheral = nil
                 uplink = nil
                 downlink = nil
+                syncPublishedFlagsLocked()
             }
         case .unauthorized, .unsupported:
             if active || connected {
@@ -547,8 +606,28 @@ final class BLELinkClient: NSObject, CBCentralManagerDelegate, CBPeripheralDeleg
         guard central === manager, active, !connected,
               self.peripheral == nil,
               !permanentlyRejected.contains(peripheral.identifier) else { return }
+        if inBackground && backgroundThrottledPeripherals.contains(peripheral.identifier) {
+            return
+        }
         if let pending = pendingDirectPeripheral, pending.identifier == peripheral.identifier {
             // 已知外设已在挂起连接中，继续等待 didConnect，无需重复发起。
+            return
+        }
+        // 前台存在已知外设的挂起连接时，给已知外设短暂优先窗口，避免先被扫描到的邻近 Mac 抢跑。
+        let now = ProcessInfo.processInfo.systemUptime
+        if !inBackground, pendingDirectPeripheral != nil, now < directConnectGraceUntil {
+            let remaining = directConnectGraceUntil - now
+            let generation = self.generation
+            deferredDiscoveryWork?.cancel()
+            let work = DispatchWorkItem { [weak self, weak central] in
+                guard let self, let central, self.generation == generation,
+                      self.active, !self.connected, self.peripheral == nil,
+                      !self.permanentlyRejected.contains(peripheral.identifier) else { return }
+                IMicLog.write("iphone.ble", "connecting discovered candidate after direct grace")
+                self.startCandidateConnectionLocked(peripheral, via: central)
+            }
+            deferredDiscoveryWork = work
+            queue.asyncAfter(deadline: .now() + remaining, execute: work)
             return
         }
         IMicLog.write("iphone.ble", "connecting discovered candidate")
@@ -561,9 +640,11 @@ final class BLELinkClient: NSObject, CBCentralManagerDelegate, CBPeripheralDeleg
             central.cancelPeripheralConnection(peripheral)
             return
         }
+        deferredDiscoveryWork?.cancel()
+        deferredDiscoveryWork = nil
         if let current = self.peripheral, current.identifier != peripheral.identifier {
             if pendingDirectPeripheral?.identifier == peripheral.identifier {
-                // 已知外设先连上了：取消扫描候选并采用它。
+                // 已知外设先于未验证扫描候选连上：采用已知外设并取消扫描候选。
                 current.delegate = nil
                 central.cancelPeripheralConnection(current)
                 self.peripheral = peripheral
@@ -583,6 +664,7 @@ final class BLELinkClient: NSObject, CBCentralManagerDelegate, CBPeripheralDeleg
         central.stopScan()
         peripheral.delegate = self
         needsResubscribe = false
+        syncPublishedFlagsLocked()
         IMicLog.write("iphone.ble", "GATT connected; discovering service")
         peripheral.discoverServices([Self.service])
     }
@@ -665,15 +747,26 @@ final class BLELinkClient: NSObject, CBCentralManagerDelegate, CBPeripheralDeleg
             fail("downlink subscription failed", retryable: true)
             return
         }
+        // 已验证目标并订阅成功，现在可以安全取消未连上的旧挂起外设。
+        if let pending = pendingDirectPeripheral, pending.identifier != peripheral.identifier {
+            pending.delegate = nil
+            manager?.cancelPeripheralConnection(pending)
+        }
+        pendingDirectPeripheral = nil
         connected = true
+        transientFailureCounts.removeAll()
+        backgroundThrottledPeripherals.removeAll()
         timeout?.cancel()
         timeout = nil
         retryWork?.cancel()
         retryWork = nil
+        deferredDiscoveryWork?.cancel()
+        deferredDiscoveryWork = nil
         directory.remember(peripheralID: peripheral.identifier, for: identity)
         syncPublishedFlagsLocked()
+        let token = sessionToken
         IMicLog.write("iphone.ble", "connected uplinkMTU=\(peripheral.maximumWriteValueLength(for: .withoutResponse)) controlMTU=\(peripheral.maximumWriteValueLength(for: .withResponse)) background=\(inBackground)")
-        onConnected?(verifiedMacID)
+        onConnected?(token, verifiedMacID)
     }
 
     func peripheral(_ peripheral: CBPeripheral, didUpdateValueFor characteristic: CBCharacteristic, error: Error?) {
@@ -709,7 +802,7 @@ final class BLELinkClient: NSObject, CBCentralManagerDelegate, CBPeripheralDeleg
         }
         guard connected, characteristic === downlink else { return }
         guard error == nil else { fail("downlink read failed", retryable: true); return }
-        if let value = characteristic.value, !value.isEmpty { onData?(value) }
+        if let value = characteristic.value, !value.isEmpty { onData?(sessionToken, value) }
     }
 
     func peripheral(_ peripheral: CBPeripheral, didWriteValueFor characteristic: CBCharacteristic, error: Error?) {

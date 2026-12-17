@@ -37,7 +37,7 @@
 	<key>NSSpeechRecognitionUsageDescription</key>
 	<string>VoxChord uses Apple Speech for temporary live preview text. The model on your Mac still corrects the final result.</string>
 	<key>NSBluetoothAlwaysUsageDescription</key>
-	<string>VoxChord connects to your Mac over Bluetooth when the local network is unavailable.</string>
+	<string>VoxChord connects to your Mac over Bluetooth and keeps the link ready in the background when the local network is unavailable.</string>
 	<key>NSBluetoothPeripheralUsageDescription</key>
 	<string>VoxChord establishes a local voice link with your Mac over Bluetooth.</string>
 	<key>UIBackgroundModes</key>

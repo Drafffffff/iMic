@@ -458,6 +458,85 @@ final class PolishProviderTests: XCTestCase {
         XCTAssertTrue(restricted.message.contains(L10n.text("This Key cannot use the polish model yet. You can enable it later in Settings.")))
         XCTAssertEqual(discover { req in (req.url!.host == BailianAddress.hosts[0] ? 200 : 401,Data("not-json".utf8)) }, .failure(.service(200)))
     }
+
+    func testDiscoveryAcceptsLegacyBailianAliasWhen1214SnapshotNotListed() throws {
+        let legacyOnly = try JSONSerialization.data(withJSONObject: [
+            "data": [
+                ["id": "qwen-audio-3.1-asr-flash-message"],
+                ["id": DeepSeekConfiguration.legacyBailianModel]
+            ]
+        ])
+        let selection = try discover { req in (req.url!.host == BailianAddress.hosts[0] ? 200 : 401, legacyOnly) }.get()
+        XCTAssertTrue(selection.polishListed)
+        XCTAssertEqual(selection.polishModel, DeepSeekConfiguration.legacyBailianModel)
+        selection.apply(defaults)
+        XCTAssertEqual(DeepSeekConfiguration.modelName(for: .bailian, defaults: defaults), DeepSeekConfiguration.legacyBailianModel)
+    }
+
+    func testBailian1214AutomaticallyFallsBackToLegacyModelOn404OrModelPermissionError() throws {
+        let config = URLSessionConfiguration.ephemeral
+        config.protocolClasses = [PolishResponseProtocol.self]
+        let session = URLSession(configuration: config)
+        defer { session.invalidateAndCancel() }
+
+        var requestedModels: [String] = []
+        PolishResponseProtocol.handler = { [weak self] request in
+            guard let self else { throw URLError(.cancelled) }
+            let bodyData = request.httpBody ?? request.httpBodyStream.map { stream -> Data in
+                stream.open()
+                defer { stream.close() }
+                var collected = Data()
+                var buffer = [UInt8](repeating: 0, count: 4096)
+                while stream.hasBytesAvailable {
+                    let read = stream.read(&buffer, maxLength: buffer.count)
+                    if read <= 0 { break }
+                    collected.append(buffer, count: read)
+                }
+                return collected
+            } ?? Data()
+            let json = try JSONSerialization.jsonObject(with: bodyData) as? [String: Any]
+            let model = json?["model"] as? String ?? ""
+            requestedModels.append(model)
+            if model == PolishProvider.bailian.defaultModel {
+                return (404, Data(#"{"error":{"code":"ModelNotFound","message":"model not found"}}"#.utf8))
+            }
+            return (200, try self.response(content: "帮我整理一下明天的会议安排，可以吗？"))
+        }
+
+        let done = expectation(description: "bailian fallback")
+        var polishedOut: String?
+        var failureOut: CloudFailure?
+        DeepSeekClient.polish(
+            text: raw, key: bailianKey, model: PolishProvider.bailian.defaultModel,
+            endpoint: PolishProvider.bailian.defaultEndpoint, provider: .bailian, options: .default,
+            session: session, failure: { failureOut = $0 }
+        ) { result in
+            polishedOut = result
+            done.fulfill()
+        }
+        wait(for: [done], timeout: 3)
+        XCTAssertEqual(requestedModels, [PolishProvider.bailian.defaultModel, DeepSeekConfiguration.legacyBailianModel])
+        XCTAssertEqual(polishedOut, "帮我整理一下明天的会议安排，可以吗？")
+        XCTAssertNil(failureOut)
+
+        // Does NOT fall back on HTTP 401 invalid API key or custom models.
+        XCTAssertFalse(DeepSeekClient.shouldFallbackToLegacyBailianModel(
+            provider: .bailian, model: PolishProvider.bailian.defaultModel, status: 401,
+            data: Data(#"{"error":{"code":"InvalidApiKey"}}"#.utf8), error: nil
+        ))
+        XCTAssertFalse(DeepSeekClient.shouldFallbackToLegacyBailianModel(
+            provider: .bailian, model: "deepseek-v4-pro", status: 404,
+            data: Data(#"{"error":{"code":"ModelNotFound"}}"#.utf8), error: nil
+        ))
+        XCTAssertFalse(DeepSeekClient.shouldFallbackToLegacyBailianModel(
+            provider: .bailian, model: PolishProvider.bailian.defaultModel, status: 403,
+            data: Data(#"{"error":{"code":"Arrearage"}}"#.utf8), error: nil
+        ))
+        XCTAssertTrue(DeepSeekClient.shouldFallbackToLegacyBailianModel(
+            provider: .bailian, model: PolishProvider.bailian.defaultModel, status: 403,
+            data: Data(#"{"error":{"code":"Model.AccessDenied"}}"#.utf8), error: nil
+        ))
+    }
     func testManualWorkspaceTrialAndRejectedBaseNeverLeakCredentials() throws {
         let list = modelList()
         for host in ["ws-123.cn-beijing.maas.aliyuncs.com", "trial.ap-southeast-1.maas.aliyuncs.com"] {

@@ -43,6 +43,20 @@ final class BLEReconnectTests: XCTestCase {
             wasUsingBLE: false, lastTransportWasBLE: false, forceBLE: true, hasPairedBLECandidate: true))
     }
 
+    func testBackgroundReengagementCapsConsecutiveLossesToPreventTightLoop() {
+        for losses in 0..<BLEReconnectPolicy.maxBackgroundFastReconnects {
+            XCTAssertTrue(BLEReconnectPolicy.shouldReengageBLEInBackground(
+                consecutiveBackgroundLosses: losses, retryable: true, hasPairedBLECandidate: true))
+        }
+        XCTAssertFalse(BLEReconnectPolicy.shouldReengageBLEInBackground(
+            consecutiveBackgroundLosses: BLEReconnectPolicy.maxBackgroundFastReconnects,
+            retryable: true, hasPairedBLECandidate: true))
+        XCTAssertFalse(BLEReconnectPolicy.shouldReengageBLEInBackground(
+            consecutiveBackgroundLosses: 0, retryable: false, hasPairedBLECandidate: true))
+        XCTAssertFalse(BLEReconnectPolicy.shouldReengageBLEInBackground(
+            consecutiveBackgroundLosses: 0, retryable: true, hasPairedBLECandidate: false))
+    }
+
     func testRestoredPeripheralActionForcesResubscribeWhenAlreadyNotifying() {
         XCTAssertEqual(
             BLEReconnectPolicy.restoredPeripheralAction(state: .connected, downlinkNotifying: true),
