@@ -81,6 +81,15 @@ final class BailianDiscovery {
         let host: String
         let asrListed: Bool
         let polishListed: Bool
+        let polishModel: String
+
+        init(host: String, asrListed: Bool, polishListed: Bool, polishModel: String = PolishProvider.bailian.defaultModel) {
+            self.host = host
+            self.asrListed = asrListed
+            self.polishListed = polishListed
+            self.polishModel = polishModel
+        }
+
         var region: String { BailianAddress.title(BailianAddress.region(host)) }
         var message: String {
             var text = L10n.text("Detected: %@.", L10n.argument(region))
@@ -92,6 +101,9 @@ final class BailianDiscovery {
             defaults.set(BailianAddress.asr(host), forKey: "asrEndpoint")
             defaults.set(BailianAddress.polish(host), forKey: PolishProvider.bailian.endpointKey)
             defaults.set(BailianAddress.region(host), forKey: "bailian.detectedRegion")
+            if polishListed && polishModel != PolishProvider.bailian.defaultModel && defaults.string(forKey: PolishProvider.bailian.modelKey) == nil {
+                defaults.set(polishModel, forKey: PolishProvider.bailian.modelKey)
+            }
             if !polishListed { defaults.set(false, forKey: "deepseekEnabled") }
         }
     }
@@ -128,9 +140,12 @@ final class BailianDiscovery {
                         completion(.failure(.unsupported(BailianAddress.title(BailianAddress.region(host))))); return
                     }
                     let models = list.compactMap { $0["id"] as? String }
+                    let has1214 = models.contains(PolishProvider.bailian.defaultModel)
+                    let hasLegacy = models.contains(DeepSeekConfiguration.legacyBailianModel)
                     completion(.success(Selection(host: host,
                         asrListed: models.contains("qwen-audio-3.1-asr-flash-message"),
-                        polishListed: models.contains(PolishProvider.bailian.defaultModel))))
+                        polishListed: has1214 || hasLegacy,
+                        polishModel: has1214 ? PolishProvider.bailian.defaultModel : DeepSeekConfiguration.legacyBailianModel)))
                     return
                 }
                 if !accepted.isEmpty { completion(.failure(.service(200))); return }

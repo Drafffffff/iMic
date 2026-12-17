@@ -8,56 +8,66 @@ import simd
 @MainActor
 final class ReceiverFlowStore: ObservableObject {
     @Published private(set) var unifiedAvailable = true
+    @Published private(set) var hasCommittedLoad = false
     fileprivate func unavailable() { unifiedAvailable = false }
     fileprivate weak var renderer: ReceiverFlowSurface?
-    private var previous = ""
-    private var previousCount = 0
-    private var pending: [Character] = []
-    private var pendingHead = 0
-    private var suspended = false
-    fileprivate var hasPending: Bool { pendingHead < pending.count }
+    private var buffer = ReceiverLoadBuffer()
+    fileprivate var hasPending: Bool { buffer.hasPending }
+    fileprivate var currentUtteranceID: UInt64 { buffer.currentUtteranceID }
     fileprivate var sourceTouchFraction: CGFloat?
 
     func updateTouch(xFraction: CGFloat) {
         sourceTouchFraction = xFraction.isFinite ? min(1, max(0, xFraction)) : nil
     }
 
-    func update(text: String) {
-        guard !suspended, text != previous else { return }
-        let revision = TextRevision(from: previous, to: text)
-        let count = previousCount - revision.deleteCount + revision.insertion.count
-        let appended = max(0, count - previousCount)
-        if appended > 0 {
-            if pendingHead == pending.count {
-                pending.removeAll(keepingCapacity: true)
-                pendingHead = 0
-            } else if pendingHead > 512, pendingHead > pending.count / 2 {
-                pending.removeFirst(pendingHead)
-                pendingHead = 0
-            }
-            for character in revision.insertion.suffix(appended)
-                where !character.isWhitespace && !character.isPunctuation {
-                pending.append(character)
-            }
+    /// 开始新一轮说话时只开启新轮次游标并解除暂停，不清空弦上先前已确认投递但尚未弹射的光点。
+    func beginUtterance() {
+        if let staleUncommittedID = buffer.rollbackUtterance() {
+            renderer?.rollbackUtterance(staleUncommittedID)
         }
-        previous = text
-        previousCount = count
-        renderer?.wake()
+        _ = buffer.beginUtterance()
+        syncLoadFlag()
+    }
+
+    /// 确认本轮语音已真正输入到 Mac 目标应用，锁定本轮光点为可弹射负载。
+    func commitUtterance() {
+        buffer.commitUtterance()
+        syncLoadFlag()
+    }
+
+    /// 取消、失败或未投递到 Mac 时回滚本轮暂存光点，保留之前已提交的未弹射光点。
+    func rollbackUtterance() {
+        guard let rolledBackID = buffer.rollbackUtterance() else { return }
+        syncLoadFlag()
+        renderer?.rollbackUtterance(rolledBackID)
+    }
+
+    func resume() {
+        buffer.resume()
+    }
+
+    func update(text: String) {
+        let added = buffer.update(text: text)
+        syncLoadFlag()
+        if !added.isEmpty {
+            renderer?.wake()
+        }
     }
 
     func reset() {
         // Keep the touch anchor: listening resets after touchDown, and recognition can
         // continue delivering text after touchUp. The next press supplies a new anchor.
-        previous = ""
-        previousCount = 0
-        pending.removeAll(keepingCapacity: true)
-        pendingHead = 0
-        suspended = false
+        buffer.reset()
+        syncLoadFlag()
         renderer?.reset()
     }
 
     /// The caller has validated and queued Return at the first upward neutral crossing.
-    func fire() { renderer?.fire() }
+    func fire() {
+        buffer.fire()
+        syncLoadFlag()
+        renderer?.fire()
+    }
 
     #if DEBUG
     func debugCollapse(elapsed: Double?, ending: PhosphorCollapse.Ending, reduced: Bool = false) {
@@ -67,19 +77,26 @@ final class ReceiverFlowStore: ObservableObject {
     var debugArtworkRasterCount: Int? { renderer?.debugArtworkRasterCount }
     #endif
 
+    /// 仅停止正在飞行的弹射/入场动画，保留已落在弦上的未弹射光点。
     func cancelFlight() {
-        pending.removeAll(keepingCapacity: true)
-        pendingHead = 0
-        suspended = true
-        renderer?.reset()
+        buffer.suspendInFlight()
+        syncLoadFlag()
+        renderer?.cancelFlight()
     }
 
     fileprivate func peekCharacter(offset: Int = 0) -> Character? {
-        let index = pendingHead + offset
-        return index < pending.count ? pending[index] : nil
+        buffer.peek(offset: offset)
     }
 
-    fileprivate func consumeCharacter() { pendingHead += 1 }
+    fileprivate func consumeCharacter() {
+        _ = buffer.consume()
+        syncLoadFlag()
+    }
+
+    private func syncLoadFlag() {
+        let next = buffer.hasCommittedLoad
+        if hasCommittedLoad != next { hasCommittedLoad = next }
+    }
 }
 
 struct ReceiverFlowView: UIViewRepresentable {
@@ -145,6 +162,7 @@ final class ReceiverFlowSurface: UIView, StringMotionRendering {
         let ring: Int
         let angle: CGFloat
         let seed: CGFloat
+        let utteranceID: UInt64
         var phase: Phase = .incoming
         var origin: CGPoint
         var position: CGPoint
@@ -308,7 +326,7 @@ final class ReceiverFlowSurface: UIView, StringMotionRendering {
                     particles[index].phase = .attached
                     particles[index].landPhase = spectrum.frame.time
                     spectrum.ink.deposit(at: particles[index].ring, angle: particles[index].angle, weight: 0.65,
-                                         phase: spectrum.frame.time)
+                                         phase: spectrum.frame.time, utteranceID: particles[index].utteranceID)
                 }
             }
         }
@@ -400,6 +418,29 @@ final class ReceiverFlowSurface: UIView, StringMotionRendering {
         placementSeed = .random(in: .min ... .max)
         if window != nil { _ = drawing?.draw(draws, size: bounds.size, scene: artworkState == nil ? nil:scene) }
         hadVisibleText = false
+    }
+
+    /// 停止进行中的飞出/火花动画，但保留已经附着在弦上的未弹射光点与粒子；
+    /// 尚未落定的 incoming 粒子直接结算为 attached 并写入光点，避免切后台或弹窗丢点。
+    func cancelFlight() {
+        let now = spectrum?.frame.time ?? 0
+        particles.removeAll { $0.phase == .projectile }
+        debris.removeAll(keepingCapacity: true)
+        for index in particles.indices where particles[index].phase == .incoming {
+            particles[index].phase = .attached
+            particles[index].landPhase = now
+            spectrum?.ink.deposit(at: particles[index].ring, angle: particles[index].angle, weight: 0.65,
+                                 phase: now, utteranceID: particles[index].utteranceID)
+        }
+        wasPendingReturn = false
+        wake()
+    }
+
+    /// 仅回滚本轮未提交语音的暂存粒子与光点，保留先前已投递且未弹射的粒子与光点。
+    func rollbackUtterance(_ utteranceID: UInt64) {
+        particles.removeAll { $0.utteranceID == utteranceID && $0.phase != .projectile }
+        spectrum?.ink.removeContacts(utteranceID: utteranceID)
+        wake()
     }
 
     private func updateGeometry(_ spectrum: SpectrumStore) {
@@ -563,15 +604,22 @@ final class ReceiverFlowSurface: UIView, StringMotionRendering {
                 let seed = Self.unit(ordinal ^ placementSeed, stream: 3)
                 let origin = ReceiverEmission.origin(source: source, touchFraction: store?.sourceTouchFraction,
                     glyphSide: Self.baseSide * Self.entryScale, canvasWidth: bounds.width, seed: seed)
+                let utteranceID = store?.currentUtteranceID ?? 0
+                // 限制跨多轮累积的驻留粒子上限，超限时淘汰最早已附着的旧粒子，避免渲染与内存无界增长。
+                let settledCount = particles.reduce(0) { $0 + ($1.phase != .projectile ? 1 : 0) }
+                if settledCount >= ReceiverLoadBuffer.maximumVisualLoad,
+                   let oldest = particles.firstIndex(where: { $0.phase == .attached }) {
+                    particles.remove(at: oldest)
+                }
                 if reduced {
                     // Keep the whole load visible without entry flight, drift or looping effects.
-                    particles.append(Particle(glyph: glyph, ring: ring, angle: angle, seed: seed,
+                    particles.append(Particle(glyph: glyph, ring: ring, angle: angle, seed: seed, utteranceID: utteranceID,
                         phase: .attached, origin: origin, position: origin, started: now, duration: 0))
                     particles[particles.count - 1].landPhase = spectrum.frame.time
-                    spectrum.ink.deposit(at: ring, angle: angle, weight: 0.65, phase: spectrum.frame.time)
+                    spectrum.ink.deposit(at: ring, angle: angle, weight: 0.65, phase: spectrum.frame.time, utteranceID: utteranceID)
                 } else {
                     particles.append(Particle(glyph: glyph, ring: ring,
-                        angle: angle, seed: seed, origin: origin, position: origin,
+                        angle: angle, seed: seed, utteranceID: utteranceID, origin: origin, position: origin,
                         started: now + Double(seed) * 0.035,
                         duration: motion.pendingReturn ? 0.035 : 0.36 + Double(seed) * 0.06))
                 }
@@ -633,7 +681,7 @@ final class ReceiverFlowSurface: UIView, StringMotionRendering {
                     particle.phase = .attached
                     particle.landPhase = spectrum.frame.time
                     spectrum.ink.deposit(at: particle.ring, angle: particle.angle, weight: 0.65,
-                                         phase: spectrum.frame.time)
+                                         phase: spectrum.frame.time, utteranceID: particle.utteranceID)
                 }
                 // One monotonic warm-up into the landing: no separate strike spike that could
                 // disagree in timing with the arc's own flash and read as flicker.

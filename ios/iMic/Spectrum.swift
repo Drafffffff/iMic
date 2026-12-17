@@ -311,10 +311,13 @@ final class WaveformInkStore {
         let born: Double
         /// Ambient clock at landing; flowing arcs advance from here and rest with that clock.
         let phase: Double
+        /// Utterance generation for rolling back cancelled/failed recordings without clearing committed load.
+        let utteranceID: UInt64
 
-        init(angle: CGFloat, born: Double = CACurrentMediaTime(), phase: Double = 0) {
+        init(angle: CGFloat, born: Double = CACurrentMediaTime(), phase: Double = 0, utteranceID: UInt64 = 0) {
             self.born = born
             self.phase = phase
+            self.utteranceID = utteranceID
             let turn = 2 * CGFloat.pi
             let normalizedAngle = (angle.truncatingRemainder(dividingBy: turn) + turn)
                 .truncatingRemainder(dividingBy: turn)
@@ -353,17 +356,21 @@ final class WaveformInkStore {
     private var waveOrigin: CGFloat = 0
     private var waveStrength: CGFloat = 0
     nonisolated static let waveLifetime: CGFloat = 0.34
+    nonisolated static let maximumContactsPerRing = 24
     var releaseWaveActive: Bool { waveAge < Self.waveLifetime }
     var onActivity: (() -> Void)?
 
-    func deposit(at ring: Int, angle: CGFloat, weight: CGFloat, phase: Double = 0) {
+    func deposit(at ring: Int, angle: CGFloat, weight: CGFloat, phase: Double = 0, utteranceID: UInt64 = 0) {
         guard slots.indices.contains(ring), angle.isFinite, weight.isFinite, weight > 0 else { return }
         onActivity?()
         let weight = min(1, weight)
         releasing = false
         // 饱和叠加：再长的文字也只趋近上限，不积出无限亮度。
         slots[ring].charge += (1 - slots[ring].charge) * weight * 0.24
-        contacts[ring].append(Contact(angle: angle, phase: phase))
+        contacts[ring].append(Contact(angle: angle, phase: phase, utteranceID: utteranceID))
+        if contacts[ring].count > Self.maximumContactsPerRing {
+            contacts[ring].removeFirst(contacts[ring].count - Self.maximumContactsPerRing)
+        }
         if !reduceMotion {
             slots[ring].arrivalTarget += (1 - slots[ring].arrivalTarget) * weight * 0.92
             let first = ring * Self.impactSlotsPerRing
@@ -398,6 +405,34 @@ final class WaveformInkStore {
             slots[index].arrivalTarget = 0
             releaseFlash = max(releaseFlash, peak)
         }
+    }
+
+    /// 仅移除指定未提交轮次的光点并按剩余已提交光点重算该环能量，不影响先前已落定的未弹射负载。
+    func removeContacts(utteranceID: UInt64) {
+        var removedAny = false
+        for ring in contacts.indices {
+            let before = contacts[ring].count
+            contacts[ring].removeAll { $0.utteranceID == utteranceID }
+            if contacts[ring].count != before {
+                removedAny = true
+                let remaining = contacts[ring].count
+                if remaining == 0 {
+                    slots[ring].charge = 0
+                    slots[ring].value = 0
+                    slots[ring].arrivalTarget = 0
+                    slots[ring].arrival = 0
+                    let first = ring * Self.impactSlotsPerRing
+                    for index in first..<(first + Self.impactSlotsPerRing) {
+                        impacts[index] = Impact()
+                    }
+                } else {
+                    let recomputed = CGFloat(1 - pow(1 - 0.65 * 0.24, Double(remaining)))
+                    slots[ring].charge = recomputed
+                    slots[ring].value = min(slots[ring].value, recomputed)
+                }
+            }
+        }
+        if removedAny { onActivity?() }
     }
 
     func reset() {

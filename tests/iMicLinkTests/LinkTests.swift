@@ -592,6 +592,73 @@ final class DeepSeekPolicyTests: XCTestCase {
             polished: "整理一页说明。"
         ))
     }
+
+    func testDetectsSpokenSelfCorrectionWithoutFalsePositives() {
+        for corrected in [
+            "帮我把会议改到明天下午三点，啊不对不对，不不不，算了明天取消吧",
+            "这个接口用麦斯扣，不是，我是说用 Postgres 来存",
+            "把这个文件删掉，说错了，帮我先备份一下",
+            "Send it to Alice, wait no, scratch that, send it to Bob instead"
+        ] {
+            XCTAssertTrue(DeepSeekPolicy.hasSpokenSelfCorrection(corrected), corrected)
+        }
+        // Loose everyday narrative phrases MUST NOT trigger self-correction relaxation.
+        for ordinary in [
+            "帮我把这个接口改成异步的，可以吗？",
+            "我想让你把今天讨论的交互细节整理成一页说明，重点保留按住说话和松开即输入的节奏。",
+            "请把明天的会议纪要整理一下发给我",
+            "他刚才说错了一个数字。你能帮我把第三季度预算表重新核对一遍吗？",
+            "让他重说一遍，这样可以吗？",
+            "算了明天再说吧，你觉得可以吗？"
+        ] {
+            XCTAssertFalse(DeepSeekPolicy.hasSpokenSelfCorrection(ordinary), ordinary)
+        }
+    }
+
+    func testAcceptsShortenedSelfCorrectionWhileStillEnforcingTailGuardrails() {
+        let options = PolishOptions(output: .chinese, mode: .agent)
+        // Retracting a long first half yields a shorter final sentence; tail baseline accepts it.
+        XCTAssertTrue(DeepSeekPolicy.isAcceptable(
+            raw: "帮我把明天的产品评审会议改到下午三点钟然后通知一下所有人，啊不对不对，不不不，算了明天取消吧",
+            polished: "明天的产品评审会议取消吧。",
+            options: options
+        ))
+        // Retracting a question into a direct statement: tail has no question mark -> accepted.
+        XCTAssertTrue(DeepSeekPolicy.isAcceptable(
+            raw: "这个按钮要不要加上动画呢？不对不对，算了直接去掉吧",
+            polished: "这个按钮直接去掉吧。",
+            options: options
+        ))
+        // English self-correction.
+        XCTAssertTrue(DeepSeekPolicy.isAcceptable(
+            raw: "Can you schedule the release for Tuesday morning? Wait no, scratch that, push it to Friday.",
+            polished: "Push the release to Friday.",
+            options: PolishOptions(output: .english, mode: .agent)
+        ))
+        // Tail STILL contains a question: answering/dropping the tail question MUST be rejected.
+        XCTAssertFalse(DeepSeekPolicy.isAcceptable(
+            raw: "这个功能要不要改？不不不，你能帮我把整个模块都检查一遍吗？",
+            polished: "已检查完毕，没有问题。",
+            options: options
+        ))
+        XCTAssertFalse(DeepSeekPolicy.isAcceptable(
+            raw: "这个功能要不要改？不不不，这样行吗？",
+            polished: "可以，没问题。",
+            options: options
+        ))
+        // Narrative sentence containing "说错了" must NOT bypass anti-answering guardrails.
+        XCTAssertFalse(DeepSeekPolicy.isAcceptable(
+            raw: "他刚才说错了一个数字。你能帮我把第三季度预算表重新核对一遍吗？",
+            polished: "已核对完毕，预算没问题。",
+            options: options
+        ))
+        // Reordered non-self-correction sentence that keeps its question must NOT be falsely rejected.
+        XCTAssertTrue(DeepSeekPolicy.isAcceptable(
+            raw: "这个能不能做？可以的话今天给我",
+            polished: "可以的话今天给我，这个能不能做？",
+            options: options
+        ))
+    }
 }
 
 final class PolishPresetTests: XCTestCase {
@@ -723,6 +790,29 @@ final class PolishPresetTests: XCTestCase {
         XCTAssertEqual(PolishOptions(mode: .terminal, tone: .moe).systemPrompt,
                        PolishOptions(mode: .terminal, tone: .sarcastic).systemPrompt)
     }
+
+    func testPromptsEmphasizeSpeakerIntentSelfCorrectionAndHomophoneRestoration() {
+        let agent = PolishOptions(mode: .agent).systemPrompt
+        XCTAssertTrue(agent.contains("真正想表达的意思"))
+        XCTAssertTrue(agent.contains("不不不"))
+        XCTAssertTrue(agent.contains("不对不对"))
+        XCTAssertTrue(agent.contains("不是，我是说"))
+        XCTAssertTrue(agent.contains("算了改成"))
+        XCTAssertTrue(agent.contains("同音字"))
+        XCTAssertTrue(agent.contains("不凭空扩写"))
+
+        for mode in PolishMode.allCases where mode != .agent && mode != .terminal {
+            let prompt = PolishOptions(mode: mode).systemPrompt
+            XCTAssertTrue(prompt.contains("真正想表达的意思"), mode.rawValue)
+            XCTAssertTrue(prompt.contains("不不不"), mode.rawValue)
+            XCTAssertTrue(prompt.contains("同音字"), mode.rawValue)
+        }
+
+        let terminal = PolishOptions(mode: .terminal).systemPrompt
+        XCTAssertTrue(terminal.contains("真正想执行的意图"))
+        XCTAssertTrue(terminal.contains("不不不"))
+        XCTAssertTrue(terminal.contains("同音/近音"))
+    }
 }
 
 final class LocalizationProtocolTests: XCTestCase {
@@ -770,7 +860,7 @@ final class PromptLocalizationRegressionTests: XCTestCase {
     func testAllEightyPromptsMatchPreLocalizationBaselineByteForByte() {
         let all = PolishMode.allCases.flatMap { mode in PolishTone.allCases.flatMap { tone in PolishOutput.languages.map { output in PolishOptions(output: output, mode: mode, tone: tone).systemPrompt } } }.joined(separator: "\n---\n")
         let digest = SHA256.hash(data: Data(all.utf8)).map { String(format: "%02x", $0) }.joined()
-        XCTAssertEqual(digest, "1ba212490ae7f552a4326eb411cd80b3730bd53776495cc50c358da78aa2d759")
+        XCTAssertEqual(digest, "23ae3ebd0b0de76fee562eeba67e5ca877da1e00e2325008db7151e8b94691e1")
     }
 }
 

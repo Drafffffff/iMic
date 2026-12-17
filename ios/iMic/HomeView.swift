@@ -271,6 +271,7 @@ struct HomeView: View {
                    let fraction = Double(value.replacingOccurrences(of: "--debug-flight-origin=", with: "")) {
                     receiver.updateTouch(xFraction: CGFloat(fraction))
                 }
+                receiver.beginUtterance()
                 receiver.update(text: String(String(repeating: phrase, count: count / phrase.count + 1).prefix(count)))
                 if arguments.contains("--debug-flight-status") {
                     try? await Task.sleep(for: .seconds(1))
@@ -294,6 +295,7 @@ struct HomeView: View {
                 receiver.cancelFlight()
             }
             if phase == .active {
+                if link.phase.isReady { receiver.resume() }
                 session.handleForeground()
                 warmUpSounds()
             } else if phase == .background {
@@ -318,6 +320,8 @@ struct HomeView: View {
             if !phase.isReady {
                 stringMotion.cancel()
                 receiver.cancelFlight()
+            } else {
+                receiver.resume()
             }
             switch phase {
             case .needsCode:
@@ -338,14 +342,37 @@ struct HomeView: View {
                 break
             }
         }
+        .onChange(of: link.selectedMacID) { oldID, newID in
+            guard oldID != newID else { return }
+            let switchedRealMac = oldID != nil && newID != nil && oldID != "direct" && newID != "direct"
+            let forgotCurrentMac = newID == nil && oldID.map { !link.pairedMacIDs.contains($0) } == true
+            if switchedRealMac || forgotCurrentMac {
+                receiver.reset()
+                loadSpent = true
+            }
+        }
         .onChange(of: session.phase) { _, phase in
-            if phase == .listening { loadSpent = false }
+            switch phase {
+            case .listening:
+                loadSpent = false
+                receiver.beginUtterance()
+                showResult = false
+            case .result:
+                if session.pasted {
+                    receiver.commitUtterance()
+                } else {
+                    // Mac 未实际向目标应用输入文字（例如前台应用已切换）：回滚本轮预览光点，不武装回车。
+                    receiver.rollbackUtterance()
+                }
+            case .idle, .error:
+                // 取消、过短或识别失败：仅回滚本轮未提交光点，保留此前已投递且未弹射的光点。
+                receiver.rollbackUtterance()
+                if phase == .idle { showResult = false }
+            case .transcribing:
+                break
+            }
             if phase != .listening && !pressing && !session.isRecordingRequested {
                 interactionStart = false
-            }
-            if phase == .listening || phase == .idle {
-                if !stringMotion.isClearing { receiver.reset() }
-                showResult = false
             }
         }
         .onChange(of: stringReady) { _, ready in
@@ -360,10 +387,13 @@ struct HomeView: View {
                 showPairing = false
                 stringMotion.cancel()
                 receiver.cancelFlight()
+            } else if link.phase.isReady {
+                receiver.resume()
             }
         }
         .onChange(of: showMicrophoneTest) { _, presented in
             if presented { stringMotion.cancel(); receiver.cancelFlight() }
+            else if link.phase.isReady { receiver.resume() }
             session.spectrumStore.setVisible(!presented && scenePhase == .active && !showPairing && !showResult && !showDevices)
         }
         .onChange(of: showPairing) { _, presented in
@@ -858,9 +888,11 @@ struct HomeView: View {
         session.phase == .transcribing || macFinishing
     }
 
-    /// Polished and typed: pulling the string now shoots it. Not after the load has gone.
+    /// Polished and typed on the Mac: pulling the string now shoots it.
+    /// Armed only when committed (pasted) load exists and never while in error/recording/transcribing.
     private var stringReady: Bool {
-        session.phase == .result && canUseString && session.snapReturnEnabled && !loadSpent
+        session.phase != .error && session.phase != .listening && session.phase != .transcribing
+            && receiver.hasCommittedLoad && canUseString && session.snapReturnEnabled && !loadSpent
     }
 
     private var hasResultText: Bool {

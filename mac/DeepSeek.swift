@@ -1,3 +1,4 @@
+import CryptoKit
 import Foundation
 
 /// All preview actions use an isolated domain. Credentials remain in the existing store.
@@ -26,7 +27,7 @@ enum PolishProvider: String, CaseIterable {
     var defaultModel: String {
         switch self {
         case .deepseek: return DeepSeekConfiguration.model
-        case .bailian: return "deepseek-v4.1-flash"
+        case .bailian: return "deepseek-v4.1-flash-1214"
         case .custom: return ""
         }
     }
@@ -45,6 +46,8 @@ enum PolishProvider: String, CaseIterable {
 
 enum DeepSeekConfiguration {
     static let model = "deepseek-flash"
+    static let legacyBailianModel = "deepseek-v4.1-flash"
+    private static let bailianModelMigrationKey = "polishBailianModelVersion"
     static var provider: PolishProvider { provider(in: MacPreferences.defaults) }
     static func provider(in defaults: UserDefaults) -> PolishProvider {
         defaults.string(forKey: "polishProvider").flatMap(PolishProvider.init(rawValue:)) ?? .bailian
@@ -53,6 +56,17 @@ enum DeepSeekConfiguration {
     static func migrateDefaultProvider(in defaults: UserDefaults = MacPreferences.defaults, hasDeepSeekKey _: () -> Bool) {
         guard defaults.string(forKey: "polishProvider") == nil else { return }
         defaults.set(PolishProvider.bailian.rawValue, forKey: "polishProvider")
+    }
+    /// One-time migration from the previous Bailian default (`deepseek-v4.1-flash`) to `1214`.
+    /// Custom models chosen by the user are left untouched.
+    static func migrateBailianDefaultModel(in defaults: UserDefaults = MacPreferences.defaults) {
+        guard defaults.integer(forKey: bailianModelMigrationKey) < 1 else { return }
+        if let saved = defaults.string(forKey: PolishProvider.bailian.modelKey)?
+            .trimmingCharacters(in: .whitespacesAndNewlines),
+           saved == legacyBailianModel {
+            defaults.set(PolishProvider.bailian.defaultModel, forKey: PolishProvider.bailian.modelKey)
+        }
+        defaults.set(1, forKey: bailianModelMigrationKey)
     }
     static var enabled: Bool {
         enabled(in: MacPreferences.defaults, hasBailianKey: { MicCredentials.resolve() != nil })
@@ -362,6 +376,7 @@ enum DeepSeekClient {
             let task = polish(
                 text: segments.first ?? trimmed, key: key, model: model, endpoint: endpoint,
                 provider: provider, options: options, glossary: glossary, session: session,
+                handle: handle,
                 failure: failure, completion: completion
             )
             handle.track(task)
@@ -395,6 +410,7 @@ enum DeepSeekClient {
             let task = polish(
                 text: segments[index], key: key, model: model, endpoint: endpoint,
                 provider: provider, options: options, glossary: glossary, session: session,
+                handle: handle,
                 failure: { issue in
                     segmentIssue = issue
                     if firstIssue == nil { firstIssue = issue }
@@ -425,34 +441,104 @@ enum DeepSeekClient {
         return handle
     }
 
+    private static let legacyFallbackLock = NSLock()
+    private static var legacyFallbackCache: Set<String> = []
+    private static let legacyFallbackCacheLimit = 64
+
+    private static func legacyFallbackCacheKey(endpoint: String, key: String) -> String {
+        let normalized = endpoint.trimmingCharacters(in: .whitespacesAndNewlines)
+        let digest = SHA256.hash(data: Data((normalized + "\0" + key).utf8))
+        return digest.map { String(format: "%02x", $0) }.joined()
+    }
+
+    static func effectiveModel(provider: PolishProvider, model: String, endpoint: String, key: String) -> String {
+        guard provider == .bailian, model == PolishProvider.bailian.defaultModel else { return model }
+        let cacheKey = legacyFallbackCacheKey(endpoint: endpoint, key: key)
+        legacyFallbackLock.lock()
+        let hit = legacyFallbackCache.contains(cacheKey)
+        legacyFallbackLock.unlock()
+        return hit ? DeepSeekConfiguration.legacyBailianModel : model
+    }
+
+    static func rememberLegacyBailianFallback(endpoint: String, key: String) {
+        let cacheKey = legacyFallbackCacheKey(endpoint: endpoint, key: key)
+        legacyFallbackLock.lock()
+        if legacyFallbackCache.count >= legacyFallbackCacheLimit {
+            legacyFallbackCache.removeAll(keepingCapacity: true)
+        }
+        legacyFallbackCache.insert(cacheKey)
+        legacyFallbackLock.unlock()
+    }
+
+    static func resetLegacyBailianFallbackCache() {
+        legacyFallbackLock.lock()
+        legacyFallbackCache.removeAll()
+        legacyFallbackLock.unlock()
+    }
+
+    /// 仅当百炼默认 1214 快照遭遇模型不存在或未授权时，允许自动回退一次旧默认别名 `deepseek-v4.1-flash`。
+    static func shouldFallbackToLegacyBailianModel(
+        provider: PolishProvider,
+        model: String,
+        status: Int,
+        data: Data?,
+        error: Error?
+    ) -> Bool {
+        guard provider == .bailian,
+              model == PolishProvider.bailian.defaultModel,
+              error == nil else { return false }
+        if status == 404 { return true }
+        guard status == 400 || status == 403 else { return false }
+        return BailianIssue.response(status: status, data: data, error: nil) == .permission
+    }
+
     @discardableResult
     static func polish(
         text: String, key: String, model: String, endpoint: String,
         provider: PolishProvider, options: PolishOptions,
         glossary: [String] = [],
         session: URLSession? = nil,
+        handle: PolishRequestHandle? = nil,
+        allowLegacyFallback: Bool = true,
         failure: ((CloudFailure) -> Void)? = nil,
         completion: @escaping (String?) -> Void
     ) -> URLSessionDataTask? {
+        let activeModel = allowLegacyFallback
+            ? effectiveModel(provider: provider, model: model, endpoint: endpoint, key: key)
+            : model
         guard !text.isEmpty,
-              let request = try? request(text: text, key: key, model: model, endpoint: endpoint, provider: provider, options: options, glossary: glossary) else {
+              let request = try? request(text: text, key: key, model: activeModel, endpoint: endpoint, provider: provider, options: options, glossary: glossary) else {
             IMicLog.write("mac.polish", "skipped provider=\(provider.rawValue) reason=invalid_configuration")
             DispatchQueue.main.async { failure?(.service); completion(nil) }
             return nil
         }
         let started = Date()
-        let modelIsSafe = model.count <= 80 && model != key && !model.hasPrefix("sk-")
-            && model.utf8.allSatisfy {
+        let modelIsSafe = activeModel.count <= 80 && activeModel != key && !activeModel.hasPrefix("sk-")
+            && activeModel.utf8.allSatisfy {
                 (48...57).contains($0) || (65...90).contains($0) || (97...122).contains($0)
                     || $0 == 45 || $0 == 46 || $0 == 47 || $0 == 58 || $0 == 95
             }
-        let diagnosticModel = modelIsSafe ? model : "redacted"
+        let diagnosticModel = modelIsSafe ? activeModel : "redacted"
         let task = (session ?? Self.session).dataTask(with: request) { data, response, error in
             let status = (response as? HTTPURLResponse)?.statusCode ?? 0
             let result = error == nil ? acceptedContent(data: data, status: status, raw: text, options: options) : nil
             let milliseconds = Int(Date().timeIntervalSince(started) * 1000)
             // Never log endpoints, response bodies, error descriptions or credentials.
             let code = (error as NSError?)?.code ?? 0
+            if result == nil, allowLegacyFallback,
+               handle?.isCancelled != true,
+               shouldFallbackToLegacyBailianModel(provider: provider, model: activeModel, status: status, data: data, error: error) {
+                rememberLegacyBailianFallback(endpoint: endpoint, key: key)
+                IMicLog.write("mac.polish", "fallback_legacy_model from=\(diagnosticModel) to=\(DeepSeekConfiguration.legacyBailianModel) status=\(status) ms=\(milliseconds)")
+                let retryTask = polish(
+                    text: text, key: key, model: DeepSeekConfiguration.legacyBailianModel, endpoint: endpoint,
+                    provider: provider, options: options, glossary: glossary, session: session,
+                    handle: handle, allowLegacyFallback: false,
+                    failure: failure, completion: completion
+                )
+                handle?.track(retryTask)
+                return
+            }
             IMicLog.write("mac.polish", "\(result == nil ? "fallback" : "ok") provider=\(provider.rawValue) model=\(diagnosticModel) glossary=\(glossary.count) status=\(status) code=\(code) in=\(text.count) out=\(result?.count ?? 0) ms=\(milliseconds)")
             DispatchQueue.main.async {
                 if result == nil {

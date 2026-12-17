@@ -149,6 +149,11 @@ extension LinkClient {
     func resumeTestBeginBLEProbe(startedOffset: TimeInterval = 0, initialTimeout: TimeInterval = 1.5) async -> BLELinkClient {
         await withCheckedContinuation { continuation in
             queue.async {
+                self.browser?.stateUpdateHandler = nil
+                self.browser?.browseResultsChangedHandler = nil
+                self.browser?.cancel()
+                self.browser = nil
+                self.closeConnectionLocked()
                 let ble = BLELinkClient()
                 self.usingBLE = true
                 self.bleClient = ble

@@ -48,7 +48,7 @@ public enum LinkStatusText {
         "asr_early": "Recognition ended early. Please retry.",
         "cloud_invalidKey": "The Key is invalid, deleted, or incomplete. Copy it again. For a sub-workspace, paste the console's Base URL under Advanced options.",
         "cloud_plan": "This looks like a Token Plan or Coding Plan Key. These Keys are for coding tools such as Claude Code. VoxChord needs a pay-as-you-go API Key. Create one on the Model Studio console's API Key page.",
-        "cloud_permission": "This Key or workspace lacks model access. Set Key permissions to All in Model Studio, or select qwen-audio-3.1-asr-flash-message and deepseek-v4.1-flash, and activate the speech model.",
+        "cloud_permission": "This Key or workspace lacks model access. Set Key permissions to All in Model Studio, or select qwen-audio-3.1-asr-flash-message and deepseek-v4.1-flash-1214, and activate the speech model.",
         "cloud_ip": "The Key's IP allowlist blocked this network. Disable IP restrictions in Model Studio or add your network's public IP address.",
         "cloud_billing": "Your account has overdue charges or no free quota remaining. International new-user quota is offered for eligible Singapore models. Complete your account information, add funds, and check Free Quota Only and budget settings before retrying.",
         "cloud_activation": "Model Studio is not activated. Complete your account information, accept the service agreement, and activate the required speech model in the console, then retry.",

@@ -130,13 +130,13 @@
         "en": {
           "stringUnit": {
             "state": "translated",
-            "value": "VoxChord connects to your Mac over Bluetooth when the local network is unavailable."
+            "value": "VoxChord connects to your Mac over Bluetooth and keeps the link ready in the background when the local network is unavailable."
           }
         },
         "zh-Hans": {
           "stringUnit": {
             "state": "translated",
-            "value": "VoxChord 在局域网不可用时通过蓝牙连接你的 Mac。"
+            "value": "VoxChord 在局域网不可用时通过蓝牙连接你的 Mac，并在后台保持连接就绪。"
           }
         }
       }

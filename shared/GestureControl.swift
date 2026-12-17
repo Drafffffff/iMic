@@ -79,3 +79,168 @@ public struct StringPullRatchet {
         return true
     }
 }
+
+/// Accumulates visual characters on the string across consecutive utterances until
+/// the user explicitly launches (`fire`) or clears (`reset`). Separates tentative
+/// live-preview characters of the active utterance from committed (pasted) load so
+/// cancelled, failed, or unpasted recordings roll back cleanly without clearing
+/// earlier unlaunched utterances or falsely arming Return.
+public struct ReceiverLoadBuffer: Equatable {
+    public static let maximumVisualLoad = 512
+
+    public private(set) var previous = ""
+    public private(set) var previousCount = 0
+    public private(set) var queued: [Character] = []
+    public private(set) var head = 0
+    public private(set) var currentUtteranceID: UInt64 = 0
+    public private(set) var hasActiveUtterance = false
+    public private(set) var activeUtteranceCommitted = false
+    public private(set) var currentUtteranceDeposited = 0
+    public private(set) var committedDeposited = 0
+    public private(set) var committedUtteranceCount = 0
+    public private(set) var suspended = false
+
+    public var hasPending: Bool { head < queued.count }
+    public var pendingCount: Int { queued.count - head }
+    public var totalDeposited: Int { min(Self.maximumVisualLoad, committedDeposited + currentUtteranceDeposited) }
+    /// True only when at least one utterance has been confirmed pasted on Mac and not yet launched/cleared.
+    public var hasCommittedLoad: Bool { committedUtteranceCount > 0 || committedDeposited > 0 }
+    public var hasUnlaunchedLoad: Bool { hasCommittedLoad }
+
+    public init() {}
+
+    /// Start a new tentative utterance without wiping committed characters already on the string.
+    @discardableResult
+    public mutating func beginUtterance() -> UInt64 {
+        currentUtteranceID &+= 1
+        hasActiveUtterance = true
+        activeUtteranceCommitted = false
+        currentUtteranceDeposited = 0
+        previous = ""
+        previousCount = 0
+        queued.removeAll(keepingCapacity: true)
+        head = 0
+        suspended = false
+        return currentUtteranceID
+    }
+
+    /// Confirm the active utterance was actually delivered to Mac; its dots become committed load.
+    public mutating func commitUtterance() {
+        guard hasActiveUtterance, !activeUtteranceCommitted else { return }
+        committedDeposited = min(Self.maximumVisualLoad, committedDeposited + currentUtteranceDeposited)
+        currentUtteranceDeposited = 0
+        committedUtteranceCount += 1
+        activeUtteranceCommitted = true
+    }
+
+    /// Roll back an uncommitted utterance (cancelled, too short, failed, or not pasted on Mac).
+    /// Returns the rolled-back utteranceID so the surface can remove only that utterance's dots,
+    /// leaving all previously committed unlaunched dots intact.
+    @discardableResult
+    public mutating func rollbackUtterance() -> UInt64? {
+        guard hasActiveUtterance, !activeUtteranceCommitted else { return nil }
+        let rolledBackID = currentUtteranceID
+        previous = ""
+        previousCount = 0
+        queued.removeAll(keepingCapacity: true)
+        head = 0
+        currentUtteranceDeposited = 0
+        hasActiveUtterance = false
+        activeUtteranceCommitted = false
+        suspended = true
+        return rolledBackID
+    }
+
+    /// Resume ingestion after a transient UI or lifecycle pause while preserving settled dots.
+    public mutating func resume() {
+        suspended = false
+    }
+
+    @discardableResult
+    public mutating func update(text: String) -> [Character] {
+        guard hasActiveUtterance, !suspended, text != previous else { return [] }
+        let revision = TextRevision(from: previous, to: text)
+        let count = previousCount - revision.deleteCount + revision.insertion.count
+        let appended = max(0, count - previousCount)
+        var added: [Character] = []
+        if appended > 0 {
+            if head == queued.count {
+                queued.removeAll(keepingCapacity: true)
+                head = 0
+            } else if head > 512, head > queued.count / 2 {
+                queued.removeFirst(head)
+                head = 0
+            }
+            for character in revision.insertion.suffix(appended)
+                where !character.isWhitespace && !character.isPunctuation {
+                queued.append(character)
+                added.append(character)
+            }
+            // Keep pending queue bounded so bursty transcripts cannot grow unboundedly.
+            let overflow = (queued.count - head) - Self.maximumVisualLoad
+            if overflow > 0 {
+                head += overflow
+            }
+        }
+        previous = text
+        previousCount = count
+        return added
+    }
+
+    public func peek(offset: Int = 0) -> Character? {
+        let index = head + offset
+        return index < queued.count ? queued[index] : nil
+    }
+
+    @discardableResult
+    public mutating func consume() -> Character? {
+        guard head < queued.count else { return nil }
+        let character = queued[head]
+        head += 1
+        if hasActiveUtterance && activeUtteranceCommitted {
+            committedDeposited = min(Self.maximumVisualLoad, committedDeposited + 1)
+        } else if hasActiveUtterance {
+            currentUtteranceDeposited = min(Self.maximumVisualLoad, currentUtteranceDeposited + 1)
+        }
+        return character
+    }
+
+    /// Launch (`return` gesture) shoots and clears all accumulated load.
+    public mutating func fire() {
+        previous = ""
+        previousCount = 0
+        queued.removeAll(keepingCapacity: true)
+        head = 0
+        committedDeposited = 0
+        committedUtteranceCount = 0
+        currentUtteranceDeposited = 0
+        hasActiveUtterance = false
+        activeUtteranceCommitted = false
+        suspended = true
+    }
+
+    /// Pause ingestion and drop unconsumed transient queue without wiping settled load.
+    public mutating func suspendInFlight() {
+        if head < queued.count {
+            let dropped = queued.count - head
+            previousCount = max(0, previousCount - dropped)
+        }
+        queued.removeAll(keepingCapacity: true)
+        head = 0
+        suspended = true
+    }
+
+    /// Explicit clear (`clear` gesture, target Mac switch, or full reset).
+    public mutating func reset() {
+        previous = ""
+        previousCount = 0
+        queued.removeAll(keepingCapacity: true)
+        head = 0
+        hasActiveUtterance = false
+        activeUtteranceCommitted = false
+        currentUtteranceDeposited = 0
+        committedDeposited = 0
+        committedUtteranceCount = 0
+        suspended = false
+    }
+}
