@@ -1,5 +1,17 @@
 [
   {
+    "version": "1.6.1",
+    "date": "2026-12-18",
+    "zh": [
+      "Mac 焦点丢失保护与可选剪贴板备份：无输入框时拦截输入并完整保留，通用设置新增焦点丢失自动复制开关（默认关闭）。",
+      "iPhone 弦上保留重发：未写入文字安全留在弦上可累加，切回输入框后一键重填或重填并发送。"
+    ],
+    "en": [
+      "Mac focus-loss protection & optional clipboard backup: blocks typing when focus leaves a text field, with an opt-in General toggle to auto-copy.",
+      "iPhone string resend: unpasted text stays held on the string across turns for one-tap Refill or Refill & Send once focus returns."
+    ]
+  },
+  {
     "version": "1.6.0",
     "date": "2026-12-18",
     "zh": [
