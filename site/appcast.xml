@@ -2,6 +2,28 @@
 <rss xmlns:sparkle="http://www.andymatuschak.org/xml-namespaces/sparkle" version="2.0">
   <channel>
     <item>
+      <title>VoxChord 1.6.1 (19)</title>
+      <pubDate>Fri, 18 Dec 2026 05:39:10 GMT</pubDate>
+      <sparkle:version>19</sparkle:version>
+      <sparkle:shortVersionString>1.6.1</sparkle:shortVersionString>
+      <sparkle:minimumSystemVersion>13.0</sparkle:minimumSystemVersion>
+      <description>&lt;style&gt;:root{color-scheme:light dark;}body{font-family:-apple-system,BlinkMacSystemFont,"SF Pro Text",sans-serif;font-size:13px;line-height:1.6;margin:14px 16px;}h1{font-size:17px;margin:0 0 10px;}h2{font-size:14px;margin:14px 0 6px;}h3{font-size:13px;margin:10px 0 4px;}p{margin:6px 0;}ul{margin:6px 0;padding-left:18px;}li{margin:4px 0;}code{font-family:ui-monospace,SFMono-Regular,Menlo,monospace;font-size:12px;padding:1px 4px;border-radius:4px;background:rgba(128,128,128,.16);}a{color:#ff6a00;text-decoration:none;}&lt;/style&gt;&lt;h1&gt;VoxChord 1.6.1&lt;/h1&gt;
+&lt;h2&gt;主要更新&lt;/h2&gt;
+&lt;h3&gt;Mac 端焦点丢失保护与零丢字（Mac）&lt;/h3&gt;
+&lt;ul&gt;&lt;li&gt;&lt;strong&gt;正面证据焦点校验（不误输入、不误拦弱 AX 应用）&lt;/strong&gt;：准备向 Mac 写入识别或润色后的文字前，校验前台应用、活动窗口、用户手动接管与系统焦点状态。检测到切应用、切窗口、此前已捕获的焦点元素明确消失（&lt;code&gt;.noValue&lt;/code&gt;）或焦点落在按钮、菜单、链接、只读文本区等明确非输入控件时，立即拦截输入（不发送按键、不模拟粘贴），并将完整已识别/润色文本随 &lt;code&gt;pasted: false&lt;/code&gt; 与 &lt;code&gt;focus_lost&lt;/code&gt; 回传给 iPhone；同时严格遵守普通模式不要求可读 AX 字段的原则，对 Electron 首次会话、终端、表格单元格、自绘编辑器以及繁忙应用短时 AX 查询超时（非 &lt;code&gt;.noValue&lt;/code&gt; 错误）继续放行，且只读焦点探测超时绝不污染用于写入与清空的 AX 句柄。&lt;/li&gt;&lt;li&gt;&lt;strong&gt;区分部分实时预览写入（&lt;code&gt;partial_typed&lt;/code&gt;）&lt;/strong&gt;：若开启实时预览且已有前缀打入目标应用后中途失焦，标记为 &lt;code&gt;partial_typed&lt;/code&gt; 而非 &lt;code&gt;focus_lost&lt;/code&gt;，不覆盖剪贴板也不挂入手机重发队列，避免重发造成前缀重复粘贴；完整文字仍保留在手机结果页与 Mac 历史记录中供复制。&lt;/li&gt;&lt;/ul&gt;
+&lt;h3&gt;可选剪贴板自动备份（Mac 设置）&lt;/h3&gt;
+&lt;ul&gt;&lt;li&gt;&lt;strong&gt;独立开关「焦点丢失时自动复制到剪贴板」&lt;/strong&gt;：在 Mac「设置 → 通用」新增中英双语开关（默认关闭，不覆写用户原有剪贴板）。&lt;/li&gt;&lt;li&gt;&lt;strong&gt;开启与关闭双模式清晰反馈&lt;/strong&gt;：开启后，遇到焦点丢失拦停时自动将完整保留文字写入 macOS 系统剪贴板，并在 Mac 主窗口与 iPhone 状态条清晰提示「未检测到输入框 · 已存入剪贴板」；关闭时完全不触碰剪贴板，完整文字依然保留在 iPhone 弦上等待重发。&lt;/li&gt;&lt;/ul&gt;
+&lt;h3&gt;iPhone 弦上保留待重发与回到输入框一键重填（iPhone &amp;amp; 协议）&lt;/h3&gt;
+&lt;ul&gt;&lt;li&gt;&lt;strong&gt;精准区分回滚与待重发保留&lt;/strong&gt;：协同延续 v1.6.0 的「未弹射不清空光点」机制——用户主动上滑取消、过短、识别失败或空转写依然只回滚本轮未提交光点，绝不污染弦、绝不误武装孤立回车；仅当 Mac 声明能力位 &lt;code&gt;bit8&lt;/code&gt; 且因 &lt;code&gt;focus_lost&lt;/code&gt; / &lt;code&gt;permission_required&lt;/code&gt; 未填入时，才将本轮完整文字与光点以待重发（&lt;code&gt;HELD&lt;/code&gt;）状态保留在弦上，支持多轮说话安全累加不丢失，并展示直观的视觉区分与「重填」「重填并发送」入口。&lt;/li&gt;&lt;li&gt;&lt;strong&gt;端到端加密重发协议与幂等防双打（&lt;code&gt;bit8&lt;/code&gt;）&lt;/strong&gt;：新增向后兼容的加密消息 &lt;code&gt;text.deliver&lt;/code&gt; / &lt;code&gt;text.delivered&lt;/code&gt;（复用 AES-GCM combined 帧与逐帧随机 nonce，支持 96 KiB UTF-8 上限）。用户切回电脑输入框后无需重新录音或重新润色，一键重填即可由 Mac 再次校验焦点并写入（若仍无焦点则继续拦截并在手机端安全保留）；「重填并发送」仅在文字写入成功且焦点未变、且 Mac 开启回车弹射时才发送回车，绝不发送孤立 Return。Mac 端按 &lt;code&gt;(deviceID, seq, action, SHA-256(text))&lt;/code&gt; 缓存最近 32 条成功投递结果实现幂等，iPhone 启动采用高熵随机起始序号、超时（10 秒）或断链时原子释放重发锁并支持迟到回包自动对账。&lt;/li&gt;&lt;li&gt;&lt;strong&gt;完整延续 v1.6.0 核心体验&lt;/strong&gt;：保留蓝牙后台重连（CoreBluetooth State Preservation &amp;amp; Restoration、Mac RPA 轮换安全接管与休眠/唤醒恢复）、DeepSeek-V4.1-Flash-1214 润色与未弹射光点累加机制，无任何回归。&lt;/li&gt;&lt;/ul&gt;
+&lt;h2&gt;下载与安装&lt;/h2&gt;
+&lt;ul&gt;&lt;li&gt;&lt;strong&gt;macOS 13+&lt;/strong&gt;：&lt;code&gt;VoxChord-1.6.1-macOS-universal.dmg&lt;/code&gt;，支持 Apple Silicon 与 Intel，使用 Developer ID 签名并通过 Apple 公证。已安装的 Mac 客户端会通过自动更新收到本版本。&lt;/li&gt;&lt;li&gt;&lt;strong&gt;iPhone / iOS 17+&lt;/strong&gt;：&lt;a href="https://apps.apple.com/app/id6829771739"&gt;App Store&lt;/a&gt;（TestFlight 同步推送 1.6.1 build 16）。&lt;/li&gt;&lt;li&gt;&lt;strong&gt;自行签名安装&lt;/strong&gt;：&lt;code&gt;iMic-1.6.1-iOS-unsigned.ipa&lt;/code&gt; 是未签名真机包，需使用自己的 Apple ID 或开发团队重新签名，不能直接点击安装。&lt;/li&gt;&lt;li&gt;&lt;strong&gt;校验&lt;/strong&gt;：安装包与 &lt;code&gt;SHA256SUMS.txt&lt;/code&gt; 放在同一目录，执行 &lt;code&gt;shasum -a 256 -c SHA256SUMS.txt&lt;/code&gt;。&lt;/li&gt;&lt;li&gt;完整源码对应本 Release 的 &lt;code&gt;v1.6.1&lt;/code&gt; 标签。&lt;/li&gt;&lt;/ul&gt;
+&lt;h2&gt;构建&lt;/h2&gt;
+&lt;ul&gt;&lt;li&gt;Mac：1.6.1（19）。&lt;/li&gt;&lt;li&gt;iOS：1.6.1（16）。&lt;/li&gt;&lt;/ul&gt;
+&lt;h2&gt;验证&lt;/h2&gt;
+&lt;ul&gt;&lt;li&gt;&lt;code&gt;DEVELOPER_DIR=/Applications/Xcode.app/Contents/Developer swift test&lt;/code&gt;：120/120 全部通过（含协议向后兼容、&lt;code&gt;TextDeliveryCache&lt;/code&gt; 幂等键、状态文案本地化、&lt;code&gt;ReceiverLoadTests&lt;/code&gt; 与 &lt;code&gt;BLEReconnectTests&lt;/code&gt;）。&lt;/li&gt;&lt;li&gt;&lt;code&gt;./scripts/test-input.sh&lt;/code&gt;（26/26）、&lt;code&gt;./scripts/test-polish-link.sh&lt;/code&gt;、&lt;code&gt;./scripts/test-receiver-flight.sh&lt;/code&gt;、&lt;code&gt;./scripts/test-ble-reconnect.sh&lt;/code&gt;（8/8）、&lt;code&gt;./scripts/test-l10n.sh&lt;/code&gt;、&lt;code&gt;python3 tools/check-l10n.py&lt;/code&gt;、&lt;code&gt;python3 tools/check-site.py&lt;/code&gt;、&lt;code&gt;./scripts/package-release.sh --check-only&lt;/code&gt;、&lt;code&gt;./scripts/build-mac.sh&lt;/code&gt;、&lt;code&gt;./scripts/build-ios.sh&lt;/code&gt;：全部通过。&lt;/li&gt;&lt;/ul&gt;</description>
+      <enclosure url="https://github.com/Drafffffff/iMic/releases/download/v1.6.1/VoxChord-1.6.1-macOS-universal.dmg" length="3364968" type="application/octet-stream" sparkle:edSignature="ZNK6dK/8UpXleF2Sr0vAr2LSN3E2NCNZ61qkZEO41SnNS5ddMb6TAJaXFORal6ueuUygUHz//qIWESU0gGYZBQ==" />
+    </item>
+    <item>
       <title>VoxChord 1.6.0 (18)</title>
       <pubDate>Thu, 17 Dec 2026 16:30:58 GMT</pubDate>
       <sparkle:version>18</sparkle:version>
