@@ -107,7 +107,12 @@ final class LinkClient: ObservableObject {
     private var pendingResendAction: String?
     private var resendTimeoutWork: DispatchWorkItem?
     private var recentResendSeqs: [Int] = []
-    private var nextResendSeq = 1
+    /// High-entropy positive starting sequence number per app launch so restarting
+    /// the iOS app does not collide with recent entries in Mac's idempotency cache.
+    static func makeInitialResendSeq() -> Int {
+        Int(UInt64.random(in: 1...(UInt64(1) << 50)))
+    }
+    private var nextResendSeq = LinkClient.makeInitialResendSeq()
     static let resendTimeoutSeconds: TimeInterval = 10
     #if DEBUG
     var resendTimeoutOverride: TimeInterval?
@@ -1825,10 +1830,12 @@ final class LinkClient: ObservableObject {
         let seq: Int
         if let explicitSeq, explicitSeq >= 0 {
             seq = explicitSeq
-            nextResendSeq = max(nextResendSeq, explicitSeq + 1)
+            if explicitSeq >= nextResendSeq {
+                nextResendSeq = explicitSeq >= (1 << 52) ? Self.makeInitialResendSeq() : explicitSeq + 1
+            }
         } else {
             seq = nextResendSeq
-            nextResendSeq += 1
+            nextResendSeq = nextResendSeq >= (1 << 52) ? Self.makeInitialResendSeq() : nextResendSeq + 1
         }
         let action = sendReturn ? "type_and_return" : "type"
         if isPreview {

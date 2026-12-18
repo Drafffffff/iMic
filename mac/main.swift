@@ -1588,8 +1588,8 @@ final class AppDelegate: NSObject, NSApplicationDelegate, NSWindowDelegate {
         let action = message.action ?? "type"
         guard !clean.isEmpty, action == "type" || action == "type_and_return" else { return }
         let deviceID = link.connectedDeviceID ?? "peer"
-        if let cached = textDeliveryCache.cachedReply(deviceID: deviceID, seq: seq) {
-            IMicLog.write("mac.input", "text.deliver idempotent replay seq=\(seq) pasted=\(cached.pasted ?? false)")
+        if let cached = textDeliveryCache.cachedReply(deviceID: deviceID, seq: seq, action: action, text: clean) {
+            IMicLog.write("mac.input", "text.deliver idempotent replay seq=\(seq) action=\(action) pasted=\(cached.pasted ?? false)")
             link.send(cached)
             return
         }
@@ -1755,7 +1755,7 @@ final class AppDelegate: NSObject, NSApplicationDelegate, NSWindowDelegate {
             seq: seq, action: finalAction, applied: true, pasted: true,
             target: targetName, code: resultCode, message: resultMessage, copied: false
         )
-        textDeliveryCache.record(deviceID: delivery.deviceID, seq: seq, reply: reply)
+        textDeliveryCache.record(deviceID: delivery.deviceID, seq: seq, action: delivery.action, text: delivery.text, reply: reply)
         sendGestureState()
         link.send(reply)
         refreshUI()

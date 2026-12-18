@@ -1000,30 +1000,47 @@ final class FocusLossAndResendProtocolTests: XCTestCase {
         XCTAssertLessThan(IMicLink.maxDeliverTextBytes, IMicLink.maxPayload)
     }
 
-    func testTextDeliveryIdempotencyCacheStoresOnlyPastedOutcomesPerDeviceAndEvictsFIFO() {
-        var cache = TextDeliveryCache(capacity: 2)
+    func testTextDeliveryIdempotencyCacheKeysOnDeviceSeqActionAndTextHash() {
+        var cache = TextDeliveryCache(capacity: 3)
         let rejected = LinkMessage.textDelivered(seq: 1, action: "type", applied: false, pasted: false, code: "focus_lost")
-        cache.record(deviceID: "phone-a", seq: 1, reply: rejected)
-        XCTAssertNil(cache.cachedReply(deviceID: "phone-a", seq: 1), "Rejected deliveries must not be cached")
+        cache.record(deviceID: "phone-a", seq: 1, action: "type", text: "第一段话", reply: rejected)
+        XCTAssertNil(cache.cachedReply(deviceID: "phone-a", seq: 1, action: "type", text: "第一段话"),
+                     "Rejected deliveries must not be cached")
 
         let reply1 = LinkMessage.textDelivered(seq: 1, action: "type", applied: true, pasted: true, target: "Notes")
         let reply2 = LinkMessage.textDelivered(seq: 2, action: "type_and_return", applied: true, pasted: true, target: "Notes")
         let reply3 = LinkMessage.textDelivered(seq: 3, action: "type", applied: true, pasted: true, target: "Craft")
+        let reply4 = LinkMessage.textDelivered(seq: 4, action: "type", applied: true, pasted: true, target: "Craft")
 
-        cache.record(deviceID: "phone-a", seq: 1, reply: reply1)
-        cache.record(deviceID: "phone-a", seq: 2, reply: reply2)
-        XCTAssertEqual(cache.cachedReply(deviceID: "phone-a", seq: 1), reply1)
-        XCTAssertEqual(cache.cachedReply(deviceID: "phone-a", seq: 2), reply2)
-        XCTAssertNil(cache.cachedReply(deviceID: "phone-b", seq: 1), "Cache must isolate devices")
+        cache.record(deviceID: "phone-a", seq: 1, action: "type", text: "第一段话", reply: reply1)
+        cache.record(deviceID: "phone-a", seq: 2, action: "type_and_return", text: "第二段话", reply: reply2)
 
-        // Adding a 3rd entry evicts the oldest (seq 1).
-        cache.record(deviceID: "phone-b", seq: 3, reply: reply3)
-        XCTAssertNil(cache.cachedReply(deviceID: "phone-a", seq: 1))
-        XCTAssertEqual(cache.cachedReply(deviceID: "phone-a", seq: 2), reply2)
-        XCTAssertEqual(cache.cachedReply(deviceID: "phone-b", seq: 3), reply3)
+        // Exact (deviceID, seq, action, text) retry replays cached confirmation.
+        XCTAssertEqual(cache.cachedReply(deviceID: "phone-a", seq: 1, action: "type", text: "第一段话"), reply1)
+        XCTAssertEqual(cache.cachedReply(deviceID: "phone-a", seq: 2, action: "type_and_return", text: "第二段话"), reply2)
+
+        // N1: Same seq with different text (e.g. after iPhone restart) MUST NOT hit old cache.
+        XCTAssertNil(cache.cachedReply(deviceID: "phone-a", seq: 1, action: "type", text: "重启后的全新文字"),
+                     "Different text with same seq must never replay stale pasted=true")
+
+        // N1: Same seq and text with different action (type -> type_and_return) MUST NOT hit old cache.
+        XCTAssertNil(cache.cachedReply(deviceID: "phone-a", seq: 1, action: "type_and_return", text: "第一段话"),
+                     "Different action with same seq must never replay stale confirmation")
+
+        // Different device with identical (seq, action, text) MUST NOT collide.
+        XCTAssertNil(cache.cachedReply(deviceID: "phone-b", seq: 1, action: "type", text: "第一段话"),
+                     "Cache must isolate devices")
+
+        // FIFO eviction once capacity (3) is exceeded.
+        cache.record(deviceID: "phone-b", seq: 3, action: "type", text: "第三段话", reply: reply3)
+        cache.record(deviceID: "phone-b", seq: 4, action: "type", text: "第四段话", reply: reply4)
+        XCTAssertNil(cache.cachedReply(deviceID: "phone-a", seq: 1, action: "type", text: "第一段话"))
+        XCTAssertEqual(cache.cachedReply(deviceID: "phone-a", seq: 2, action: "type_and_return", text: "第二段话"), reply2)
+        XCTAssertEqual(cache.cachedReply(deviceID: "phone-b", seq: 3, action: "type", text: "第三段话"), reply3)
+        XCTAssertEqual(cache.cachedReply(deviceID: "phone-b", seq: 4, action: "type", text: "第四段话"), reply4)
 
         cache.removeAll(forDeviceID: "phone-a")
-        XCTAssertNil(cache.cachedReply(deviceID: "phone-a", seq: 2))
-        XCTAssertEqual(cache.cachedReply(deviceID: "phone-b", seq: 3), reply3)
+        XCTAssertNil(cache.cachedReply(deviceID: "phone-a", seq: 2, action: "type_and_return", text: "第二段话"))
+        XCTAssertEqual(cache.cachedReply(deviceID: "phone-b", seq: 3, action: "type", text: "第三段话"), reply3)
     }
 }

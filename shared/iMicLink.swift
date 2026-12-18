@@ -685,16 +685,32 @@ public struct PairingThrottle: Equatable {
     public mutating func reset() { self = PairingThrottle() }
 }
 
-/// Mac-side bounded idempotency cache for `text.deliver` requests keyed by `(deviceID, seq)`.
+/// Mac-side bounded idempotency cache for `text.deliver` requests keyed by
+/// `(deviceID, seq, action, SHA-256(text))`.
 /// Only confirmed `pasted == true` outcomes are cached so retries after timeout or reconnect
-/// replay the authoritative confirmation without typing duplicate text.
+/// replay the authoritative confirmation without typing duplicate text, while a reused `seq`
+/// after an iPhone app restart or an action/text change never replays stale text.
 public struct TextDeliveryCache: Equatable {
     public struct Key: Hashable, Equatable {
         public let deviceID: String
         public let seq: Int
-        public init(deviceID: String, seq: Int) {
+        public let action: String
+        public let textHash: String
+
+        public init(deviceID: String, seq: Int, action: String, textHash: String) {
             self.deviceID = deviceID
             self.seq = seq
+            self.action = action
+            self.textHash = textHash
+        }
+
+        public init(deviceID: String, seq: Int, action: String, text: String) {
+            self.init(
+                deviceID: deviceID,
+                seq: seq,
+                action: action,
+                textHash: TextDeliveryCache.hashText(text)
+            )
         }
     }
 
@@ -707,13 +723,18 @@ public struct TextDeliveryCache: Equatable {
         self.capacity = max(1, capacity)
     }
 
-    public func cachedReply(deviceID: String, seq: Int) -> LinkMessage? {
-        entries[Key(deviceID: deviceID, seq: seq)]
+    public static func hashText(_ text: String) -> String {
+        let digest = SHA256.hash(data: Data(text.utf8))
+        return digest.map { String(format: "%02x", $0) }.joined()
     }
 
-    public mutating func record(deviceID: String, seq: Int, reply: LinkMessage) {
+    public func cachedReply(deviceID: String, seq: Int, action: String, text: String) -> LinkMessage? {
+        entries[Key(deviceID: deviceID, seq: seq, action: action, text: text)]
+    }
+
+    public mutating func record(deviceID: String, seq: Int, action: String, text: String, reply: LinkMessage) {
         guard reply.t == "text.delivered", reply.pasted == true else { return }
-        let key = Key(deviceID: deviceID, seq: seq)
+        let key = Key(deviceID: deviceID, seq: seq, action: action, text: text)
         if entries[key] == nil {
             order.append(key)
         }

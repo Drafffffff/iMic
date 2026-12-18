@@ -1247,7 +1247,10 @@ final class SessionModel: ObservableObject {
                 unconfirmedResend = nil
                 applySuccessfulDelivery(result, text: activeResendText, sentReturn: sentReturn, copiedOnMac: copiedOnMac)
             } else {
-                let ambiguous = result.code == "timeout" || result.code == "disconnected" || result.code == "protocol_send"
+                let ambiguous = result.code == "timeout"
+                    || result.code == "disconnected"
+                    || result.code == "protocol_send"
+                    || result.code == "cancelled"
                 if ambiguous {
                     unconfirmedResend = (seq: expectedSeq, text: activeResendText, action: activeResendAction)
                 } else {

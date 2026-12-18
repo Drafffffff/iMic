@@ -274,6 +274,147 @@ final class InputRangeTests: XCTestCase {
         XCTAssertTrue(InputFocusPolicy.evaluate(snap(role: kAXTextFieldRole, editable: false, valueSettable: true)).isFocusLost)
     }
 
+    func testBusyAppAXErrorsStayUnknownAndNeverBlockTypingOrValidation() {
+        let editableSnap = InputFocusSnapshot(
+            hasFocusedWindow: true,
+            noFocusedWindowConfirmed: false,
+            elementExists: true,
+            role: kAXTextAreaRole,
+            subrole: nil,
+            editable: true,
+            enabled: true,
+            valueSettable: true,
+            selectedTextSettable: true,
+            selectedRangeReadable: true,
+            insertionPointReadable: true,
+            isTerminalApp: false
+        )
+
+        // N2: Busy Electron/Xcode AX timeout (.cannotComplete) on window & element MUST stay .unknown (allowsTyping == true),
+        // never falsely triggering window_changed or element_lost.
+        let bothTimedOut = InputFocusPolicy.evaluateLiveQuery(
+            userIntervened: false,
+            activeAppMatches: true,
+            hadInitialWindow: true,
+            windowQuery: .error(.cannotComplete),
+            hadInitialElement: true,
+            requireSameElement: true,
+            elementQuery: .error(.cannotComplete),
+            snapshot: { XCTFail("Snapshot should not be required when element query returned transient AX error"); return .none }
+        )
+        XCTAssertTrue(bothTimedOut.allowsTyping && !bothTimedOut.isFocusLost,
+                      "Busy app AX timeout must evaluate as .unknown and allow typing")
+
+        // Window query timeout while focused element still matches must NOT trigger window_changed.
+        let windowTimedOut = InputFocusPolicy.evaluateLiveQuery(
+            userIntervened: false,
+            activeAppMatches: true,
+            hadInitialWindow: true,
+            windowQuery: .error(.cannotComplete),
+            hadInitialElement: true,
+            requireSameElement: true,
+            elementQuery: .value(true),
+            snapshot: { editableSnap }
+        )
+        XCTAssertEqual(windowTimedOut, .editable)
+
+        // Focused element query error (.cannotComplete / .apiDisabled / .attributeUnsupported) must stay .unknown.
+        for error in [AXError.cannotComplete, AXError.apiDisabled, AXError.attributeUnsupported] {
+            let decision = InputFocusPolicy.evaluateLiveQuery(
+                userIntervened: false,
+                activeAppMatches: true,
+                hadInitialWindow: true,
+                windowQuery: .value(true),
+                hadInitialElement: true,
+                requireSameElement: true,
+                elementQuery: .error(error),
+                snapshot: { .none }
+            )
+            XCTAssertTrue(decision.allowsTyping && !decision.isFocusLost,
+                          "Non-.noValue AX error \(error.rawValue) must not trigger focus_lost")
+        }
+
+        // Positive evidence still blocks cleanly: different window, confirmed missing window (.noValue),
+        // confirmed missing element (.noValue), or switched element in verifiedRange mode.
+        XCTAssertEqual(
+            InputFocusPolicy.evaluateLiveQuery(
+                userIntervened: false, activeAppMatches: true,
+                hadInitialWindow: true, windowQuery: .value(false),
+                hadInitialElement: true, requireSameElement: true,
+                elementQuery: .value(true), snapshot: { editableSnap }
+            ),
+            .focusLost("window_changed")
+        )
+        XCTAssertEqual(
+            InputFocusPolicy.evaluateLiveQuery(
+                userIntervened: false, activeAppMatches: true,
+                hadInitialWindow: true, windowQuery: .missing,
+                hadInitialElement: true, requireSameElement: true,
+                elementQuery: .value(true), snapshot: { editableSnap }
+            ),
+            .focusLost("window_changed")
+        )
+        XCTAssertEqual(
+            InputFocusPolicy.evaluateLiveQuery(
+                userIntervened: false, activeAppMatches: true,
+                hadInitialWindow: true, windowQuery: .value(true),
+                hadInitialElement: true, requireSameElement: true,
+                elementQuery: .missing, snapshot: { .none }
+            ),
+            .focusLost("element_lost")
+        )
+        XCTAssertEqual(
+            InputFocusPolicy.evaluateLiveQuery(
+                userIntervened: false, activeAppMatches: true,
+                hadInitialWindow: true, windowQuery: .value(true),
+                hadInitialElement: true, requireSameElement: true,
+                elementQuery: .value(false), snapshot: { editableSnap }
+            ),
+            .focusLost("element_changed")
+        )
+
+        // Transient AX error while inspecting AXTextArea / AXWebArea settable flags stays .unknown instead of readonly_text_area.
+        let busyTextArea = InputFocusSnapshot(
+            hasFocusedWindow: true,
+            noFocusedWindowConfirmed: false,
+            elementExists: true,
+            role: kAXTextAreaRole,
+            subrole: nil,
+            editable: nil,
+            enabled: nil,
+            valueSettable: false,
+            selectedTextSettable: false,
+            selectedRangeReadable: false,
+            insertionPointReadable: false,
+            isTerminalApp: false,
+            transientQueryError: true
+        )
+        XCTAssertTrue(InputFocusPolicy.evaluate(busyTextArea).allowsTyping)
+        let busyWebArea = InputFocusSnapshot(
+            hasFocusedWindow: true,
+            noFocusedWindowConfirmed: false,
+            elementExists: true,
+            role: "AXWebArea",
+            subrole: nil,
+            editable: nil,
+            enabled: nil,
+            valueSettable: false,
+            selectedTextSettable: false,
+            selectedRangeReadable: false,
+            insertionPointReadable: false,
+            isTerminalApp: false,
+            transientQueryError: true
+        )
+        XCTAssertTrue(InputFocusPolicy.evaluate(busyWebArea).allowsTyping)
+
+        // validate() window check ignores transient AX errors and only interrupts on confirmed change/missing.
+        XCTAssertFalse(InputFocusPolicy.windowValidationInterrupted(hadInitialWindow: true, windowQuery: .error(.cannotComplete)))
+        XCTAssertFalse(InputFocusPolicy.windowValidationInterrupted(hadInitialWindow: true, windowQuery: .value(true)))
+        XCTAssertTrue(InputFocusPolicy.windowValidationInterrupted(hadInitialWindow: true, windowQuery: .value(false)))
+        XCTAssertTrue(InputFocusPolicy.windowValidationInterrupted(hadInitialWindow: true, windowQuery: .missing))
+        XCTAssertFalse(InputFocusPolicy.windowValidationInterrupted(hadInitialWindow: false, windowQuery: .missing))
+    }
+
     func testFocusLossClipboardPolicyRespectsSwitchAndPreservesClipboardWhenOff() {
         let suiteName = "iMic.focus-loss-clipboard.\(UUID().uuidString)"
         let defaults = UserDefaults(suiteName: suiteName)!

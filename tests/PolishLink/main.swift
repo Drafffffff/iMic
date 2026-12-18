@@ -32,13 +32,14 @@ server.onState = { state in
 }
 server.onMessage = { message in
     guard message.t == "text.deliver", let seq = message.seq else { return }
+    let clean = (message.text ?? "").trimmingCharacters(in: .whitespacesAndNewlines)
+    let action = message.action ?? "type"
     deliverRequests.append(message)
     let deviceID = server.connectedDeviceID ?? "peer"
-    if let cached = deliveryCache.cachedReply(deviceID: deviceID, seq: seq) {
+    if let cached = deliveryCache.cachedReply(deviceID: deviceID, seq: seq, action: action, text: clean) {
         server.send(cached)
         return
     }
-    let action = message.action ?? "type"
     let sendReply: () -> Void = {
         if !simulatedFocusAvailable {
             server.send(.textDelivered(seq: seq, action: action, applied: false, pasted: false,
@@ -47,7 +48,7 @@ server.onMessage = { message in
             executedDeliveries += 1
             let reply = LinkMessage.textDelivered(seq: seq, action: action, applied: true, pasted: true,
                                                   target: "Craft", copied: false)
-            deliveryCache.record(deviceID: deviceID, seq: seq, reply: reply)
+            deliveryCache.record(deviceID: deviceID, seq: seq, action: action, text: clean, reply: reply)
             server.send(reply)
         }
     }
@@ -163,7 +164,20 @@ Task { @MainActor in
         try require(deliveredReplies[5].seq == seq4 && deliveredReplies[5].pasted == true,
                     "Idempotent replay returns cached applied confirmation")
         try require(executedDeliveries == executedBeforeLate + 1, "Idempotent retry must NEVER double-type on Mac")
-        print("PASS resend timeout unlocks pending lock, late confirmation reconciles, and seq retry is idempotent")
+
+        // N1: Same seq with different text or different action must NOT hit old cache and MUST execute on Mac.
+        let seq4DiffText = client.deliverText("同序号但内容不同必须真正输入", sendReturn: false, seq: seq4)
+        try require(seq4DiffText == seq4, "Explicit seq accepted for different text")
+        try await until("different-text delivery applied") { deliveredReplies.count == 7 && !client.resendPending }
+        try require(deliveredReplies[6].pasted == true && executedDeliveries == executedBeforeLate + 2,
+                    "Same seq with different text must execute fresh delivery instead of replaying cache")
+
+        let seq4DiffAction = client.deliverText("超时后迟到回包测试", sendReturn: true, seq: seq4)
+        try require(seq4DiffAction == seq4, "Explicit seq accepted for action switch")
+        try await until("different-action delivery applied") { deliveredReplies.count == 8 && !client.resendPending }
+        try require(deliveredReplies[7].action == "type_and_return" && executedDeliveries == executedBeforeLate + 3,
+                    "Same seq with switched action (type -> type_and_return) must execute fresh delivery")
+        print("PASS resend timeout unlocks pending lock, late confirmation reconciles, and cache validates (device, seq, action, textHash)")
 
         // P2-11: Oversized held text is rejected locally before framing.
         let oversized = String(repeating: "a", count: IMicLink.maxDeliverTextBytes + 1)
@@ -173,8 +187,23 @@ Task { @MainActor in
         try await until("legacy Mac gated") { !client.polishPreferencesSupported && !client.resendSupported }
         try require(!client.updatePolishPreferences(creative), "New preset was sent to a legacy Mac")
         try require(client.deliverText("legacy blocked", sendReturn: false) == nil, "text.deliver must be gated for legacy Mac")
-        try require(requests == 2 && deliverRequests.count == 5, "Unsupported commands reached server")
+        try require(requests == 2 && deliverRequests.count == 7, "Unsupported commands reached server")
         print("PASS older Mac cannot receive unsupported new presets or text.deliver")
+
+        // N1: Simulated iPhone app restart gets fresh high-entropy initial seq and never collides with prior cache.
+        let restartedClient = LinkClient()
+        var restartedReplies: [LinkMessage] = []
+        restartedClient.onTextDelivered = { restartedReplies.append($0) }
+        restartedClient.start()
+        try await until("restarted client authenticated") { restartedClient.phase.isReady && restartedClient.resendSupported }
+        let executedBeforeRestart = executedDeliveries
+        let restartSeq = restartedClient.deliverText("iPhone 重启后的新保留文本", sendReturn: false)
+        try require(restartSeq != nil && restartSeq != seq1 && restartSeq != seq4,
+                    "Restarted iPhone client must start from high-entropy seq instead of reusing old seq")
+        try await until("restarted client delivery applied") { restartedReplies.count == 1 && !restartedClient.resendPending }
+        try require(restartedReplies[0].pasted == true && executedDeliveries == executedBeforeRestart + 1,
+                    "Restarted iPhone resend must execute freshly on Mac without stale cache collision")
+        print("PASS restarted iPhone uses high-entropy seq and executes fresh delivery without cache collision")
     } catch {
         fputs("FAIL \(error)\n", stderr)
         result = 1
