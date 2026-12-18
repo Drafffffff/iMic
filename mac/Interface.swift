@@ -550,10 +550,18 @@ extension AppDelegate {
             spinner.startAnimation(nil)
         } else if hasText {
             stageTitle.font = .systemFont(ofSize: 17, weight: .semibold)
-            stageTitle.stringValue = lastInsertSucceeded ? L10n.text("Typed") : L10n.text("Recognition complete")
             if lastInsertSucceeded {
+                stageTitle.stringValue = L10n.text("Typed")
                 stageHint.stringValue = L10n.text("Text typed into %@. You can also copy it to the clipboard.", L10n.argument(targetAppName ?? L10n.text("the active app")))
+            } else if lastInsertFailureCode == "focus_lost" {
+                stageTitle.stringValue = lastFocusLossCopied
+                    ? L10n.text("Focus lost · Copied to clipboard")
+                    : L10n.text("Focus lost · Text kept")
+                stageHint.stringValue = lastFocusLossCopied
+                    ? L10n.text("No editable text field was focused. The full text was copied to your clipboard and kept on your iPhone string for resending.")
+                    : L10n.text("No editable text field was focused. Your clipboard was left untouched, and the full text stays on your iPhone string for resending.")
             } else {
+                stageTitle.stringValue = L10n.text("Recognition complete")
                 stageHint.stringValue = L10n.text("Your text is kept here. Click Copy to use it.")
             }
             stageTitle.font = .systemFont(ofSize: 17, weight: .semibold)

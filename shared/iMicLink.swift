@@ -14,6 +14,8 @@ public enum IMicLink {
     public static let version = 1
     public static let serviceType = "_imic._tcp"
     public static let maxPayload = 128 * 1024
+    /// 预留 JSON 包装与 AES-GCM 开销，防止拼接后的重发文本触发 128 KiB 帧上限断链。
+    public static let maxDeliverTextBytes = 96 * 1024
     public static let sampleRate = 16_000
     /// 20ms @ 16kHz mono PCM16.
     public static let frameSamples = 320
@@ -29,6 +31,8 @@ public enum IMicLink {
     public static let polishOutputFeature = 1 << 6
     /// 五种转换模式、四种语气与四种输出语言；不再使用强度和旧场景。
     public static let polishModesFeature = 1 << 7
+    /// 支持将手机弦上因焦点丢失保留的完整文字重新填入 Mac（含可选填入并发送）。
+    public static let resendTextFeature = 1 << 8
     public static let bleServiceUUID = "7E570000-7F4A-4C7E-9A2B-1C0D5E6F7A80"
     public static let bleUplinkUUID = "7E570001-7F4A-4C7E-9A2B-1C0D5E6F7A80"
     public static let bleDownlinkUUID = "7E570002-7F4A-4C7E-9A2B-1C0D5E6F7A80"
@@ -214,6 +218,7 @@ public struct LinkMessage: Codable, Equatable {
     public var text: String?
     public var latency: Double?
     public var pasted: Bool?
+    public var copied: Bool?
     public var target: String?
     public var code: String?
     public var message: String?
@@ -232,7 +237,7 @@ public struct LinkMessage: Codable, Equatable {
         case publicKey = "public_key"
         case hasToken = "has_token"
         case macID = "mac_id"
-        case name, status, token, session, seq, samples, frames, text, latency, pasted, target, code, message, phase, action, features, polish, ts
+        case name, status, token, session, seq, samples, frames, text, latency, pasted, copied, target, code, message, phase, action, features, polish, ts
     }
 
     public init(from decoder: Decoder) throws {
@@ -254,6 +259,7 @@ public struct LinkMessage: Codable, Equatable {
         text = try container.decodeIfPresent(String.self, forKey: .text)
         latency = try container.decodeIfPresent(Double.self, forKey: .latency)
         pasted = try container.decodeIfPresent(Bool.self, forKey: .pasted)
+        copied = try container.decodeIfPresent(Bool.self, forKey: .copied)
         target = try container.decodeIfPresent(String.self, forKey: .target)
         code = try container.decodeIfPresent(String.self, forKey: .code)
         message = try container.decodeIfPresent(String.self, forKey: .message)
@@ -271,6 +277,21 @@ public struct LinkMessage: Codable, Equatable {
         }
         if t == "input.result" {
             guard action == "clear", let seq, seq >= 0, status == "applied" || status == "rejected" else {
+                throw LinkError.decodingFailed
+            }
+        }
+        if t == "text.deliver" {
+            guard let seq, seq >= 0,
+                  let text, !text.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty,
+                  action == nil || action == "type" || action == "type_and_return" else {
+                throw LinkError.decodingFailed
+            }
+        }
+        if t == "text.delivered" {
+            guard let seq, seq >= 0,
+                  status == "applied" || status == "rejected",
+                  pasted != nil,
+                  action == nil || action == "type" || action == "type_and_return" else {
                 throw LinkError.decodingFailed
             }
         }
@@ -437,13 +458,58 @@ public struct LinkMessage: Codable, Equatable {
         return m
     }
 
-    public static func result(session: Int, text: String, latency: Double, pasted: Bool, target: String?) -> LinkMessage {
+    public static func result(
+        session: Int,
+        text: String,
+        latency: Double,
+        pasted: Bool,
+        target: String?,
+        code: String? = nil,
+        message: String? = nil,
+        copied: Bool? = nil
+    ) -> LinkMessage {
         var m = LinkMessage(t: "result")
         m.session = session
         m.text = text
         m.latency = latency
         m.pasted = pasted
+        m.copied = copied
         m.target = target
+        m.code = code
+        m.message = message
+        return m
+    }
+
+    /// iPhone → Mac：将弦上保留的未写入文字重新填入当前 Mac 输入框。
+    /// `action` 为 `"type"`（仅填入）或 `"type_and_return"`（填入成功后立即按回车发送）。
+    public static func textDeliver(seq: Int, text: String, action: String = "type") -> LinkMessage {
+        var m = LinkMessage(t: "text.deliver")
+        m.seq = seq
+        m.text = text
+        m.action = action
+        return m
+    }
+
+    /// Mac → iPhone：重发文字的权威结果确认。
+    public static func textDelivered(
+        seq: Int,
+        action: String = "type",
+        applied: Bool,
+        pasted: Bool,
+        target: String? = nil,
+        code: String? = nil,
+        message: String? = nil,
+        copied: Bool? = nil
+    ) -> LinkMessage {
+        var m = LinkMessage(t: "text.delivered")
+        m.seq = seq
+        m.action = action
+        m.status = applied ? "applied" : "rejected"
+        m.pasted = pasted
+        m.copied = copied
+        m.target = target
+        m.code = code
+        m.message = message
         return m
     }
 
@@ -617,4 +683,75 @@ public struct PairingThrottle: Equatable {
     public mutating func codeRotated() { failures = 0 }
 
     public mutating func reset() { self = PairingThrottle() }
+}
+
+/// Mac-side bounded idempotency cache for `text.deliver` requests keyed by
+/// `(deviceID, seq, action, SHA-256(text))`.
+/// Only confirmed `pasted == true` outcomes are cached so retries after timeout or reconnect
+/// replay the authoritative confirmation without typing duplicate text, while a reused `seq`
+/// after an iPhone app restart or an action/text change never replays stale text.
+public struct TextDeliveryCache: Equatable {
+    public struct Key: Hashable, Equatable {
+        public let deviceID: String
+        public let seq: Int
+        public let action: String
+        public let textHash: String
+
+        public init(deviceID: String, seq: Int, action: String, textHash: String) {
+            self.deviceID = deviceID
+            self.seq = seq
+            self.action = action
+            self.textHash = textHash
+        }
+
+        public init(deviceID: String, seq: Int, action: String, text: String) {
+            self.init(
+                deviceID: deviceID,
+                seq: seq,
+                action: action,
+                textHash: TextDeliveryCache.hashText(text)
+            )
+        }
+    }
+
+    public static let defaultCapacity = 32
+    private let capacity: Int
+    private var order: [Key] = []
+    private var entries: [Key: LinkMessage] = [:]
+
+    public init(capacity: Int = defaultCapacity) {
+        self.capacity = max(1, capacity)
+    }
+
+    public static func hashText(_ text: String) -> String {
+        let digest = SHA256.hash(data: Data(text.utf8))
+        return digest.map { String(format: "%02x", $0) }.joined()
+    }
+
+    public func cachedReply(deviceID: String, seq: Int, action: String, text: String) -> LinkMessage? {
+        entries[Key(deviceID: deviceID, seq: seq, action: action, text: text)]
+    }
+
+    public mutating func record(deviceID: String, seq: Int, action: String, text: String, reply: LinkMessage) {
+        guard reply.t == "text.delivered", reply.pasted == true else { return }
+        let key = Key(deviceID: deviceID, seq: seq, action: action, text: text)
+        if entries[key] == nil {
+            order.append(key)
+        }
+        entries[key] = reply
+        while order.count > capacity {
+            let evicted = order.removeFirst()
+            entries.removeValue(forKey: evicted)
+        }
+    }
+
+    public mutating func removeAll(forDeviceID deviceID: String) {
+        order.removeAll { $0.deviceID == deviceID }
+        entries = entries.filter { $0.key.deviceID != deviceID }
+    }
+
+    public mutating func reset() {
+        order.removeAll(keepingCapacity: true)
+        entries.removeAll(keepingCapacity: true)
+    }
 }

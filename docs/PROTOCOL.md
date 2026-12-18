@@ -85,11 +85,13 @@ TCP 与 BLE 均复用 `LinkFrameDecoder`：每次追加可以返回多帧，完�
 | `input.state` | Mac → iPhone | `seq, status` | bit5 能力：`ready` / `busy`，权威手势就绪租约 |
 | `input.result` | Mac → iPhone | `seq, action, status, message` | 清空确认：`action=clear`，`applied` / `rejected` |
 | `preview` | iPhone → Mac | `text` | Apple Speech 的临时转写；Mac 实时预览开启且可用范围核验或已授权的键盘兼容模式时逐字投递目标应用，否则仅在 Mac 窗口显示。此为 Mac 本地输入策略，不改变消息字段与加密格式 |
-| `settings` | Mac → iPhone | `features, polish` | 完整功能状态；bit0 预览、bit1 回车、bit2 删除、bit3 光标、bit4 润色偏好设置、bit5 手势就绪与清空、bit6 润色输出模式 |
+| `settings` | Mac → iPhone | `features, polish` | 完整功能状态；bit0 预览、bit1 回车、bit2 删除、bit3 光标、bit4 润色偏好设置、bit5 手势就绪与清空、bit6 润色输出模式、bit7 润色模式/语气/语言、bit8 焦点丢失保留与重发 |
 | `polish.settings` | iPhone → Mac | `polish, features?` | 请求当前 Mac 保存完整润色偏好；仅认证完成后的加密链路可用。`features` 声明手机理解的偏好字段（bit6） |
 | `polish.saved` | Mac → iPhone | `features, polish` | 本次保存请求的明确确认，携带实际保存值；不以普通状态广播代替确认 |
 | `state` | Mac → iPhone | `session, phase` | `listening` / `transcribing` |
-| `result` | Mac → iPhone | `session, text, latency, pasted, target` | 最终文字；`pasted` 表示所选输入通路已完成，键盘兼容模式仅确认事件投递，不表示目标正文经独立核验 |
+| `result` | Mac → iPhone | `session, text, latency, pasted, target, code?, message?, copied?` | 最终文字；`pasted` 表示所选输入通路已完成；未自动输入时可附带向后兼容原因码 `code`（如 `focus_lost` / `permission_required` / `auto_typing_off`）与是否已存入 Mac 剪贴板 `copied` |
+| `text.deliver` | iPhone → Mac | `seq, text, action?` | bit8 能力：将手机弦上因焦点丢失保留的完整文字重新填入当前 Mac 输入框；`action` 为 `type`（仅填入，默认）或 `type_and_return`（填入成功后发送回车） |
+| `text.delivered` | Mac → iPhone | `seq, action?, status, pasted, target?, code?, message?, copied?` | 重发确认：`status` 为 `applied` / `rejected`，`pasted` 为权威是否已写入标记；iPhone 禁止伪造此消息 |
 | `failure` | Mac → iPhone | `session, code, message` | 识别失败 |
 | `ping` / `pong` | 双向 | `ts` | 10 秒心跳，40 秒无数据断开 |
 
@@ -123,6 +125,21 @@ TCP 与 BLE 均复用 `LinkFrameDecoder`：每次追加可以返回多帧，完�
 - 新手机的全部 `input` 带当前 `seq`；`clear` 缺少非负 `seq` 拒绝解码。旧手机的四种单键命令仍可解码，但 Mac 忙碌时同样拒绝。`input.state` 缺少代际、代际为负或状态非法均拒绝；`input.result` 只接受 `clear`、非负 `seq` 和 `applied/rejected`。iPhone 不得伪造 Mac 的状态和确认。
 - 用户上拉进入屏幕顶部清空区后，一次触摸只发送一次 `input(action=clear, seq)`。Mac 先撤销旧租约，只对当前前台、焦点未变化、内容可读且可编辑的文本控件执行整框清空。优先写空 AXValue；编辑器不支持或忽略写值时，发送全选后先核验选区从 0 开始、长度等于完整原文的 UTF-16 长度、原文仍未变化，才发送删除，并核验结果为空。这是用户明确请求的手动全框操作，与实时预览的尾部修订分离；用户按键、点击或切换应用会中止。拒绝密码框、只读字段、窗口、页面、终端输出区及不可核验的选区；无法核验时返回 `rejected`。读取到输入框为空后才返回 `applied`；手机仅处理与本次在途代际一致的确认，收到成功才清掉手机视觉文字，并等新 `ready` 再开放手势。
 - 手势消息继续使用 AES-GCM combined 格式及逐帧随机 nonce；不修改配对、密钥或帧边界。断线清除租约和在途状态，不重发清空命令。
+
+### 焦点丢失保护与弦上重发（bit8）
+
+- `IMicLink.resendTextFeature = 1 << 8`。声明后表示 Mac 在自动输入前会按“正面证据”校验系统焦点是否丢失，并支持接收加密 `text.deliver` 将手机端弦上保留的完整文字重新填入当前焦点输入框。
+- **正面证据拦截原则**：普通模式不要求目标应用必须提供可读的 AX 输入框。当应用/窗口切换、用户接管、安全输入、此前已捕获的焦点元素明确消失（`.noValue`），或 AX 明确报告焦点落在窄集非编辑控件（按钮、菜单、链接、非可编辑网页主体、只读 `AXTextArea` 等）时，判定为 `focus_lost` 并拦截输入；当焦点元素为 `nil`、角色未知、属于表格单元格/自绘编辑器等弱 AX 目标，或繁忙应用 AX 探测返回非 `.noValue` 错误（如 `.cannotComplete` / 超时）且未发生切窗/切应用时，归为未知并照常投递键盘事件。只读焦点探测使用独立限时查询，不把短超时留在用于写入的 `AXUIElement` 句柄上。
+- `result` 新增可选字段 `code`、`message`、`copied`（全部为可选，旧版 iPhone 自动忽略，新版 iPhone 兼容旧版 Mac 缺省值）。
+  - `code == "focus_lost"`（且本轮未写入任何前缀）：**不向目标应用发送任何按键或粘贴**；若 Mac 设置中开启「焦点丢失时自动复制到剪贴板」（默认关闭），则写入 Mac 系统剪贴板并回传 `copied: true`，关闭时不触碰剪贴板并回传 `copied: false`；同时将完整识别/润色文本随 `pasted: false` 回传给手机端。
+  - `code == "partial_typed"`：若开启实时预览且已有前缀写入目标输入框后发生中断/失焦，**不标记为 `focus_lost`**，也不触发剪贴板覆盖或弦上重发保留，避免重发导致前缀重复粘贴；完整文字仍保留在手机结果页与 Mac 历史记录供复制。
+  - `code == "input_unverified"` / `"auto_typing_off"`：同样保留完整文本供复制，不挂上待重发弦。
+- 手机端仅在 Mac 声明 bit8 且 `pasted == false`、非空文本、`code` 为白名单（`focus_lost` / `permission_required`）时保留在弦上的待重发缓冲（不武装孤立 Return，不丢失文字与光点，支持多轮累加）；用户主动取消、过短、空转写、识别失败或旧版 Mac 均只回滚本轮未提交光点。
+- 用户切回正确输入框后，手机端发送加密 `text.deliver(seq, text, action)`（`seq >= 0`、`text` 非空且 UTF-8 不超过 `IMicLink.maxDeliverTextBytes = 96 KiB`、`action` 为 `type` 或 `type_and_return`）。Mac 再次校验当前系统焦点与自动输入开关：
+  - 若仍为焦点丢失：拦截不输入、不发送回车，按剪贴板备份开关决定是否备份，回传 `text.delivered(seq, status: "rejected", pasted: false, code: "focus_lost", copied)`，手机端继续安全保留在弦上。
+  - 若焦点有效（或弱 AX 未知）：撤销手势租约、完成输入后回复 `text.delivered(..., status: "applied", pasted: true)`；若 `action == "type_and_return"` 且 Mac 启用了回车弹射，仅在文字写入成功且焦点未变化时才投递一次回车，绝不发送孤立 Return；若文字已写入但回车被禁用或受阻，仍如实回传 `pasted: true` 防止手机端重复粘贴。
+  - **At-most-once 幂等与迟到回包**：Mac 端按 `(deviceID, seq, action, SHA-256(text))` 缓存最近 32 条 `pasted == true` 的 `text.delivered` 结果；只有同设备、同 `seq`、同 `action` 且同文字哈希完全一致的重试才会回放缓存确认，绝不因重启复用序号或切换动作/文字而误回放静默丢字。iPhone 端每次启动以高熵随机数初始化 `nextResendSeq`，超时（10 秒）或断链时统一清理在途锁（不阻塞弦手势），同文同动作重试复用同一 `seq`、切换动作（如从「重填」改为「重填并发送」）时分配新 `seq`，并在迟到 `text.delivered(pasted: true)` 到达时自动结算弦上状态。Mac 端任何早退、新会话抢占或取消路径都必须返回 `text.delivered(rejected)`，不静默丢包。
+- `text.deliver` / `text.delivered` 复用既有 AES-GCM combined 加密帧与逐帧随机 nonce；Mac 拒绝来自 iPhone 方向的 `text.delivered`。断线清除在途重发锁，但不丢弃手机弦上保留的文字。
 
 
 ## 音频帧

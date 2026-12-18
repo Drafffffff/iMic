@@ -9,6 +9,9 @@ import simd
 final class ReceiverFlowStore: ObservableObject {
     @Published private(set) var unifiedAvailable = true
     @Published private(set) var hasCommittedLoad = false
+    @Published private(set) var hasPendingResend = false
+    @Published private(set) var pendingResendText = ""
+    @Published private(set) var pendingResendCount = 0
     fileprivate func unavailable() { unifiedAvailable = false }
     fileprivate weak var renderer: ReceiverFlowSurface?
     private var buffer = ReceiverLoadBuffer()
@@ -35,7 +38,32 @@ final class ReceiverFlowStore: ObservableObject {
         syncLoadFlag()
     }
 
-    /// 取消、失败或未投递到 Mac 时回滚本轮暂存光点，保留之前已提交的未弹射光点。
+    /// 电脑端焦点丢失未写入时，将本轮完整文本与光点保留在弦上等待重发，不武装孤立回车。
+    func retainUtterance(text: String) {
+        let hadPending = buffer.hasPending
+        guard buffer.retainUtterance(text: text) else { return }
+        syncLoadFlag()
+        if buffer.hasPending && !hadPending {
+            renderer?.wake()
+        }
+    }
+
+    /// 重填成功（仅填入未按回车）后，将待重发负载转为已写入 Mac 的可弹射负载。
+    func promotePendingResendToCommitted() {
+        buffer.promotePendingResendToCommitted()
+        syncLoadFlag()
+    }
+
+    /// 主动放弃弦上待重发文本，仅移除对应轮次光点，不影响先前已写入 Mac 的负载。
+    func discardPendingResend() {
+        let discarded = buffer.discardPendingResend()
+        syncLoadFlag()
+        if !discarded.isEmpty {
+            renderer?.rollbackUtterances(Set(discarded))
+        }
+    }
+
+    /// 取消、失败或未投递到 Mac 时回滚本轮暂存光点，保留之前已提交或待重发的光点。
     func rollbackUtterance() {
         guard let rolledBackID = buffer.rollbackUtterance() else { return }
         syncLoadFlag()
@@ -94,8 +122,14 @@ final class ReceiverFlowStore: ObservableObject {
     }
 
     private func syncLoadFlag() {
-        let next = buffer.hasCommittedLoad
-        if hasCommittedLoad != next { hasCommittedLoad = next }
+        let nextCommitted = buffer.hasCommittedLoad
+        if hasCommittedLoad != nextCommitted { hasCommittedLoad = nextCommitted }
+        let nextPending = buffer.hasPendingResend
+        if hasPendingResend != nextPending { hasPendingResend = nextPending }
+        let nextText = buffer.pendingResendText
+        if pendingResendText != nextText { pendingResendText = nextText }
+        let nextCount = buffer.pendingResendCount
+        if pendingResendCount != nextCount { pendingResendCount = nextCount }
     }
 }
 
@@ -438,8 +472,13 @@ final class ReceiverFlowSurface: UIView, StringMotionRendering {
 
     /// 仅回滚本轮未提交语音的暂存粒子与光点，保留先前已投递且未弹射的粒子与光点。
     func rollbackUtterance(_ utteranceID: UInt64) {
-        particles.removeAll { $0.utteranceID == utteranceID && $0.phase != .projectile }
-        spectrum?.ink.removeContacts(utteranceID: utteranceID)
+        rollbackUtterances([utteranceID])
+    }
+
+    func rollbackUtterances(_ utteranceIDs: Set<UInt64>) {
+        guard !utteranceIDs.isEmpty else { return }
+        particles.removeAll { utteranceIDs.contains($0.utteranceID) && $0.phase != .projectile }
+        spectrum?.ink.removeContacts(utteranceIDs: utteranceIDs)
         wake()
     }
 

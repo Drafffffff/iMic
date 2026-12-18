@@ -2,6 +2,271 @@ import AppKit
 import ApplicationServices
 import Carbon.HIToolbox
 
+/// Structured outcome of a live AX attribute query.
+/// Distinguishes confirmed absence (`kAXErrorNoValue`) from transient/busy/unsupported AX errors
+/// (such as `.cannotComplete` or timeouts), which must never be treated as positive focus loss.
+enum AXQueryOutcome<Value: Equatable>: Equatable {
+    case value(Value)
+    case missing
+    case error(AXError)
+}
+
+/// Pure accessibility focus snapshot used to check for positive evidence of focus loss
+/// without blocking weak-AX or non-AX applications (per AGENTS.md).
+struct InputFocusSnapshot: Equatable {
+    var hasFocusedWindow: Bool
+    /// True when the application explicitly reported no focused window (e.g. desktop or all windows closed).
+    var noFocusedWindowConfirmed: Bool
+    var elementExists: Bool
+    var role: String?
+    var subrole: String?
+    var editable: Bool?
+    var enabled: Bool?
+    var valueSettable: Bool
+    var selectedTextSettable: Bool
+    var selectedRangeReadable: Bool
+    var insertionPointReadable: Bool
+    var isTerminalApp: Bool
+    /// True when one or more attribute queries on the focused element failed with a transient
+    /// AX error (e.g. `.cannotComplete` / busy app timeout) rather than confirmed unsupported/noValue.
+    var transientQueryError: Bool
+
+    init(
+        hasFocusedWindow: Bool,
+        noFocusedWindowConfirmed: Bool = false,
+        elementExists: Bool,
+        role: String?,
+        subrole: String?,
+        editable: Bool?,
+        enabled: Bool?,
+        valueSettable: Bool,
+        selectedTextSettable: Bool,
+        selectedRangeReadable: Bool,
+        insertionPointReadable: Bool,
+        isTerminalApp: Bool,
+        transientQueryError: Bool = false
+    ) {
+        self.hasFocusedWindow = hasFocusedWindow
+        self.noFocusedWindowConfirmed = noFocusedWindowConfirmed
+        self.elementExists = elementExists
+        self.role = role
+        self.subrole = subrole
+        self.editable = editable
+        self.enabled = enabled
+        self.valueSettable = valueSettable
+        self.selectedTextSettable = selectedTextSettable
+        self.selectedRangeReadable = selectedRangeReadable
+        self.insertionPointReadable = insertionPointReadable
+        self.isTerminalApp = isTerminalApp
+        self.transientQueryError = transientQueryError
+    }
+
+    static let none = InputFocusSnapshot(
+        hasFocusedWindow: false,
+        noFocusedWindowConfirmed: true,
+        elementExists: false,
+        role: nil,
+        subrole: nil,
+        editable: nil,
+        enabled: nil,
+        valueSettable: false,
+        selectedTextSettable: false,
+        selectedRangeReadable: false,
+        insertionPointReadable: false,
+        isTerminalApp: false
+    )
+}
+
+enum InputFocusDecision: Equatable {
+    case editable
+    /// AX focus metadata is missing, unreadable, or ambiguous (e.g. Sublime, Zed, Qt/Flutter,
+    /// Electron before AX tree construction, spreadsheet cells). Normal keyboard typing is allowed.
+    case unknown(String)
+    /// Positive evidence that focus is lost or sits on a clearly non-editable UI control.
+    case focusLost(String)
+
+    var allowsTyping: Bool {
+        switch self {
+        case .editable, .unknown: return true
+        case .focusLost: return false
+        }
+    }
+
+    var isEditable: Bool {
+        if case .editable = self { return true }
+        return false
+    }
+
+    var isFocusLost: Bool {
+        if case .focusLost = self { return true }
+        return false
+    }
+}
+
+enum InputFocusPolicy {
+    /// Narrow set of unambiguous non-text-entry controls. Intentionally excludes table/list/cell
+    /// and generic container roles (`AXCell`, `AXTable`, `AXRow`, `AXColumn`, `AXOutline`, `AXList`,
+    /// `AXBrowser`, `AXGroup`, `AXScrollArea`, `AXWindow`) that may accept direct typing or rename.
+    static let explicitNonEditableRoles: Set<String> = [
+        "AXMenu", "AXMenuBar", "AXMenuBarItem", "AXMenuItem",
+        "AXButton", "AXCheckBox", "AXRadioButton", "AXPopUpButton", "AXLink", "AXImage",
+        "AXStaticText", "AXHeading", "AXToolbar", "AXTabGroup", "AXSlider", "AXSplitter",
+        "AXSplitGroup", "AXScrollBar", "AXDockItem", "AXBusyIndicator", "AXProgressIndicator",
+        "AXDisclosureTriangle", "AXIncrementor", "AXColorWell"
+    ]
+
+    static let textInputRoles: Set<String> = [
+        kAXTextFieldRole, kAXTextAreaRole, kAXComboBoxRole, "AXSearchField"
+    ]
+
+    static func evaluate(_ snapshot: InputFocusSnapshot) -> InputFocusDecision {
+        if snapshot.editable == false {
+            return .focusLost("not_editable")
+        }
+        if !snapshot.elementExists {
+            if snapshot.isTerminalApp && snapshot.hasFocusedWindow {
+                return .editable
+            }
+            if !snapshot.hasFocusedWindow && snapshot.noFocusedWindowConfirmed {
+                return .focusLost("no_focused_window")
+            }
+            // Per AGENTS.md, normal typing does not require a readable AX text field.
+            return .unknown("no_focused_element")
+        }
+        let role = snapshot.role ?? ""
+        if explicitNonEditableRoles.contains(role) {
+            if snapshot.editable == true { return .editable }
+            return .focusLost("non_editable_role:\(role)")
+        }
+        if role == "AXWebArea" {
+            if snapshot.editable == true || snapshot.valueSettable || snapshot.selectedTextSettable {
+                return .editable
+            }
+            if snapshot.transientQueryError {
+                return .unknown("ax_query_error")
+            }
+            return .focusLost("non_editable_web_area")
+        }
+        if role == kAXTextAreaRole {
+            // Read-only NSTextView (Mail viewer, Help, transcript pane) often exposes
+            // AXInsertionPointLineNumber while neither AXValue nor AXSelectedText is settable.
+            if snapshot.editable == true
+                || snapshot.valueSettable
+                || snapshot.selectedTextSettable
+                || snapshot.isTerminalApp {
+                return .editable
+            }
+            if snapshot.transientQueryError {
+                return .unknown("ax_query_error")
+            }
+            return .focusLost("readonly_text_area")
+        }
+        if textInputRoles.contains(role) {
+            if snapshot.editable == true
+                || snapshot.valueSettable
+                || snapshot.selectedTextSettable
+                || snapshot.isTerminalApp {
+                return .editable
+            }
+            return .unknown("unconfirmed_text_role:\(role)")
+        }
+        if snapshot.editable == true || snapshot.valueSettable || snapshot.selectedTextSettable {
+            return .editable
+        }
+        if snapshot.isTerminalApp && snapshot.hasFocusedWindow {
+            return .editable
+        }
+        return .unknown(role.isEmpty ? "unknown_role" : "ambiguous_role:\(role)")
+    }
+
+    static func evaluateLiveQuery(
+        userIntervened: Bool,
+        activeAppMatches: Bool,
+        hadInitialWindow: Bool,
+        windowQuery: AXQueryOutcome<Bool>,
+        hadInitialElement: Bool,
+        requireSameElement: Bool,
+        elementQuery: AXQueryOutcome<Bool>,
+        snapshot: () -> InputFocusSnapshot
+    ) -> InputFocusDecision {
+        guard !userIntervened else { return .focusLost("user_intervened") }
+        guard activeAppMatches else { return .focusLost("active_app_changed") }
+
+        switch windowQuery {
+        case .value(let matchesInitial):
+            if hadInitialWindow && !matchesInitial {
+                return .focusLost("window_changed")
+            }
+        case .missing:
+            if hadInitialWindow {
+                return .focusLost("window_changed")
+            }
+        case .error:
+            // Busy/transient AX error (e.g. .cannotComplete / timeout) is never positive evidence of focus loss.
+            break
+        }
+
+        switch elementQuery {
+        case .value(let matchesInitial):
+            if hadInitialElement && requireSameElement && !matchesInitial {
+                return .focusLost("element_changed")
+            }
+            return evaluate(snapshot())
+        case .missing:
+            if hadInitialElement {
+                return .focusLost("element_lost")
+            }
+            return evaluate(snapshot())
+        case .error(let axError):
+            // Any non-.noValue AX error on focused-element lookup must stay .unknown so busy apps keep typing.
+            return .unknown("ax_element_error:\(axError.rawValue)")
+        }
+    }
+
+    static func windowValidationInterrupted(
+        hadInitialWindow: Bool,
+        windowQuery: AXQueryOutcome<Bool>
+    ) -> Bool {
+        guard hadInitialWindow else { return false }
+        switch windowQuery {
+        case .value(let matchesInitial): return !matchesInitial
+        case .missing: return true
+        case .error: return false
+        }
+    }
+}
+
+/// Persists and applies the Mac preference for copying retained text to the system
+/// clipboard when focus loss blocks automatic typing. Defaults to off so existing
+/// user clipboards are never overwritten unless explicitly opted in.
+enum FocusLossClipboardPolicy {
+    static let preferenceKey = "autoCopyOnFocusLoss"
+    static let defaultEnabled = false
+
+    static func isEnabled(defaults: UserDefaults) -> Bool {
+        defaults.object(forKey: preferenceKey) as? Bool ?? defaultEnabled
+    }
+
+    static func setEnabled(_ enabled: Bool, defaults: UserDefaults) {
+        defaults.set(enabled, forKey: preferenceKey)
+    }
+
+    @discardableResult
+    static func backupIfEnabled(
+        _ text: String,
+        defaults: UserDefaults,
+        writeClipboard: (String) -> Void = { value in
+            NSPasteboard.general.clearContents()
+            NSPasteboard.general.setString(value, forType: .string)
+        }
+    ) -> Bool {
+        let clean = text.trimmingCharacters(in: .whitespacesAndNewlines)
+        guard !clean.isEmpty, isEnabled(defaults: defaults) else { return false }
+        writeClipboard(clean)
+        return true
+    }
+}
+
 /// A read-only AX presentation may insert line breaks when the editor wraps.
 /// Match the complete emitted suffix and its anchor, never just a character count.
 enum InputRangeMatcher {
@@ -147,7 +412,7 @@ final class InputTarget {
         let bundle = NSRunningApplication(processIdentifier: pid)?.bundleIdentifier
         var resolvedElement = element
         if resolvedElement == nil {
-            let application = AXUIElementCreateApplication(pid)
+            let application = appElement(pid: pid)
             _ = AXUIElementSetAttributeValue(application, "AXManualAccessibility" as CFString, kCFBooleanTrue)
             resolvedElement = focusedElement(pid: pid)
         }
@@ -268,6 +533,7 @@ final class InputTarget {
 
     private let pid: pid_t
     private let element: AXUIElement?
+    private let initialWindow: AXUIElement?
     private let initialSelection: CFRange?
     private var ownedStart: Int?
     private let leadingContext: String?
@@ -275,17 +541,34 @@ final class InputTarget {
 
     private(set) var mode: Mode
     let isWebArea: Bool
+    let isTerminal: Bool
     var allowsStreaming: Bool { mode != .finalOnly }
     var requiresConfirmation: Bool { mode == .verifiedRange }
     var visualElement: AXUIElement? { element }
+    var hasUserIntervened: Bool { userIntervened }
     var permitsVisualEffect: Bool { !userIntervened && compatibilityFocusMatches() }
     private let replacesSelectionDirectly: Bool
     private var inputMonitor: Any?
     private var applicationMonitor: NSObjectProtocol?
     private var userIntervened = false
 
+    /// Bounded messaging timeout used exclusively on dedicated read-only focus probes.
+    /// Never applied to captured AXUIElement handles used for AX writes, isFocused, or clear.
+    private static let axProbeMessagingTimeout: Float = 0.2
+
+    private static func appElement(pid: pid_t, probeTimeout: Bool = false) -> AXUIElement {
+        let application = AXUIElementCreateApplication(pid)
+        if probeTimeout {
+            _ = AXUIElementSetMessagingTimeout(application, axProbeMessagingTimeout)
+        }
+        return application
+    }
+
     static func capture(pid: pid_t) -> InputTarget {
+        let application = NSRunningApplication(processIdentifier: pid)
+        let electron = isElectron(application?.bundleURL)
         let element = focusedElement(pid: pid)
+        let window = focusedWindow(pid: pid)
         let selection = element.flatMap(selectedRange)
         var canObserve = false
         var canReplace = false
@@ -296,24 +579,27 @@ final class InputTarget {
             canReplace = canObserve && isSettable(kAXSelectedTextRangeAttribute, on: element)
                 && isSettable(kAXSelectedTextAttribute, on: element)
         }
-        let application = NSRunningApplication(processIdentifier: pid)
         let webArea = isInsideWebArea(element)
-        return InputTarget(pid: pid, element: element, initialSelection: selection,
+        let terminal = looksLikeTerminal(pid: pid, element: element)
+        return InputTarget(pid: pid, element: element, initialWindow: window, initialSelection: selection,
                            mode: initialMode(bundleIdentifier: application?.bundleIdentifier,
-                                             electron: isElectron(application?.bundleURL),
+                                             electron: electron,
                                              webArea: webArea,
                                              canObserveRange: canObserve),
                            isWebArea: webArea || application?.bundleIdentifier == "com.industryai.duiyoudakaifa",
+                           isTerminal: terminal,
                            replacesSelectionDirectly: canReplace)
     }
 
-    private init(pid: pid_t, element: AXUIElement?, initialSelection: CFRange?,
-                 mode: Mode, isWebArea: Bool, replacesSelectionDirectly: Bool) {
+    private init(pid: pid_t, element: AXUIElement?, initialWindow: AXUIElement?, initialSelection: CFRange?,
+                 mode: Mode, isWebArea: Bool, isTerminal: Bool, replacesSelectionDirectly: Bool) {
         self.pid = pid
         self.element = element
+        self.initialWindow = initialWindow
         self.initialSelection = initialSelection
         self.mode = mode
         self.isWebArea = isWebArea
+        self.isTerminal = isTerminal
         self.replacesSelectionDirectly = replacesSelectionDirectly
         let start = initialSelection.map { $0.location + $0.length }
         ownedStart = start
@@ -350,13 +636,138 @@ final class InputTarget {
         if let applicationMonitor { NSWorkspace.shared.notificationCenter.removeObserver(applicationMonitor) }
     }
 
-    func prepareInitialInsertion() -> InitialPreparation {
-        guard !userIntervened else { return .changed }
-        if mode == .keyboard {
-            guard compatibilityFocusMatches() else { return .changed }
-            return Self.keyboardInitialPreparation(selection: element.flatMap(Self.selectedRange))
+    private static func isTransientAXError(_ error: AXError) -> Bool {
+        switch error {
+        case .success, .noValue, .attributeUnsupported, .parameterizedAttributeUnsupported, .notImplemented:
+            return false
+        default:
+            return true
         }
-        guard let element else { return .collapseSelection }
+    }
+
+    static func focusSnapshot(
+        pid: pid_t,
+        element: AXUIElement?,
+        hasFocusedWindow: Bool,
+        noFocusedWindowConfirmed: Bool = false,
+        isTerminalApp: Bool
+    ) -> InputFocusSnapshot {
+        guard let element else {
+            return InputFocusSnapshot(
+                hasFocusedWindow: hasFocusedWindow,
+                noFocusedWindowConfirmed: noFocusedWindowConfirmed,
+                elementExists: false,
+                role: nil,
+                subrole: nil,
+                editable: nil,
+                enabled: nil,
+                valueSettable: false,
+                selectedTextSettable: false,
+                selectedRangeReadable: false,
+                insertionPointReadable: false,
+                isTerminalApp: isTerminalApp,
+                transientQueryError: false
+            )
+        }
+        // Scope the probe timeout strictly to this read-only inspection and restore the
+        // system default timeout (0) immediately so write handles never inherit a short cap.
+        _ = AXUIElementSetMessagingTimeout(element, axProbeMessagingTimeout)
+        defer { _ = AXUIElementSetMessagingTimeout(element, 0) }
+        var transientError = false
+        let roleQuery = probeStringAttribute(kAXRoleAttribute, on: element)
+        if roleQuery.transientError { transientError = true }
+        let subroleQuery = probeStringAttribute(kAXSubroleAttribute, on: element)
+        if subroleQuery.transientError { transientError = true }
+        let editableQuery = probeBoolAttribute(kAXIsEditableAttribute, on: element)
+        if editableQuery.transientError { transientError = true }
+        let enabledQuery = probeBoolAttribute(kAXEnabledAttribute, on: element)
+        if enabledQuery.transientError { transientError = true }
+        let valueSettableQuery = probeSettable(kAXValueAttribute, on: element)
+        if valueSettableQuery.transientError { transientError = true }
+        let selectedTextSettableQuery = probeSettable(kAXSelectedTextAttribute, on: element)
+        if selectedTextSettableQuery.transientError { transientError = true }
+        let selectedRangeReadable = selectedRange(element) != nil
+        let insertionPointReadable = attributeExists(kAXInsertionPointLineNumberAttribute, on: element)
+        return InputFocusSnapshot(
+            hasFocusedWindow: hasFocusedWindow,
+            noFocusedWindowConfirmed: noFocusedWindowConfirmed,
+            elementExists: true,
+            role: roleQuery.value,
+            subrole: subroleQuery.value,
+            editable: editableQuery.value,
+            enabled: enabledQuery.value,
+            valueSettable: valueSettableQuery.value,
+            selectedTextSettable: selectedTextSettableQuery.value,
+            selectedRangeReadable: selectedRangeReadable,
+            insertionPointReadable: insertionPointReadable,
+            isTerminalApp: isTerminalApp,
+            transientQueryError: transientError
+        )
+    }
+
+    func currentFocusDecision() -> InputFocusDecision {
+        guard !userIntervened else { return .focusLost("user_intervened") }
+        guard compatibilityFocusMatches() else { return .focusLost("active_app_changed") }
+        let windowOutcome = Self.probeFocusedWindow(pid: pid)
+        let windowComparison: AXQueryOutcome<Bool>
+        let hasFocusedWindow: Bool
+        let noFocusedWindowConfirmed: Bool
+        switch windowOutcome {
+        case .value(let currentWindow):
+            hasFocusedWindow = true
+            noFocusedWindowConfirmed = false
+            windowComparison = .value(initialWindow.map { CFEqual(currentWindow, $0) } ?? true)
+        case .missing:
+            hasFocusedWindow = false
+            noFocusedWindowConfirmed = true
+            windowComparison = .missing
+        case .error(let axError):
+            hasFocusedWindow = false
+            noFocusedWindowConfirmed = false
+            windowComparison = .error(axError)
+        }
+
+        let elementOutcome = Self.probeFocusedElement(pid: pid)
+        let elementComparison: AXQueryOutcome<Bool>
+        let currentElement: AXUIElement?
+        switch elementOutcome {
+        case .value(let probedElement):
+            currentElement = probedElement
+            elementComparison = .value(element.map { CFEqual(probedElement, $0) } ?? true)
+        case .missing:
+            currentElement = nil
+            elementComparison = .missing
+        case .error(let axError):
+            currentElement = nil
+            elementComparison = .error(axError)
+        }
+
+        return InputFocusPolicy.evaluateLiveQuery(
+            userIntervened: userIntervened,
+            activeAppMatches: compatibilityFocusMatches(),
+            hadInitialWindow: initialWindow != nil,
+            windowQuery: windowComparison,
+            hadInitialElement: element != nil,
+            requireSameElement: mode != .keyboard,
+            elementQuery: elementComparison,
+            snapshot: {
+                Self.focusSnapshot(
+                    pid: pid,
+                    element: currentElement,
+                    hasFocusedWindow: hasFocusedWindow,
+                    noFocusedWindowConfirmed: noFocusedWindowConfirmed,
+                    isTerminalApp: isTerminal
+                )
+            }
+        )
+    }
+
+    func prepareInitialInsertion() -> InitialPreparation {
+        guard currentFocusDecision().allowsTyping else { return .changed }
+        if mode == .keyboard {
+            return Self.keyboardInitialPreparation(selection: Self.focusedElement(pid: pid).flatMap(Self.selectedRange))
+        }
+        guard let element else { return .ready }
         guard isFocused(element) else { return .changed }
         guard let initialSelection else { return .collapseSelection }
         guard let current = Self.selectedRange(element), Self.equal(current, initialSelection) else { return .changed }
@@ -368,12 +779,27 @@ final class InputTarget {
 
     func validate(_ committed: String) -> Validation {
         guard !userIntervened else { return .interrupted("user_input") }
+        guard compatibilityFocusMatches() else { return .interrupted("active_app_changed") }
+        if let initialWindow {
+            let windowComparison: AXQueryOutcome<Bool>
+            switch Self.probeFocusedWindow(pid: pid) {
+            case .value(let currentWindow):
+                windowComparison = .value(CFEqual(currentWindow, initialWindow))
+            case .missing:
+                windowComparison = .missing
+            case .error(let axError):
+                windowComparison = .error(axError)
+            }
+            if InputFocusPolicy.windowValidationInterrupted(hadInitialWindow: true, windowQuery: windowComparison) {
+                return .interrupted("window_changed")
+            }
+        }
         if mode == .keyboard {
             if Self.isSecureInputActive(element: element) {
                 userIntervened = true
                 return .interrupted("secure_input")
             }
-            return compatibilityFocusMatches() ? .ready : .interrupted("focus_changed")
+            return .ready
         }
         guard let element, isFocused(element) else { return .interrupted("focus_changed") }
         guard allowsStreaming, let start = ownedStart,
@@ -492,7 +918,7 @@ final class InputTarget {
 
     func enableKeyboardCompatibility() -> Bool {
         guard pendingReplacement == nil, inputMonitor != nil, !userIntervened,
-              !Self.isSecureInputActive(element: element), compatibilityFocusMatches() else { return false }
+              !Self.isSecureInputActive(element: element), currentFocusDecision().allowsTyping else { return false }
         mode = .keyboard
         return true
     }
@@ -509,12 +935,80 @@ final class InputTarget {
         return CFEqual(focused, element)
     }
 
+    /// Standard focused-element lookup using default system AX timeout (for capture, isFocused, clear, and AX writes).
     private static func focusedElement(pid: pid_t) -> AXUIElement? {
         var value: CFTypeRef?
-        guard AXUIElementCopyAttributeValue(AXUIElementCreateApplication(pid), kAXFocusedUIElementAttribute as CFString, &value) == .success,
+        guard AXUIElementCopyAttributeValue(appElement(pid: pid), kAXFocusedUIElementAttribute as CFString, &value) == .success,
               let value, CFGetTypeID(value) == AXUIElementGetTypeID() else { return nil }
-        let element = value as! AXUIElement
-        return element
+        return (value as! AXUIElement)
+    }
+
+    /// Standard focused-window lookup using default system AX timeout (for capture).
+    private static func focusedWindow(pid: pid_t) -> AXUIElement? {
+        var value: CFTypeRef?
+        guard AXUIElementCopyAttributeValue(appElement(pid: pid), kAXFocusedWindowAttribute as CFString, &value) == .success,
+              let value, CFGetTypeID(value) == AXUIElementGetTypeID() else { return nil }
+        return (value as! AXUIElement)
+    }
+
+    /// Bounded read-only focus probe. Only `.noValue` maps to `.missing`; any other error
+    /// (including `.cannotComplete` / busy app timeouts) maps to `.error` so callers treat it as `.unknown`.
+    private static func probeFocusedElement(pid: pid_t) -> AXQueryOutcome<AXUIElement> {
+        var value: CFTypeRef?
+        let error = AXUIElementCopyAttributeValue(appElement(pid: pid, probeTimeout: true), kAXFocusedUIElementAttribute as CFString, &value)
+        if error == .success, let value, CFGetTypeID(value) == AXUIElementGetTypeID() {
+            return .value(value as! AXUIElement)
+        }
+        if error == .noValue {
+            return .missing
+        }
+        return .error(error == .success ? .failure : error)
+    }
+
+    /// Bounded read-only window probe. Only `.noValue` maps to `.missing`; any other error
+    /// (including `.cannotComplete` / busy app timeouts) maps to `.error` so callers treat it as `.unknown`.
+    private static func probeFocusedWindow(pid: pid_t) -> AXQueryOutcome<AXUIElement> {
+        var value: CFTypeRef?
+        let error = AXUIElementCopyAttributeValue(appElement(pid: pid, probeTimeout: true), kAXFocusedWindowAttribute as CFString, &value)
+        if error == .success, let value, CFGetTypeID(value) == AXUIElementGetTypeID() {
+            return .value(value as! AXUIElement)
+        }
+        if error == .noValue {
+            return .missing
+        }
+        return .error(error == .success ? .failure : error)
+    }
+
+    private static func probeSettable(_ attribute: String, on element: AXUIElement) -> (value: Bool, transientError: Bool) {
+        var settable: DarwinBoolean = false
+        let error = AXUIElementIsAttributeSettable(element, attribute as CFString, &settable)
+        if error == .success {
+            return (settable.boolValue, false)
+        }
+        return (false, isTransientAXError(error))
+    }
+
+    private static func probeStringAttribute(_ attribute: String, on element: AXUIElement) -> (value: String?, transientError: Bool) {
+        var value: CFTypeRef?
+        let error = AXUIElementCopyAttributeValue(element, attribute as CFString, &value)
+        if error == .success {
+            return (value as? String, false)
+        }
+        return (nil, isTransientAXError(error))
+    }
+
+    private static func probeBoolAttribute(_ attribute: String, on element: AXUIElement) -> (value: Bool?, transientError: Bool) {
+        var value: CFTypeRef?
+        let error = AXUIElementCopyAttributeValue(element, attribute as CFString, &value)
+        if error == .success {
+            return (value as? Bool, false)
+        }
+        return (nil, isTransientAXError(error))
+    }
+
+    private static func attributeExists(_ attribute: String, on element: AXUIElement) -> Bool {
+        var value: CFTypeRef?
+        return AXUIElementCopyAttributeValue(element, attribute as CFString, &value) == .success && value != nil
     }
 
     private static func selectedRange(_ element: AXUIElement) -> CFRange? {

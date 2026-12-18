@@ -13846,6 +13846,771 @@
           }
         }
       }
+    },
+    "Allow Accessibility permission on your Mac to type automatically.": {
+      "extractionState": "manual",
+      "localizations": {
+        "en": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Allow Accessibility permission on your Mac to type automatically."
+          }
+        },
+        "zh-Hans": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "请在 Mac 上开启辅助功能权限后再自动输入。"
+          }
+        }
+      }
+    },
+    "Auto-copy to clipboard on focus loss": {
+      "extractionState": "manual",
+      "localizations": {
+        "en": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Auto-copy to clipboard on focus loss"
+          }
+        },
+        "zh-Hans": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "焦点丢失时自动复制到剪贴板"
+          }
+        }
+      }
+    },
+    "Automatic typing is turned off on your Mac.": {
+      "extractionState": "manual",
+      "localizations": {
+        "en": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Automatic typing is turned off on your Mac."
+          }
+        },
+        "zh-Hans": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Mac 已关闭自动输入。"
+          }
+        }
+      }
+    },
+    "Clear held text": {
+      "extractionState": "manual",
+      "localizations": {
+        "en": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Clear held text"
+          }
+        },
+        "zh-Hans": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "清空保留的文字"
+          }
+        }
+      }
+    },
+    "Connect to your Mac before resending": {
+      "extractionState": "manual",
+      "localizations": {
+        "en": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Connect to your Mac before resending"
+          }
+        },
+        "zh-Hans": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "请先连接 Mac 再重发"
+          }
+        }
+      }
+    },
+    "Could not type into your Mac. Text kept on string.": {
+      "extractionState": "manual",
+      "localizations": {
+        "en": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Could not type into your Mac. Text kept on string."
+          }
+        },
+        "zh-Hans": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "未能写入 Mac，文字已保留在弦上。"
+          }
+        }
+      }
+    },
+    "Disconnected from your Mac. Held text is still on the string.": {
+      "extractionState": "manual",
+      "localizations": {
+        "en": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Disconnected from your Mac. Held text is still on the string."
+          }
+        },
+        "zh-Hans": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "与 Mac 断开连接，待重发文字仍保留在弦上。"
+          }
+        }
+      }
+    },
+    "Focus lost · Copied to clipboard": {
+      "extractionState": "manual",
+      "localizations": {
+        "en": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Focus lost · Copied to clipboard"
+          }
+        },
+        "zh-Hans": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "未检测到输入框 · 已存入剪贴板"
+          }
+        }
+      }
+    },
+    "Focus lost · Text kept": {
+      "extractionState": "manual",
+      "localizations": {
+        "en": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Focus lost · Text kept"
+          }
+        },
+        "zh-Hans": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "未检测到输入框 · 已保留文字"
+          }
+        }
+      }
+    },
+    "Held on string · Reconnect to your Mac to resend": {
+      "extractionState": "manual",
+      "localizations": {
+        "en": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Held on string · Reconnect to your Mac to resend"
+          }
+        },
+        "zh-Hans": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "文字保留在弦上 · 重新连接 Mac 后即可重发"
+          }
+        }
+      }
+    },
+    "Held on string · Update VoxChord on your Mac to resend": {
+      "extractionState": "manual",
+      "localizations": {
+        "en": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Held on string · Update VoxChord on your Mac to resend"
+          }
+        },
+        "zh-Hans": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "文字保留在弦上 · 更新 Mac 端 VoxChord 后可一键重发"
+          }
+        }
+      }
+    },
+    "Held text cleared": {
+      "extractionState": "manual",
+      "localizations": {
+        "en": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Held text cleared"
+          }
+        },
+        "zh-Hans": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "已清空待重发文字"
+          }
+        }
+      }
+    },
+    "No editable text field detected on your Mac. Text is kept on the string.": {
+      "extractionState": "manual",
+      "localizations": {
+        "en": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "No editable text field detected on your Mac. Text is kept on the string."
+          }
+        },
+        "zh-Hans": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Mac 未检测到可编辑输入框，完整文字已保留在弦上。"
+          }
+        }
+      }
+    },
+    "No editable text field detected. Copied to Mac clipboard and kept on the string.": {
+      "extractionState": "manual",
+      "localizations": {
+        "en": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "No editable text field detected. Copied to Mac clipboard and kept on the string."
+          }
+        },
+        "zh-Hans": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "未检测到输入框，已存入 Mac 剪贴板并保留在弦上。"
+          }
+        }
+      }
+    },
+    "No editable text field was focused. The full text was copied to your clipboard and kept on your iPhone string for resending.": {
+      "extractionState": "manual",
+      "localizations": {
+        "en": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "No editable text field was focused. The full text was copied to your clipboard and kept on your iPhone string for resending."
+          }
+        },
+        "zh-Hans": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "未检测到可编辑输入框。完整文字已存入 Mac 剪贴板，同时保留在 iPhone 弦上供重发。"
+          }
+        }
+      }
+    },
+    "No editable text field was focused. Your clipboard was left untouched, and the full text stays on your iPhone string for resending.": {
+      "extractionState": "manual",
+      "localizations": {
+        "en": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "No editable text field was focused. Your clipboard was left untouched, and the full text stays on your iPhone string for resending."
+          }
+        },
+        "zh-Hans": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "未检测到可编辑输入框。未覆盖剪贴板，完整文字保留在 iPhone 弦上供切回输入框后重发。"
+          }
+        }
+      }
+    },
+    "No text field detected · Copied to Mac clipboard & held on string": {
+      "extractionState": "manual",
+      "localizations": {
+        "en": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "No text field detected · Copied to Mac clipboard & held on string"
+          }
+        },
+        "zh-Hans": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "未检测到输入框 · 已存入电脑剪贴板并保留在弦上"
+          }
+        }
+      }
+    },
+    "No text field detected · Copied to clipboard": {
+      "extractionState": "manual",
+      "localizations": {
+        "en": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "No text field detected · Copied to clipboard"
+          }
+        },
+        "zh-Hans": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "未检测到输入框 · 已存入剪贴板"
+          }
+        }
+      }
+    },
+    "No text field detected · Held on iPhone": {
+      "extractionState": "manual",
+      "localizations": {
+        "en": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "No text field detected · Held on iPhone"
+          }
+        },
+        "zh-Hans": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "未检测到输入框 · 已保留在手机弦上"
+          }
+        }
+      }
+    },
+    "No text field detected · Return to an input field to resend": {
+      "extractionState": "manual",
+      "localizations": {
+        "en": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "No text field detected · Return to an input field to resend"
+          }
+        },
+        "zh-Hans": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "未检测到输入框 · 切回输入框后可一键重发"
+          }
+        }
+      }
+    },
+    "No text field detected · Text kept": {
+      "extractionState": "manual",
+      "localizations": {
+        "en": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "No text field detected · Text kept"
+          }
+        },
+        "zh-Hans": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "未检测到输入框 · 已保留文字"
+          }
+        }
+      }
+    },
+    "Pull down and release to refill and send held text": {
+      "extractionState": "manual",
+      "localizations": {
+        "en": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Pull down and release to refill and send held text"
+          }
+        },
+        "zh-Hans": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "下拉松手，将弦上文字重新填入 Mac 并发送"
+          }
+        }
+      }
+    },
+    "Pull down and release to refill held text": {
+      "extractionState": "manual",
+      "localizations": {
+        "en": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Pull down and release to refill held text"
+          }
+        },
+        "zh-Hans": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "下拉松手，将弦上文字重新填入 Mac"
+          }
+        }
+      }
+    },
+    "Refill": {
+      "extractionState": "manual",
+      "localizations": {
+        "en": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Refill"
+          }
+        },
+        "zh-Hans": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "填入"
+          }
+        }
+      }
+    },
+    "Refill & Send": {
+      "extractionState": "manual",
+      "localizations": {
+        "en": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Refill & Send"
+          }
+        },
+        "zh-Hans": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "填入并发送"
+          }
+        }
+      }
+    },
+    "Release to refill and send to your Mac": {
+      "extractionState": "manual",
+      "localizations": {
+        "en": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Release to refill and send to your Mac"
+          }
+        },
+        "zh-Hans": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "松手重新填入并发送到 Mac"
+          }
+        }
+      }
+    },
+    "Release to refill on your Mac": {
+      "extractionState": "manual",
+      "localizations": {
+        "en": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Release to refill on your Mac"
+          }
+        },
+        "zh-Hans": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "松手重新填入 Mac 输入框"
+          }
+        }
+      }
+    },
+    "Resend timed out. Text is still held on the string.": {
+      "extractionState": "manual",
+      "localizations": {
+        "en": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Resend timed out. Text is still held on the string."
+          }
+        },
+        "zh-Hans": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "重发超时，文字仍安全保留在弦上。"
+          }
+        }
+      }
+    },
+    "Sending held text to your Mac…": {
+      "extractionState": "manual",
+      "localizations": {
+        "en": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Sending held text to your Mac…"
+          }
+        },
+        "zh-Hans": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "正在将保留文字填入 Mac…"
+          }
+        }
+      }
+    },
+    "Sending…": {
+      "extractionState": "manual",
+      "localizations": {
+        "en": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Sending…"
+          }
+        },
+        "zh-Hans": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "发送中…"
+          }
+        }
+      }
+    },
+    "Sent to %@": {
+      "extractionState": "manual",
+      "localizations": {
+        "en": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Sent to %@"
+          }
+        },
+        "zh-Hans": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "已发送到 %@"
+          }
+        }
+      }
+    },
+    "Sent · %@": {
+      "extractionState": "manual",
+      "localizations": {
+        "en": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Sent · %@"
+          }
+        },
+        "zh-Hans": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "已发送 · %@"
+          }
+        }
+      }
+    },
+    "Still no text field · Copied to Mac clipboard & kept on string": {
+      "extractionState": "manual",
+      "localizations": {
+        "en": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Still no text field · Copied to Mac clipboard & kept on string"
+          }
+        },
+        "zh-Hans": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "仍未检测到输入框 · 已存入 Mac 剪贴板并继续保留在弦上"
+          }
+        }
+      }
+    },
+    "Still no text field · Text kept on string": {
+      "extractionState": "manual",
+      "localizations": {
+        "en": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Still no text field · Text kept on string"
+          }
+        },
+        "zh-Hans": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "仍未检测到输入框 · 文字继续保留在弦上"
+          }
+        }
+      }
+    },
+    "Text typed into your Mac. Return launch is turned off in Mac settings.": {
+      "extractionState": "manual",
+      "localizations": {
+        "en": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Text typed into your Mac. Return launch is turned off in Mac settings."
+          }
+        },
+        "zh-Hans": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "文字已填入 Mac，Mac 端未开启回车发送。"
+          }
+        }
+      }
+    },
+    "Text typed, but focus changed before pressing Return.": {
+      "extractionState": "manual",
+      "localizations": {
+        "en": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Text typed, but focus changed before pressing Return."
+          }
+        },
+        "zh-Hans": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "文字已填入，但发送回车前焦点发生变化，已跳过回车。"
+          }
+        }
+      }
+    },
+    "Typed into your Mac": {
+      "extractionState": "manual",
+      "localizations": {
+        "en": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Typed into your Mac"
+          }
+        },
+        "zh-Hans": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "已填入 Mac"
+          }
+        }
+      }
+    },
+    "Typed · %@": {
+      "extractionState": "manual",
+      "localizations": {
+        "en": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Typed · %@"
+          }
+        },
+        "zh-Hans": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "已输入 · %@"
+          }
+        }
+      }
+    },
+    "Update VoxChord on your Mac to resend held text.": {
+      "extractionState": "manual",
+      "localizations": {
+        "en": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Update VoxChord on your Mac to resend held text."
+          }
+        },
+        "zh-Hans": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "请更新 Mac 端 VoxChord 以支持重发弦上文字。"
+          }
+        }
+      }
+    },
+    "When no editable text field is focused, typing is skipped and the full text stays on your iPhone string for resending. Turn this on to also copy it to the Mac clipboard.": {
+      "extractionState": "manual",
+      "localizations": {
+        "en": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "When no editable text field is focused, typing is skipped and the full text stays on your iPhone string for resending. Turn this on to also copy it to the Mac clipboard."
+          }
+        },
+        "zh-Hans": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "未检测到可编辑输入框时会自动拦截输入，完整文字仍保留在 iPhone 弦上供重发；开启后同时自动存入 Mac 剪贴板。"
+          }
+        }
+      }
+    },
+    "Could not verify typing on your Mac. Full text is kept for copying.": {
+      "extractionState": "manual",
+      "localizations": {
+        "en": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Could not verify typing on your Mac. Full text is kept for copying."
+          }
+        },
+        "zh-Hans": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "未能核验 Mac 输入结果，完整文字已保留供复制。"
+          }
+        }
+      }
+    },
+    "Held text is too long to resend at once. Copy it from View result.": {
+      "extractionState": "manual",
+      "localizations": {
+        "en": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Held text is too long to resend at once. Copy it from View result."
+          }
+        },
+        "zh-Hans": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "保留的文字过长，无法一次重发，请在「查看结果」中复制。"
+          }
+        }
+      }
+    },
+    "Part of the text was already typed before focus changed. Full text is kept for copying.": {
+      "extractionState": "manual",
+      "localizations": {
+        "en": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Part of the text was already typed before focus changed. Full text is kept for copying."
+          }
+        },
+        "zh-Hans": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "焦点变化前已有部分文字输入，完整文字已保留供复制。"
+          }
+        }
+      }
+    },
+    "Resend was canceled on your Mac. Text is still held on the string.": {
+      "extractionState": "manual",
+      "localizations": {
+        "en": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Resend was canceled on your Mac. Text is still held on the string."
+          }
+        },
+        "zh-Hans": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Mac 端已取消本次重发，文字仍安全保留在弦上。"
+          }
+        }
+      }
+    },
+    "Syncing with your Mac…": {
+      "extractionState": "manual",
+      "localizations": {
+        "en": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Syncing with your Mac…"
+          }
+        },
+        "zh-Hans": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "正在同步 Mac 状态…"
+          }
+        }
+      }
     }
   },
   "version": "1.0"

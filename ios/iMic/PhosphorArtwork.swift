@@ -176,7 +176,7 @@ struct PhosphorArtwork: View {
                 ("44 BANDS",left,bottom+14,UnitPoint.leading),
                 ("16 kHz",right,bottom+14,UnitPoint.trailing)]{
                 context.draw(Text(label).font(.system(size:8,weight:.regular,design:.monospaced))
-                    .foregroundStyle(label == "CH 01" ? Theme.orange.opacity(0.7):Theme.muted),at:CGPoint(x:x,y:y),anchor:anchor)
+                    .foregroundStyle((label == "CH 01" || label == "HELD") ? Theme.orange.opacity(0.75):Theme.muted),at:CGPoint(x:x,y:y),anchor:anchor)
             }
         }.frame(width:state.size.width,height:state.size.height)
     }
