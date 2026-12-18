@@ -89,6 +89,36 @@ let settings = app.settingsCoordinator!
 check(!settings.loginCheck.isEnabled, "Preview/build paths cannot register login items")
 let tabs = settings.window.contentViewController as! NSTabViewController
 check(tabs.tabStyle == .toolbar && tabs.tabViewItems.count == 6, "Six native toolbar tabs")
+// General tab: auto-copy to clipboard on focus loss toggle persists and honors on/off semantics.
+settings.select(.general)
+let generalPane = tabs.tabViewItems[0].viewController!.view
+let focusCopyCheck = allViews(generalPane).compactMap { $0 as? NSButton }.first {
+    $0.title == L10n.text("Auto-copy to clipboard on focus loss")
+}!
+check(focusCopyCheck === app.autoCopyOnFocusLossCheck, "Focus-loss clipboard checkbox is wired to AppDelegate")
+check(focusCopyCheck.state == .on && FocusLossClipboardPolicy.isEnabled(defaults: MacPreferences.defaults), "Auto-copy on focus loss defaults to on")
+var simulatedClipboard = "existing-clipboard"
+check(FocusLossClipboardPolicy.backupIfEnabled("retained text", defaults: MacPreferences.defaults) { simulatedClipboard = $0 }, "Backup writes when enabled")
+check(simulatedClipboard == "retained text", "Backup copied full text when enabled")
+focusCopyCheck.performClick(nil)
+check(focusCopyCheck.state == .off && !FocusLossClipboardPolicy.isEnabled(defaults: MacPreferences.defaults), "Toggling off persists to MacPreferences")
+simulatedClipboard = "keep-clean"
+check(!FocusLossClipboardPolicy.backupIfEnabled("do not overwrite", defaults: MacPreferences.defaults) { simulatedClipboard = $0 }, "Backup skipped when disabled")
+check(simulatedClipboard == "keep-clean", "Clipboard remains untouched when switch is off")
+focusCopyCheck.performClick(nil)
+check(focusCopyCheck.state == .on && FocusLossClipboardPolicy.isEnabled(defaults: MacPreferences.defaults), "Toggling back on persists to MacPreferences")
+app.transcriptText = "Focus lost sample"
+app.lastInsertSucceeded = false
+app.lastInsertFailureCode = "focus_lost"
+app.lastFocusLossCopied = true
+app.refreshUI()
+check(app.stageTitle.stringValue == L10n.text("Focus lost · Copied to clipboard"), "Main window clearly reports clipboard backup on focus loss")
+app.lastFocusLossCopied = false
+app.refreshUI()
+check(app.stageTitle.stringValue == L10n.text("Focus lost · Text kept"), "Main window clearly reports text kept without clipboard overwrite")
+app.transcriptText = ""
+app.lastInsertFailureCode = nil
+app.refreshUI()
 settings.select(.bailian)
 settings.window.makeKeyAndOrderFront(nil)
 RunLoop.main.run(until: Date().addingTimeInterval(0.2))

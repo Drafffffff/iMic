@@ -40,6 +40,7 @@
 "Alerts" = "Alerts";
 "All modes" = "All modes";
 "Allow" = "Allow";
+"Allow Accessibility permission on your Mac to type automatically." = "Allow Accessibility permission on your Mac to type automatically.";
 "Allow VoxChord in System Settings → General → Login Items." = "Allow VoxChord in System Settings → General → Login Items.";
 "Allow VoxChord in System Settings → Privacy & Security → Screen Recording. Typing still works without permission." = "Allow VoxChord in System Settings → Privacy & Security → Screen Recording. Typing still works without permission.";
 "Allow VoxChord to find and connect to\ndevices on your local network?" = "Allow VoxChord to find and connect to\ndevices on your local network?";
@@ -55,7 +56,9 @@
 "Audio route recovery failed" = "Audio route recovery failed";
 "Audio transfer timed out. This input was canceled." = "Audio transfer timed out. This input was canceled.";
 "Audio upload timed out. Local recognition text is kept. Copy it and retry." = "Audio upload timed out. Local recognition text is kept. Copy it and retry.";
+"Auto-copy to clipboard on focus loss" = "Auto-copy to clipboard on focus loss";
 "Automatic typing" = "Automatic typing";
+"Automatic typing is turned off on your Mac." = "Automatic typing is turned off on your Mac.";
 "Automatically loaded the Key configured on this Mac." = "Automatically loaded the Key configured on this Mac.";
 "Aww 🥺 still no reply? Poke poke~" = "Aww 🥺 still no reply? Poke poke~";
 "Back" = "Back";
@@ -110,6 +113,7 @@
 "Clear all local waveforms?" = "Clear all local waveforms?";
 "Clear all text history on this Mac?" = "Clear all text history on this Mac?";
 "Clear and natural. Keep the original voice and the mode's style." = "Clear and natural. Keep the original voice and the mode's style.";
+"Clear held text" = "Clear held text";
 "Clear keeps the original lines. Phosphor adds glow. CRT adds a retro screen texture." = "Clear keeps the original lines. Phosphor adds glow. CRT adds a retro screen texture.";
 "Clear text field" = "Clear text field";
 "Clear waveforms" = "Clear waveforms";
@@ -133,6 +137,7 @@
 "Connect to a computer" = "Connect to a computer";
 "Connect to a computer, %@, tap to switch Macs" = "Connect to a computer, %@, tap to switch Macs";
 "Connect to your Mac above. Previously confirmed preferences are shown for reference." = "Connect to your Mac above. Previously confirmed preferences are shown for reference.";
+"Connect to your Mac before resending" = "Connect to your Mac before resending";
 "Connect to your Mac before speaking" = "Connect to your Mac before speaking";
 "Connected" = "Connected";
 "Connected device" = "Connected device";
@@ -184,6 +189,7 @@
 "Could not save pairing information" = "Could not save pairing information";
 "Could not save the Key. Check disk permissions." = "Could not save the Key. Check disk permissions.";
 "Could not save the vocabulary" = "Could not save the vocabulary";
+"Could not type into your Mac. Text kept on string." = "Could not type into your Mac. Text kept on string.";
 "Could not verify typing · Full text kept" = "Could not verify typing · Full text kept";
 "Couldn't hear clearly. Please try again." = "Couldn't hear clearly. Please try again.";
 "Create your own Alibaba Cloud API Key. Recognition incurs a small usage fee." = "Create your own Alibaba Cloud API Key. Recognition incurs a small usage fee.";
@@ -213,6 +219,7 @@
 "Disconnect and forget" = "Disconnect and forget";
 "Disconnect and forget this Mac?" = "Disconnect and forget this Mac?";
 "Disconnected" = "Disconnected";
+"Disconnected from your Mac. Held text is still on the string." = "Disconnected from your Mac. Held text is still on the string.";
 "Disconnected from your Mac. Local recognition text is kept." = "Disconnected from your Mac. Local recognition text is kept.";
 "Disconnected##40c61a41" = "Disconnected";
 "Disconnected. Reconnect to confirm whether changes were saved." = "Disconnected. Reconnect to confirm whether changes were saved.";
@@ -259,6 +266,8 @@
 "Finishing typing…" = "Finishing typing…";
 "Fixed arc" = "Fixed arc";
 "Flowing arc" = "Flowing arc";
+"Focus lost · Copied to clipboard" = "Focus lost · Copied to clipboard";
+"Focus lost · Text kept" = "Focus lost · Text kept";
 "For overseas accounts, use Alibaba Cloud’s international site and create a Key in Singapore." = "Have an Alibaba Cloud China account? Create the Key in Beijing (cn-beijing) on the China site instead.";
 "For your first connection, enter the 6-digit pairing code shown on your Mac" = "For your first connection, enter the 6-digit pairing code shown on your Mac";
 "Foreground connection check timed out" = "Foreground connection check timed out";
@@ -280,6 +289,9 @@
 "Get the Mac app" = "Get the Mac app";
 "Handshake required" = "Handshake required";
 "Having trouble on your Mac?" = "Having trouble on your Mac?";
+"Held on string · Reconnect to your Mac to resend" = "Held on string · Reconnect to your Mac to resend";
+"Held on string · Update VoxChord on your Mac to resend" = "Held on string · Update VoxChord on your Mac to resend";
+"Held text cleared" = "Held text cleared";
 "Hide" = "Hide";
 "Higher weight makes a term more likely; too high may replace similar-sounding words." = "Higher weight makes a term more likely; too high may replace similar-sounding words.";
 "Highlight disabled. Text is still written once polish finishes. Original Model Studio text is kept if polish fails." = "Highlight disabled. Text is still written once polish finishes. Original Model Studio text is kept if polish fails.";
@@ -405,11 +417,20 @@
 "No audio received" = "No audio received";
 "No automatic typing. Check the target and permissions." = "No automatic typing. Check the target and permissions.";
 "No available inputs" = "No available inputs";
+"No editable text field detected on your Mac. Text is kept on the string." = "No editable text field detected on your Mac. Text is kept on the string.";
+"No editable text field detected. Copied to Mac clipboard and kept on the string." = "No editable text field detected. Copied to Mac clipboard and kept on the string.";
+"No editable text field was focused. The full text was copied to your clipboard and kept on your iPhone string for resending." = "No editable text field was focused. The full text was copied to your clipboard and kept on your iPhone string for resending.";
+"No editable text field was focused. Your clipboard was left untouched, and the full text stays on your iPhone string for resending." = "No editable text field was focused. Your clipboard was left untouched, and the full text stays on your iPhone string for resending.";
 "No history yet. Text from each recording is saved here, on this Mac only." = "No history yet. Text from each recording is saved here, on this Mac only.";
 "No iPhone paired yet" = "No iPhone paired yet";
 "No input route" = "No input route";
 "No matches" = "No matches";
 "No speech recognized" = "No speech recognized";
+"No text field detected · Copied to Mac clipboard & held on string" = "No text field detected · Copied to Mac clipboard & held on string";
+"No text field detected · Copied to clipboard" = "No text field detected · Copied to clipboard";
+"No text field detected · Held on iPhone" = "No text field detected · Held on iPhone";
+"No text field detected · Return to an input field to resend" = "No text field detected · Return to an input field to resend";
+"No text field detected · Text kept" = "No text field detected · Text kept";
 "No waveform cache. Complete a real recording first, or provide the path to an exported JSON file." = "No waveform cache. Complete a real recording first, or provide the path to an exported JSON file.";
 "No waveforms yet. Hold the bar on the home screen to speak and release normally to keep a waveform. Canceled recordings are not saved." = "No waveforms yet. Hold the bar on the home screen to speak and release normally to keep a waveform. Canceled recordings are not saved.";
 "Not allowed yet" = "Not allowed yet";
@@ -502,6 +523,8 @@
 "Pull down and release for Return" = "Pull down and release for Return";
 "Pull down and release to launch" = "Pull down and release to launch";
 "Pull down and release to launch text" = "Pull down and release to launch text";
+"Pull down and release to refill and send held text" = "Pull down and release to refill and send held text";
+"Pull down and release to refill held text" = "Pull down and release to refill held text";
 "Pull down for Return" = "Pull down for Return";
 "Pull the string all the way to the top to clear the current text" = "Pull the string all the way to the top to clear the current text";
 "Pull the string down and release. It sends Return as it springs back." = "Pull the string down and release. It sends Return as it springs back.";
@@ -544,11 +567,15 @@
 "Recording too short. Please try again." = "Recording too short. Please try again.";
 "Recordings can be up to %@ minutes" = "Recordings can be up to %@ minutes";
 "Redo" = "Redo";
+"Refill" = "Refill";
+"Refill & Send" = "Refill & Send";
 "Regenerate" = "Regenerate";
 "Release on your iPhone to recognize. Slide up to cancel." = "Release on your iPhone to recognize. Slide up to cancel.";
 "Release to cancel" = "Release to cancel";
 "Release to delete one character · Keep pulling up to repeat" = "Release to delete one character · Keep pulling up to repeat";
 "Release to launch your idea" = "Release to launch your idea";
+"Release to refill and send to your Mac" = "Release to refill and send to your Mac";
+"Release to refill on your Mac" = "Release to refill on your Mac";
 "Release to send · Slide up to cancel" = "Release to send · Slide up to cancel";
 "Release to spring back · Launch text at the center line" = "Release to spring back · Launch text at the center line";
 "Release to submit" = "Release to submit";
@@ -564,6 +591,7 @@
 "Replay progress" = "Replay progress";
 "Required · Type recognized text into the active app." = "Required · Type recognized text into the active app.";
 "Requires macOS 14+ and Screen Recording permission. Locates text on this Mac without saving screenshots. Typing still works if location fails." = "Requires macOS 14+ and Screen Recording permission. Locates text on this Mac without saving screenshots. Typing still works if location fails.";
+"Resend timed out. Text is still held on the string." = "Resend timed out. Text is still held on the string.";
 "Retry connection" = "Retry connection";
 "Retrying connection" = "Retrying connection";
 "Return" = "Return";
@@ -588,7 +616,11 @@
 "Send failed" = "Send failed";
 "Send incomplete. Reconnect to confirm whether changes were saved." = "Send incomplete. Reconnect to confirm whether changes were saved.";
 "Send the download link to my Mac" = "Send the download link to my Mac";
+"Sending held text to your Mac…" = "Sending held text to your Mac…";
 "Sending remaining audio…" = "Sending remaining audio…";
+"Sending…" = "Sending…";
+"Sent to %@" = "Sent to %@";
+"Sent · %@" = "Sent · %@";
 "Set service address manually (Base URL, optional)" = "Set service address manually (Base URL, optional)";
 "Set the recognition model to %@" = "Set the recognition model to %@";
 "Set the recognition model to qwen-audio-3.1-asr-flash-message" = "Set the recognition model to qwen-audio-3.1-asr-flash-message";
@@ -623,6 +655,8 @@
 "Starting connection…" = "Starting connection…";
 "Starts in the menu bar when you log in to your Mac." = "Starts in the menu bar when you log in to your Mac.";
 "Still no reply?! Is texting back really that hard?!" = "Still no reply?! Is texting back really that hard?!";
+"Still no text field · Copied to Mac clipboard & kept on string" = "Still no text field · Copied to Mac clipboard & kept on string";
+"Still no text field · Text kept on string" = "Still no text field · Text kept on string";
 "String controls" = "String controls";
 "String fully stretched" = "String fully stretched";
 "String gestures" = "String gestures";
@@ -660,6 +694,8 @@
 "Text launch is disabled on your Mac" = "Text launch is disabled on your Mac";
 "Text sent back to your iPhone" = "Text sent back to your iPhone";
 "Text typed into %@. You can also copy it to the clipboard." = "Text typed into %@. You can also copy it to the clipboard.";
+"Text typed into your Mac. Return launch is turned off in Mac settings." = "Text typed into your Mac. Return launch is turned off in Mac settings.";
+"Text typed, but focus changed before pressing Return." = "Text typed, but focus changed before pressing Return.";
 "The %@-minute recording limit was reached. Audio submitted automatically." = "The %@-minute recording limit was reached. Audio submitted automatically.";
 "The DeepSeek provider requires an HTTPS address on api.deepseek.com" = "The DeepSeek provider requires an HTTPS address on api.deepseek.com";
 "The Key does not match this workspace address or lacks access. Paste the console's Base URL under Advanced options and use that workspace's own Key." = "The Key does not match this workspace address or lacks access. Paste the console's Base URL under Advanced options and use that workspace's own Key.";
@@ -701,6 +737,8 @@
 "Type recognized text into the active app" = "Type recognized text into the active app";
 "Typed" = "Typed";
 "Typed into %@" = "Typed into %@";
+"Typed into your Mac" = "Typed into your Mac";
+"Typed · %@" = "Typed · %@";
 "Typed · Craft" = "Typed · Craft";
 "Typing in 3 seconds. Click the target text field." = "Typing in 3 seconds. Click the target text field.";
 "Typing permission has not taken effect" = "Typing permission has not taken effect";
@@ -713,6 +751,7 @@
 "Unsupported service address. Use an allowed Model Studio API Host (hostname only) or an HTTPS URL ending in /compatible-mode/v1 or /api/v1 (port 443). Plan addresses and other hosts are not supported." = "Unsupported service address. Use an allowed Model Studio API Host (hostname only) or an HTTPS URL ending in /compatible-mode/v1 or /api/v1 (port 443). Plan addresses and other hosts are not supported.";
 "Up to 2,000 terms can be enabled" = "Up to 2,000 terms can be enabled";
 "Update VoxChord on your Mac to enable string controls" = "Update VoxChord on your Mac to enable string controls";
+"Update VoxChord on your Mac to resend held text." = "Update VoxChord on your Mac to resend held text.";
 "Update VoxChord on your Mac to set mode, tone, and output language from your phone." = "Update VoxChord on your Mac to set mode, tone, and output language from your phone.";
 "Uploading audio…" = "Uploading audio…";
 "Use Bluetooth when the local network is unavailable" = "Use Bluetooth when the local network is unavailable";
@@ -759,6 +798,7 @@
 "Waiting for your iPhone" = "Waiting for your iPhone";
 "Waveform replay" = "Waveform replay";
 "Weight" = "Weight";
+"When no editable text field is focused, typing is skipped and the full text stays on your iPhone string for resending. Turn this on to also copy it to the Mac clipboard." = "When no editable text field is focused, typing is skipped and the full text stays on your iPhone string for resending. Turn this on to also copy it to the Mac clipboard.";
 "Why haven't you replied yet?" = "Why haven't you replied yet?";
 "Will not start automatically when you log in to your Mac." = "Will not start automatically when you log in to your Mac.";
 "You'll need to enter the pairing code again next time." = "You'll need to enter the pairing code again next time.";

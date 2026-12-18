@@ -29,6 +29,8 @@ public enum IMicLink {
     public static let polishOutputFeature = 1 << 6
     /// 五种转换模式、四种语气与四种输出语言；不再使用强度和旧场景。
     public static let polishModesFeature = 1 << 7
+    /// 支持将手机弦上因焦点丢失保留的完整文字重新填入 Mac（含可选填入并发送）。
+    public static let resendTextFeature = 1 << 8
     public static let bleServiceUUID = "7E570000-7F4A-4C7E-9A2B-1C0D5E6F7A80"
     public static let bleUplinkUUID = "7E570001-7F4A-4C7E-9A2B-1C0D5E6F7A80"
     public static let bleDownlinkUUID = "7E570002-7F4A-4C7E-9A2B-1C0D5E6F7A80"
@@ -214,6 +216,7 @@ public struct LinkMessage: Codable, Equatable {
     public var text: String?
     public var latency: Double?
     public var pasted: Bool?
+    public var copied: Bool?
     public var target: String?
     public var code: String?
     public var message: String?
@@ -232,7 +235,7 @@ public struct LinkMessage: Codable, Equatable {
         case publicKey = "public_key"
         case hasToken = "has_token"
         case macID = "mac_id"
-        case name, status, token, session, seq, samples, frames, text, latency, pasted, target, code, message, phase, action, features, polish, ts
+        case name, status, token, session, seq, samples, frames, text, latency, pasted, copied, target, code, message, phase, action, features, polish, ts
     }
 
     public init(from decoder: Decoder) throws {
@@ -254,6 +257,7 @@ public struct LinkMessage: Codable, Equatable {
         text = try container.decodeIfPresent(String.self, forKey: .text)
         latency = try container.decodeIfPresent(Double.self, forKey: .latency)
         pasted = try container.decodeIfPresent(Bool.self, forKey: .pasted)
+        copied = try container.decodeIfPresent(Bool.self, forKey: .copied)
         target = try container.decodeIfPresent(String.self, forKey: .target)
         code = try container.decodeIfPresent(String.self, forKey: .code)
         message = try container.decodeIfPresent(String.self, forKey: .message)
@@ -271,6 +275,21 @@ public struct LinkMessage: Codable, Equatable {
         }
         if t == "input.result" {
             guard action == "clear", let seq, seq >= 0, status == "applied" || status == "rejected" else {
+                throw LinkError.decodingFailed
+            }
+        }
+        if t == "text.deliver" {
+            guard let seq, seq >= 0,
+                  let text, !text.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty,
+                  action == nil || action == "type" || action == "type_and_return" else {
+                throw LinkError.decodingFailed
+            }
+        }
+        if t == "text.delivered" {
+            guard let seq, seq >= 0,
+                  status == "applied" || status == "rejected",
+                  pasted != nil,
+                  action == nil || action == "type" || action == "type_and_return" else {
                 throw LinkError.decodingFailed
             }
         }
@@ -437,13 +456,58 @@ public struct LinkMessage: Codable, Equatable {
         return m
     }
 
-    public static func result(session: Int, text: String, latency: Double, pasted: Bool, target: String?) -> LinkMessage {
+    public static func result(
+        session: Int,
+        text: String,
+        latency: Double,
+        pasted: Bool,
+        target: String?,
+        code: String? = nil,
+        message: String? = nil,
+        copied: Bool? = nil
+    ) -> LinkMessage {
         var m = LinkMessage(t: "result")
         m.session = session
         m.text = text
         m.latency = latency
         m.pasted = pasted
+        m.copied = copied
         m.target = target
+        m.code = code
+        m.message = message
+        return m
+    }
+
+    /// iPhone → Mac：将弦上保留的未写入文字重新填入当前 Mac 输入框。
+    /// `action` 为 `"type"`（仅填入）或 `"type_and_return"`（填入成功后立即按回车发送）。
+    public static func textDeliver(seq: Int, text: String, action: String = "type") -> LinkMessage {
+        var m = LinkMessage(t: "text.deliver")
+        m.seq = seq
+        m.text = text
+        m.action = action
+        return m
+    }
+
+    /// Mac → iPhone：重发文字的权威结果确认。
+    public static func textDelivered(
+        seq: Int,
+        action: String = "type",
+        applied: Bool,
+        pasted: Bool,
+        target: String? = nil,
+        code: String? = nil,
+        message: String? = nil,
+        copied: Bool? = nil
+    ) -> LinkMessage {
+        var m = LinkMessage(t: "text.delivered")
+        m.seq = seq
+        m.action = action
+        m.status = applied ? "applied" : "rejected"
+        m.pasted = pasted
+        m.copied = copied
+        m.target = target
+        m.code = code
+        m.message = message
         return m
     }
 

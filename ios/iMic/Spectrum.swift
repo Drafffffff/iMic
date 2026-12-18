@@ -409,10 +409,15 @@ final class WaveformInkStore {
 
     /// 仅移除指定未提交轮次的光点并按剩余已提交光点重算该环能量，不影响先前已落定的未弹射负载。
     func removeContacts(utteranceID: UInt64) {
+        removeContacts(utteranceIDs: [utteranceID])
+    }
+
+    func removeContacts(utteranceIDs: Set<UInt64>) {
+        guard !utteranceIDs.isEmpty else { return }
         var removedAny = false
         for ring in contacts.indices {
             let before = contacts[ring].count
-            contacts[ring].removeAll { $0.utteranceID == utteranceID }
+            contacts[ring].removeAll { utteranceIDs.contains($0.utteranceID) }
             if contacts[ring].count != before {
                 removedAny = true
                 let remaining = contacts[ring].count

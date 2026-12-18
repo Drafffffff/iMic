@@ -200,6 +200,101 @@ final class InputRangeTests: XCTestCase {
         XCTAssertTrue(InputTarget.isSecureInputActive(element: nil, secureEventInput: false, protectedContent: true))
         XCTAssertFalse(InputTarget.isSecureInputActive(element: nil, secureEventInput: false, role: "AXTextField", subrole: "AXStandardWindow", protectedContent: false))
     }
+
+    func testFocusPolicyAllowsEditableInputsAndBlocksFocusLossSurfaces() {
+        func snap(
+            window: Bool = true,
+            exists: Bool = true,
+            role: String? = nil,
+            subrole: String? = nil,
+            editable: Bool? = nil,
+            enabled: Bool? = true,
+            valueSettable: Bool = false,
+            selectedTextSettable: Bool = false,
+            selectedRangeReadable: Bool = false,
+            insertionPointReadable: Bool = false,
+            terminal: Bool = false
+        ) -> InputFocusSnapshot {
+            InputFocusSnapshot(
+                hasFocusedWindow: window,
+                elementExists: exists,
+                role: role,
+                subrole: subrole,
+                editable: editable,
+                enabled: enabled,
+                valueSettable: valueSettable,
+                selectedTextSettable: selectedTextSettable,
+                selectedRangeReadable: selectedRangeReadable,
+                insertionPointReadable: insertionPointReadable,
+                isTerminalApp: terminal
+            )
+        }
+
+        // Valid editable input fields.
+        XCTAssertEqual(InputFocusPolicy.evaluate(snap(role: kAXTextFieldRole, valueSettable: true)), .editable)
+        XCTAssertEqual(InputFocusPolicy.evaluate(snap(role: kAXTextAreaRole, selectedTextSettable: true)), .editable)
+        XCTAssertEqual(InputFocusPolicy.evaluate(snap(role: kAXTextAreaRole, insertionPointReadable: true)), .editable)
+        XCTAssertEqual(InputFocusPolicy.evaluate(snap(role: kAXComboBoxRole, editable: true)), .editable)
+        XCTAssertEqual(InputFocusPolicy.evaluate(snap(role: "AXSearchField", valueSettable: true)), .editable)
+        XCTAssertEqual(InputFocusPolicy.evaluate(snap(role: "AXGroup", editable: true)), .editable)
+        XCTAssertEqual(InputFocusPolicy.evaluate(snap(role: "AXWebArea", editable: true)), .editable)
+        XCTAssertEqual(InputFocusPolicy.evaluate(snap(exists: false, terminal: true)), .editable)
+        XCTAssertEqual(InputFocusPolicy.evaluate(snap(role: "AXGroup", terminal: true)), .editable)
+        XCTAssertEqual(InputFocusPolicy.evaluate(snap(role: kAXTextAreaRole, terminal: true)), .editable)
+
+        // Focus loss / non-editable surfaces must be blocked cleanly.
+        XCTAssertFalse(InputFocusPolicy.evaluate(.none).isEditable)
+        XCTAssertFalse(InputFocusPolicy.evaluate(snap(exists: false, terminal: false)).isEditable)
+        XCTAssertFalse(InputFocusPolicy.evaluate(snap(window: false, exists: false, terminal: true)).isEditable)
+        XCTAssertFalse(InputFocusPolicy.evaluate(snap(role: "AXWindow")).isEditable)
+        XCTAssertFalse(InputFocusPolicy.evaluate(snap(role: "AXButton")).isEditable)
+        XCTAssertFalse(InputFocusPolicy.evaluate(snap(role: "AXButton", terminal: true)).isEditable)
+        XCTAssertFalse(InputFocusPolicy.evaluate(snap(role: "AXOutline")).isEditable)
+        XCTAssertFalse(InputFocusPolicy.evaluate(snap(role: "AXTable")).isEditable)
+        XCTAssertFalse(InputFocusPolicy.evaluate(snap(role: "AXStaticText")).isEditable)
+        XCTAssertFalse(InputFocusPolicy.evaluate(snap(role: "AXLink")).isEditable)
+        XCTAssertFalse(InputFocusPolicy.evaluate(snap(role: "AXWebArea")).isEditable)
+        XCTAssertFalse(InputFocusPolicy.evaluate(snap(role: "AXGroup")).isEditable)
+        XCTAssertFalse(InputFocusPolicy.evaluate(snap(role: "AXScrollArea")).isEditable)
+        // Read-only selectable AXTextArea (e.g. Mail viewer / Help / transcript pane) must be rejected.
+        XCTAssertFalse(InputFocusPolicy.evaluate(snap(role: kAXTextAreaRole, selectedRangeReadable: true)).isEditable)
+        // Explicitly non-editable or disabled text fields must be rejected.
+        XCTAssertFalse(InputFocusPolicy.evaluate(snap(role: kAXTextFieldRole, editable: false, valueSettable: true)).isEditable)
+        XCTAssertFalse(InputFocusPolicy.evaluate(snap(role: kAXTextFieldRole, enabled: false, valueSettable: true)).isEditable)
+    }
+
+    func testFocusLossClipboardPolicyRespectsSwitchAndPreservesClipboardWhenOff() {
+        let suiteName = "iMic.focus-loss-clipboard.\(UUID().uuidString)"
+        let defaults = UserDefaults(suiteName: suiteName)!
+        defer { defaults.removePersistentDomain(forName: suiteName) }
+
+        // Default is enabled.
+        XCTAssertTrue(FocusLossClipboardPolicy.isEnabled(defaults: defaults))
+
+        var clipboard = "用户原有剪贴板内容"
+        let copiedWhenOn = FocusLossClipboardPolicy.backupIfEnabled("焦点丢失保留的文字", defaults: defaults) {
+            clipboard = $0
+        }
+        XCTAssertTrue(copiedWhenOn)
+        XCTAssertEqual(clipboard, "焦点丢失保留的文字")
+
+        // Empty/whitespace text never overwrites clipboard even when enabled.
+        let copiedEmpty = FocusLossClipboardPolicy.backupIfEnabled("   \n ", defaults: defaults) {
+            clipboard = $0
+        }
+        XCTAssertFalse(copiedEmpty)
+        XCTAssertEqual(clipboard, "焦点丢失保留的文字")
+
+        // Turning off persists and guarantees clipboard is never touched.
+        FocusLossClipboardPolicy.setEnabled(false, defaults: defaults)
+        XCTAssertFalse(FocusLossClipboardPolicy.isEnabled(defaults: defaults))
+        clipboard = "绝不能被覆盖的剪贴板"
+        let copiedWhenOff = FocusLossClipboardPolicy.backupIfEnabled("这段不应写入剪贴板", defaults: defaults) {
+            clipboard = $0
+        }
+        XCTAssertFalse(copiedWhenOff)
+        XCTAssertEqual(clipboard, "绝不能被覆盖的剪贴板")
+    }
 }
 
 let suite = XCTestSuite(forTestCaseClass: InputRangeTests.self)

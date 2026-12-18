@@ -96,11 +96,16 @@ final class LinkClient: ObservableObject {
     @Published private(set) var gestureReady = false
     @Published private(set) var gestureSupported = false
     @Published private(set) var clearPending = false
+    @Published private(set) var resendSupported = false
+    @Published private(set) var resendPending = false
     private var gestureRevision: Int?
     private var remoteGestureRevision: Int?
     private var remoteGestureReady = false
     private var pendingClearRevision: Int?
+    private var pendingResendSeq: Int?
+    private var nextResendSeq = 1
     var onInputResult: ((LinkMessage) -> Void)?
+    var onTextDelivered: ((LinkMessage) -> Void)?
 
     var onReady: ((String) -> Void)?
     var onLost: (() -> Void)?
@@ -288,6 +293,7 @@ final class LinkClient: ObservableObject {
             hasPairedMac = phase.isReady
             gestureReady = phase.isReady
             gestureSupported = true
+            resendSupported = true
             gestureRevision = 1
             remoteGestureRevision = 1
             remoteGestureReady = true
@@ -760,6 +766,7 @@ final class LinkClient: ObservableObject {
             selectedMacID = nil; selectedMacName = nil; phase = .searching
             transport = nil; hasPairedMac = false; pairing = false
             gestureReady = false; gestureSupported = false; clearPending = false
+            resendSupported = false; resendPending = false
         }
     }
     #endif
@@ -1199,6 +1206,11 @@ final class LinkClient: ObservableObject {
             pendingClearRevision = nil
             publish { self.clearPending = false }
             deliver { self.onInputResult?(message) }
+        case "text.delivered":
+            guard ready, let seq = message.seq, seq == pendingResendSeq else { return }
+            pendingResendSeq = nil
+            publish { self.resendPending = false }
+            deliver { self.onTextDelivered?(message) }
         case "state":
             IMicLog.write("iphone.link", "state=\(message.phase ?? "?") session=\(message.session ?? -1)")
             if let phase = message.phase {
@@ -1218,6 +1230,7 @@ final class LinkClient: ObservableObject {
             publish {
                 self.gestureSupported = features & IMicLink.gestureControlFeature != 0
                 if !self.gestureSupported { self.gestureReady = false }
+                self.resendSupported = features & IMicLink.resendTextFeature != 0
                 self.polishPreferencesSupported = supported
                 self.polishOutputSupported = supported && features & IMicLink.polishOutputFeature != 0
                 self.polishPreferences = preferences
@@ -1787,6 +1800,49 @@ final class LinkClient: ObservableObject {
         return true
     }
 
+    @discardableResult
+    func deliverText(_ text: String, sendReturn: Bool) -> Int? {
+        let clean = text.trimmingCharacters(in: .whitespacesAndNewlines)
+        guard !clean.isEmpty, phase.isReady, resendSupported, !resendPending, !clearPending else { return nil }
+        let seq = nextResendSeq
+        nextResendSeq += 1
+        let action = sendReturn ? "type_and_return" : "type"
+        if isPreview {
+            resendPending = true
+            pendingResendSeq = seq
+            DispatchQueue.main.asyncAfter(deadline: .now() + 0.2) {
+                guard self.pendingResendSeq == seq else { return }
+                self.pendingResendSeq = nil
+                self.resendPending = false
+                self.onTextDelivered?(.textDelivered(seq: seq, action: action, applied: true, pasted: true, target: "Craft"))
+            }
+            return seq
+        }
+        resendPending = true
+        let epoch = currentEpoch()
+        queue.async { [weak self] in
+            guard let self else { return }
+            guard epoch == self.currentEpoch(), self.ready else {
+                self.publish { self.resendPending = false }
+                return
+            }
+            self.pendingResendSeq = seq
+            IMicLog.write("iphone.link", "send text.deliver seq=\(seq) action=\(action) chars=\(clean.count)")
+            self.sendSealed(.textDeliver(seq: seq, text: clean, action: action)) { [weak self] success in
+                guard let self, !success, epoch == self.currentEpoch(), self.pendingResendSeq == seq else { return }
+                self.pendingResendSeq = nil
+                self.publish { self.resendPending = false }
+                self.deliver {
+                    self.onTextDelivered?(.textDelivered(
+                        seq: seq, action: action, applied: false, pasted: false,
+                        code: "protocol_send", message: L10n.text("Connection send failed")
+                    ))
+                }
+            }
+        }
+        return seq
+    }
+
     func sendPreview(_ text: String) {
         enqueue(.preview(text))
     }
@@ -1950,11 +2006,14 @@ final class LinkClient: ObservableObject {
         remoteGestureRevision = nil
         remoteGestureReady = false
         pendingClearRevision = nil
+        pendingResendSeq = nil
         publish {
             self.gestureRevision = nil
             self.gestureReady = false
             self.gestureSupported = false
             self.clearPending = false
+            self.resendSupported = false
+            self.resendPending = false
             self.polishPreferences = nil
             self.polishPreferencesSupported = false
             self.polishOutputSupported = false

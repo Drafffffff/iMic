@@ -326,7 +326,7 @@ final class LinkServer {
                         guard let self, self.queue.sync(execute: { self.active === peer }) else { return }
                         self.onPolishPreferences?(preferences, features)
                     }
-                } else if ["polish.saved", "settings", "input.state", "input.result"].contains(message.t) {
+                } else if ["polish.saved", "settings", "input.state", "input.result", "text.delivered"].contains(message.t) {
                     sendErrorAndClose(peer, "protocol_settings_direction", L10n.text("An iPhone cannot send Mac settings state"))
                 } else if message.t == "ping" {
                     try sendLocked(.pong(message.ts ?? 0), to: peer)

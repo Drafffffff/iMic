@@ -16,6 +16,16 @@ final class SessionModel: ObservableObject {
         case error
     }
 
+    struct TextDeliveryOutcome: Equatable {
+        let id: UInt64
+        let pasted: Bool
+        let sentReturn: Bool
+        let target: String?
+        let code: String?
+        let message: String?
+        let copiedOnMac: Bool
+    }
+
     @Published private(set) var phase: Phase = .idle {
         didSet { if phase != oldValue { updateAudioStandby() } }
     }
@@ -24,6 +34,11 @@ final class SessionModel: ObservableObject {
     @Published private(set) var liveTranscript = ""
     @Published private(set) var isUploading = false
     @Published private(set) var pasted = false
+    @Published private(set) var lastResultCode: String?
+    @Published private(set) var lastResultCopiedOnMac = false
+    @Published private(set) var lastRecognitionResultID: UInt64 = 0
+    @Published private(set) var isResending = false
+    @Published private(set) var lastDeliveryOutcome: TextDeliveryOutcome?
     @Published private(set) var target: String?
     @Published private(set) var message: String?
     @Published private(set) var notice: String?
@@ -100,6 +115,15 @@ final class SessionModel: ObservableObject {
     private var lastLivePreviewSent = ""
     private var livePreviewGeneration: UInt64 = 0
     private var previewSendTask: Task<Void, Never>?
+    private var activeResendSeq: Int?
+    private var activeResendText = ""
+    private var resendTimer: Timer?
+    private var deliveryOutcomeCounter: UInt64 = 0
+
+    var shouldRetainUnpastedResult: Bool {
+        !pasted && !transcript.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty
+            && lastResultCode != "auto_typing_off"
+    }
 
     init(link: LinkClient) {
         self.link = link
@@ -165,6 +189,9 @@ final class SessionModel: ObservableObject {
                     Haptics.shared.play(.error)
                 }
             }
+        }
+        link.onTextDelivered = { [weak self] result in
+            Task { @MainActor in self?.handleTextDelivered(result) }
         }
         link.onRemoteState = { phase in
             IMicLog.write("iphone.session", "remote state=\(phase)")
@@ -365,7 +392,7 @@ final class SessionModel: ObservableObject {
     }
 
     func beginListening() {
-        guard !link.clearPending, !spectrumStore.stringMotion.isClearing else { return }
+        guard !link.clearPending, !isResending, !spectrumStore.stringMotion.isClearing else { return }
         if isPreview {
             if phase == .listening {
                 endListening(cancelled: false)
@@ -532,6 +559,8 @@ final class SessionModel: ObservableObject {
         transcript = ""
         liveTranscript = ""
         pasted = false
+        lastResultCode = nil
+        lastResultCopiedOnMac = false
         target = nil
         message = nil
         copied = false
@@ -1020,6 +1049,8 @@ final class SessionModel: ObservableObject {
         transcript = ""
         liveTranscript = ""
         pasted = false
+        lastResultCode = nil
+        lastResultCopiedOnMac = false
         target = nil
         message = nil
         copied = false
@@ -1151,13 +1182,124 @@ final class SessionModel: ObservableObject {
         transcript = text
         self.message = nil
         pasted = message.pasted == true
+        lastResultCode = message.code
+        lastResultCopiedOnMac = message.copied == true
         target = message.target
         phase = .result
+        lastRecognitionResultID &+= 1
         copied = false
-        Haptics.shared.play(.result)
+        Haptics.shared.play(pasted ? .result : .warning)
+    }
+
+    @discardableResult
+    func deliverRetainedText(_ text: String, sendReturn: Bool) -> Bool {
+        let clean = text.trimmingCharacters(in: .whitespacesAndNewlines)
+        guard !clean.isEmpty, !isResending, phase != .listening, phase != .transcribing, !isUploading else {
+            return false
+        }
+        guard link.phase.isReady else {
+            showNotice(L10n.text("Connect to your Mac before resending"))
+            Haptics.shared.play(.warning)
+            return false
+        }
+        guard link.resendSupported else {
+            showNotice(LinkStatusText.text(code: "resend_unsupported", message: nil, fallback: L10n.text("Update VoxChord on your Mac to resend held text.")))
+            Haptics.shared.play(.warning)
+            return false
+        }
+        guard let seq = link.deliverText(clean, sendReturn: sendReturn) else { return false }
+        isResending = true
+        activeResendSeq = seq
+        activeResendText = clean
+        resendTimer?.invalidate()
+        let timer = Timer(timeInterval: 10, repeats: false) { [weak self] _ in
+            Task { @MainActor in
+                guard let self, self.isResending, self.activeResendSeq == seq else { return }
+                self.isResending = false
+                self.activeResendSeq = nil
+                self.resendTimer = nil
+                self.showNotice(L10n.text("Resend timed out. Text is still held on the string."))
+                Haptics.shared.play(.error)
+            }
+        }
+        resendTimer = timer
+        RunLoop.main.add(timer, forMode: .common)
+        Haptics.shared.play(.tap)
+        return true
+    }
+
+    private func handleTextDelivered(_ result: LinkMessage) {
+        guard isResending, let expectedSeq = activeResendSeq, result.seq == expectedSeq else { return }
+        resendTimer?.invalidate()
+        resendTimer = nil
+        isResending = false
+        activeResendSeq = nil
+        let delivered = result.pasted == true
+        let sentReturn = delivered && result.status == "applied" && result.action == "type_and_return"
+        let copiedOnMac = result.copied == true
+        pasted = delivered
+        target = result.target ?? target
+        lastResultCode = result.code
+        lastResultCopiedOnMac = copiedOnMac
+        if sentReturn {
+            transcript = ""
+            liveTranscript = ""
+            phase = .idle
+            showGestureNotice(result.target.map { L10n.text("Sent to %@", L10n.argument($0)) } ?? L10n.text("Launch text"))
+            Haptics.shared.play(.result)
+        } else if delivered {
+            transcript = activeResendText
+            phase = .result
+            if result.code == "return_disabled" {
+                showNotice(LinkStatusText.text(code: result.code, message: result.message, fallback: L10n.text("Text typed into your Mac. Return launch is turned off in Mac settings.")))
+            } else if result.code == "focus_lost" {
+                showNotice(L10n.text("Text typed, but focus changed before pressing Return."))
+            } else {
+                showGestureNotice(result.target.map { L10n.text("Typed into %@", L10n.argument($0)) } ?? L10n.text("Typed into your Mac"))
+            }
+            Haptics.shared.play(.result)
+        } else {
+            if transcript.isEmpty { transcript = activeResendText }
+            phase = .result
+            if result.code == "focus_lost" {
+                showNotice(copiedOnMac
+                    ? L10n.text("Still no text field · Copied to Mac clipboard & kept on string")
+                    : L10n.text("Still no text field · Text kept on string"))
+            } else {
+                showNotice(LinkStatusText.text(code: result.code, message: result.message, fallback: L10n.text("Could not type into your Mac. Text kept on string.")))
+            }
+            Haptics.shared.play(.error)
+        }
+        deliveryOutcomeCounter &+= 1
+        lastDeliveryOutcome = TextDeliveryOutcome(
+            id: deliveryOutcomeCounter,
+            pasted: delivered,
+            sentReturn: sentReturn,
+            target: result.target,
+            code: result.code,
+            message: result.message,
+            copiedOnMac: copiedOnMac
+        )
+    }
+
+    func clearHeldState() {
+        if !pasted && phase == .result {
+            transcript = ""
+            liveTranscript = ""
+            phase = .idle
+        }
+        lastResultCode = nil
+        lastResultCopiedOnMac = false
     }
 
     private func handleLinkLost() {
+        if isResending {
+            resendTimer?.invalidate()
+            resendTimer = nil
+            isResending = false
+            activeResendSeq = nil
+            showNotice(L10n.text("Disconnected from your Mac. Held text is still on the string."))
+        }
         guard phase == .listening || phase == .transcribing else { return }
         failActiveSession(L10n.text("Disconnected from your Mac. Local recognition text is kept."), cancelRemote: false)
     }
@@ -1219,6 +1361,8 @@ final class SessionModel: ObservableObject {
         transcript = ""
         liveTranscript = ""
         pasted = false
+        lastResultCode = nil
+        lastResultCopiedOnMac = false
         target = nil
         stopVisualInput(reset: true)
     }
@@ -1226,7 +1370,7 @@ final class SessionModel: ObservableObject {
     /// 中心弦手势：回车 / 删除 / 左右移动光标。Mac 端设置关闭时会忽略。
     @discardableResult
     func sendInput(_ action: String) -> Bool {
-        guard link.phase.isReady, phase != .listening, phase != .transcribing, !isUploading,
+        guard link.phase.isReady, phase != .listening, phase != .transcribing, !isUploading, !isResending,
               link.gestureReady, !link.clearPending else { return false }
         return link.sendInput(action)
     }
@@ -1242,9 +1386,10 @@ final class SessionModel: ObservableObject {
         }
     }
 
-    func copyTranscript() {
-        guard !transcript.isEmpty else { return }
-        UIPasteboard.general.string = transcript
+    func copyTranscript(_ explicitText: String? = nil) {
+        let value = explicitText ?? transcript
+        guard !value.isEmpty else { return }
+        UIPasteboard.general.string = value
         copied = true
         Haptics.shared.play(.copy)
         copiedTask?.cancel()
@@ -1305,6 +1450,15 @@ final class SessionModel: ObservableObject {
         case "transcribing":
             phase = .transcribing
             elapsed = 3.4
+            spectrumStore.reset()
+        case "held":
+            phase = .result
+            transcript = L10n.text("Turn today's discussion about interaction details into a one-page brief. Keep the rhythm of hold to speak, release to type.##b37bdbc1")
+            pasted = false
+            lastResultCode = "focus_lost"
+            lastResultCopiedOnMac = true
+            target = "Finder"
+            elapsed = 2.1
             spectrumStore.reset()
         case "result":
             phase = .result

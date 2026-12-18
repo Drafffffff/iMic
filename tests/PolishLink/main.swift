@@ -19,11 +19,25 @@ let directory = FileManager.default.temporaryDirectory.appendingPathComponent("i
 let store = PairingStore(directory: directory)
 store.overrideCode("246810")
 let server = LinkServer(store: store, port: port)
-let features = IMicLink.polishPreferencesFeature | IMicLink.polishOutputFeature | IMicLink.polishModesFeature
+let features = IMicLink.polishPreferencesFeature | IMicLink.polishOutputFeature | IMicLink.polishModesFeature | IMicLink.resendTextFeature
 var saved = LinkPolishPreferences(enabled: true, options: .default)
 var requests = 0
+var deliverRequests: [LinkMessage] = []
+var simulatedFocusAvailable = false
 server.onState = { state in
     if case .connected = state { server.send(.settings(features: features, polish: saved)) }
+}
+server.onMessage = { message in
+    guard message.t == "text.deliver", let seq = message.seq else { return }
+    deliverRequests.append(message)
+    let action = message.action ?? "type"
+    if !simulatedFocusAvailable {
+        server.send(.textDelivered(seq: seq, action: action, applied: false, pasted: false,
+                                   target: "Finder", code: "focus_lost", message: "No focus", copied: true))
+    } else {
+        server.send(.textDelivered(seq: seq, action: action, applied: true, pasted: true,
+                                   target: "Craft", copied: false))
+    }
 }
 server.onPolishPreferences = { requested, phoneFeatures in
     requests += 1
@@ -77,11 +91,42 @@ Task { @MainActor in
         try await until("Mac-side change reflected") { client.polishPreferences == saved }
         print("PASS Mac-side changes reflected on phone")
 
+        // End-to-end encrypted text.deliver / text.delivered (focus lost -> refill -> refill & send).
+        try require(client.resendSupported, "New Mac must advertise resendTextFeature")
+        var deliveredReplies: [LinkMessage] = []
+        client.onTextDelivered = { deliveredReplies.append($0) }
+
+        simulatedFocusAvailable = false
+        let seq1 = client.deliverText("焦点丢失保留的完整文本", sendReturn: false)
+        try require(seq1 != nil, "First resend must transmit")
+        try await until("focus-lost rejection received") { deliveredReplies.count == 1 && !client.resendPending }
+        try require(deliveredReplies[0].seq == seq1 && deliveredReplies[0].pasted == false
+                    && deliveredReplies[0].code == "focus_lost" && deliveredReplies[0].copied == true,
+                    "Focus-lost resend rejection preserves code and copied flag")
+        print("PASS encrypted text.deliver focus_lost rejection keeps text on phone")
+
+        simulatedFocusAvailable = true
+        let seq2 = client.deliverText("焦点丢失保留的完整文本", sendReturn: false)
+        try require(seq2 != nil, "Refill after focus returns must transmit")
+        try await until("refill applied received") { deliveredReplies.count == 2 && !client.resendPending }
+        try require(deliveredReplies[1].seq == seq2 && deliveredReplies[1].pasted == true
+                    && deliveredReplies[1].action == "type" && deliveredReplies[1].target == "Craft",
+                    "Refill succeeded over encrypted link")
+
+        let seq3 = client.deliverText("回到输入框重填并发送", sendReturn: true)
+        try require(seq3 != nil, "Refill & Send must transmit")
+        try await until("refill & send applied received") { deliveredReplies.count == 3 && !client.resendPending }
+        try require(deliveredReplies[2].seq == seq3 && deliveredReplies[2].pasted == true
+                    && deliveredReplies[2].action == "type_and_return" && deliveredReplies[2].target == "Craft",
+                    "Refill & Send succeeded over encrypted link")
+        print("PASS encrypted text.deliver refill and refill-and-send round-trip")
+
         server.send(.settings(features: IMicLink.polishPreferencesFeature | IMicLink.polishOutputFeature, polish: saved))
-        try await until("legacy Mac gated") { !client.polishPreferencesSupported }
+        try await until("legacy Mac gated") { !client.polishPreferencesSupported && !client.resendSupported }
         try require(!client.updatePolishPreferences(creative), "New preset was sent to a legacy Mac")
-        try require(requests == 2, "Unsupported save reached server")
-        print("PASS older Mac cannot receive unsupported new presets")
+        try require(client.deliverText("legacy blocked", sendReturn: false) == nil, "text.deliver must be gated for legacy Mac")
+        try require(requests == 2 && deliverRequests.count == 3, "Unsupported commands reached server")
+        print("PASS older Mac cannot receive unsupported new presets or text.deliver")
     } catch {
         fputs("FAIL \(error)\n", stderr)
         result = 1

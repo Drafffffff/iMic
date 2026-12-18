@@ -40,6 +40,7 @@
 "Alerts" = "提醒";
 "All modes" = "全部模式";
 "Allow" = "允许";
+"Allow Accessibility permission on your Mac to type automatically." = "请在 Mac 上开启辅助功能权限后再自动输入。";
 "Allow VoxChord in System Settings → General → Login Items." = "需要在「系统设置 → 通用 → 登录项」中允许。";
 "Allow VoxChord in System Settings → Privacy & Security → Screen Recording. Typing still works without permission." = "请在系统设置 → 隐私与安全性 → 屏幕录制中允许 VoxChord；未授权时仍正常输入。";
 "Allow VoxChord to find and connect to\ndevices on your local network?" = "允许 VoxChord 寻找并连接\n本地网络上的设备？";
@@ -55,7 +56,9 @@
 "Audio route recovery failed" = "音频通路恢复失败";
 "Audio transfer timed out. This input was canceled." = "音频传输超时，本次输入已取消";
 "Audio upload timed out. Local recognition text is kept. Copy it and retry." = "音频上传超时，已保留本机识别文字，可复制后重试";
+"Auto-copy to clipboard on focus loss" = "焦点丢失时自动复制到剪贴板";
 "Automatic typing" = "自动输入";
+"Automatic typing is turned off on your Mac." = "Mac 已关闭自动输入。";
 "Automatically loaded the Key configured on this Mac." = "已自动读取本机配置的 Key。";
 "Aww 🥺 still no reply? Poke poke~" = "呜呜🥺怎么还没回人家嘛？戳戳～";
 "Back" = "返回";
@@ -110,6 +113,7 @@
 "Clear all local waveforms?" = "清除所有本地波形？";
 "Clear all text history on this Mac?" = "清空这台 Mac 上的全部文本历史？";
 "Clear and natural. Keep the original voice and the mode's style." = "清楚自然，保留原来的口吻与模式风格。";
+"Clear held text" = "清空保留的文字";
 "Clear keeps the original lines. Phosphor adds glow. CRT adds a retro screen texture." = "清晰模式保留原始线条；荧光模式增加发光；CRT 加入复古屏幕纹理。";
 "Clear text field" = "清空输入框";
 "Clear waveforms" = "清除波形";
@@ -133,6 +137,7 @@
 "Connect to a computer" = "连接电脑";
 "Connect to a computer, %@, tap to switch Macs" = "连接电脑，%@，点击切换 Mac";
 "Connect to your Mac above. Previously confirmed preferences are shown for reference." = "请先在上方连接 Mac；上次确认的偏好仅供查看。";
+"Connect to your Mac before resending" = "请先连接 Mac 再重发";
 "Connect to your Mac before speaking" = "先连接 Mac，再开始说话";
 "Connected" = "连接成功";
 "Connected device" = "当前连接设备";
@@ -184,6 +189,7 @@
 "Could not save pairing information" = "无法保存配对信息";
 "Could not save the Key. Check disk permissions." = "无法保存 Key，请检查磁盘权限。";
 "Could not save the vocabulary" = "无法保存词库";
+"Could not type into your Mac. Text kept on string." = "未能写入 Mac，文字已保留在弦上。";
 "Could not verify typing · Full text kept" = "输入结果暂无法核验 · 完整文字已保留";
 "Couldn't hear clearly. Please try again." = "没有听清，再试一次";
 "Create your own Alibaba Cloud API Key. Recognition incurs a small usage fee." = "百炼 API Key 由你自己在阿里云申请，识别会产生少量费用。";
@@ -213,6 +219,7 @@
 "Disconnect and forget" = "断开并忘记";
 "Disconnect and forget this Mac?" = "断开并忘记这台 Mac？";
 "Disconnected" = "连接已断开";
+"Disconnected from your Mac. Held text is still on the string." = "与 Mac 断开连接，待重发文字仍保留在弦上。";
 "Disconnected from your Mac. Local recognition text is kept." = "与 Mac 的连接已断开，已保留本机识别文字";
 "Disconnected##40c61a41" = "连接断开";
 "Disconnected. Reconnect to confirm whether changes were saved." = "连接已断开，保存状态待重新连接确认。";
@@ -259,6 +266,8 @@
 "Finishing typing…" = "正在完成输入…";
 "Fixed arc" = "静止光弧";
 "Flowing arc" = "流动光弧";
+"Focus lost · Copied to clipboard" = "未检测到输入框 · 已存入剪贴板";
+"Focus lost · Text kept" = "未检测到输入框 · 已保留文字";
 "For overseas accounts, use Alibaba Cloud’s international site and create a Key in Singapore." = "海外账号请使用阿里云国际站，在新加坡地域创建 Key。";
 "For your first connection, enter the 6-digit pairing code shown on your Mac" = "首次连接需要输入 Mac 窗口中的 6 位配对码";
 "Foreground connection check timed out" = "前台存活检查超时";
@@ -280,6 +289,9 @@
 "Get the Mac app" = "获取 Mac 版";
 "Handshake required" = "请先握手";
 "Having trouble on your Mac?" = "在 Mac 上使用时遇到问题？";
+"Held on string · Reconnect to your Mac to resend" = "文字保留在弦上 · 重新连接 Mac 后即可重发";
+"Held on string · Update VoxChord on your Mac to resend" = "文字保留在弦上 · 更新 Mac 端 VoxChord 后可一键重发";
+"Held text cleared" = "已清空待重发文字";
 "Hide" = "隐藏";
 "Higher weight makes a term more likely; too high may replace similar-sounding words." = "权重越高，越容易识别出该词；过高可能把读音相近的词也替换掉。";
 "Highlight disabled. Text is still written once polish finishes. Original Model Studio text is kept if polish fails." = "已关闭扫光；仍等待润色结束后一次回写，失败保留百炼原文。";
@@ -405,11 +417,20 @@
 "No audio received" = "没有收到声音";
 "No automatic typing. Check the target and permissions." = "未自动输入，请检查目标位置与权限";
 "No available inputs" = "无可用输入设备";
+"No editable text field detected on your Mac. Text is kept on the string." = "Mac 未检测到可编辑输入框，完整文字已保留在弦上。";
+"No editable text field detected. Copied to Mac clipboard and kept on the string." = "未检测到输入框，已存入 Mac 剪贴板并保留在弦上。";
+"No editable text field was focused. The full text was copied to your clipboard and kept on your iPhone string for resending." = "未检测到可编辑输入框。完整文字已存入 Mac 剪贴板，同时保留在 iPhone 弦上供重发。";
+"No editable text field was focused. Your clipboard was left untouched, and the full text stays on your iPhone string for resending." = "未检测到可编辑输入框。未覆盖剪贴板，完整文字保留在 iPhone 弦上供切回输入框后重发。";
 "No history yet. Text from each recording is saved here, on this Mac only." = "暂无历史。每次录音的文字都会保存在这里，仅限这台 Mac。";
 "No iPhone paired yet" = "尚未配对 iPhone";
 "No input route" = "无输入路由";
 "No matches" = "没有匹配的记录";
 "No speech recognized" = "没有识别到语音";
+"No text field detected · Copied to Mac clipboard & held on string" = "未检测到输入框 · 已存入电脑剪贴板并保留在弦上";
+"No text field detected · Copied to clipboard" = "未检测到输入框 · 已存入剪贴板";
+"No text field detected · Held on iPhone" = "未检测到输入框 · 已保留在手机弦上";
+"No text field detected · Return to an input field to resend" = "未检测到输入框 · 切回输入框后可一键重发";
+"No text field detected · Text kept" = "未检测到输入框 · 已保留文字";
 "No waveform cache. Complete a real recording first, or provide the path to an exported JSON file." = "没有波形缓存。先完成一次真实录音，或指定导出的 JSON 文件路径。";
 "No waveforms yet. Hold the bar on the home screen to speak and release normally to keep a waveform. Canceled recordings are not saved." = "还没有可复看的波形。按住主页面横条说话，正常松手后会自动保留；取消的录音不会保存。";
 "Not allowed yet" = "尚未允许";
@@ -502,6 +523,8 @@
 "Pull down and release for Return" = "下拉回弹发送回车";
 "Pull down and release to launch" = "下拉松手发射";
 "Pull down and release to launch text" = "下拉松手发射文字";
+"Pull down and release to refill and send held text" = "下拉松手，将弦上文字重新填入 Mac 并发送";
+"Pull down and release to refill held text" = "下拉松手，将弦上文字重新填入 Mac";
 "Pull down for Return" = "下拉回车";
 "Pull the string all the way to the top to clear the current text" = "把弦一直拉到屏幕顶部，清空当前输入";
 "Pull the string down and release. It sends Return as it springs back." = "向下拉弦再松手，弹射时发送回车";
@@ -544,11 +567,15 @@
 "Recording too short. Please try again." = "录音太短，再说一次";
 "Recordings can be up to %@ minutes" = "单次录音最长 %@ 分钟";
 "Redo" = "重做";
+"Refill" = "填入";
+"Refill & Send" = "填入并发送";
 "Regenerate" = "重新生成";
 "Release on your iPhone to recognize. Slide up to cancel." = "在 iPhone 上松开会自动识别。上滑即可取消。";
 "Release to cancel" = "松开取消";
 "Release to delete one character · Keep pulling up to repeat" = "松手删除一字 · 保持上拉连续删除";
 "Release to launch your idea" = "松手弹射想法";
+"Release to refill and send to your Mac" = "松手重新填入并发送到 Mac";
+"Release to refill on your Mac" = "松手重新填入 Mac 输入框";
 "Release to send · Slide up to cancel" = "松开即发送 · 上滑取消";
 "Release to spring back · Launch text at the center line" = "松手回弹 · 过中线发射文字";
 "Release to submit" = "松开提交";
@@ -564,6 +591,7 @@
 "Replay progress" = "复看进度";
 "Required · Type recognized text into the active app." = "必需 · 把识别文字输入到当前应用。";
 "Requires macOS 14+ and Screen Recording permission. Locates text on this Mac without saving screenshots. Typing still works if location fails." = "需要 macOS 14+ 与屏幕录制权限。仅本机定位文字，不保存截图；定位失败仍正常输入。";
+"Resend timed out. Text is still held on the string." = "重发超时，文字仍安全保留在弦上。";
 "Retry connection" = "重试连接";
 "Retrying connection" = "连接重试";
 "Return" = "回车";
@@ -588,7 +616,11 @@
 "Send failed" = "发送失败";
 "Send incomplete. Reconnect to confirm whether changes were saved." = "发送未完成，保存状态待重新连接确认。";
 "Send the download link to my Mac" = "还没有，发送到我的 Mac";
+"Sending held text to your Mac…" = "正在将保留文字填入 Mac…";
 "Sending remaining audio…" = "正在发送剩余音频…";
+"Sending…" = "发送中…";
+"Sent to %@" = "已发送到 %@";
+"Sent · %@" = "已发送 · %@";
 "Set service address manually (Base URL, optional)" = "手动填写服务地址（Base URL，可选）";
 "Set the recognition model to %@" = "识别模型请设置为 %@";
 "Set the recognition model to qwen-audio-3.1-asr-flash-message" = "识别模型请设置为 qwen-audio-3.1-asr-flash-message";
@@ -623,6 +655,8 @@
 "Starting connection…" = "正在启动链路…";
 "Starts in the menu bar when you log in to your Mac." = "登录 Mac 后在菜单栏启动。";
 "Still no reply?! Is texting back really that hard?!" = "怎么还没回复我？！回个消息这么费劲吗？！";
+"Still no text field · Copied to Mac clipboard & kept on string" = "仍未检测到输入框 · 已存入 Mac 剪贴板并继续保留在弦上";
+"Still no text field · Text kept on string" = "仍未检测到输入框 · 文字继续保留在弦上";
 "String controls" = "弦控制";
 "String fully stretched" = "弦拉满";
 "String gestures" = "弦手势";
@@ -660,6 +694,8 @@
 "Text launch is disabled on your Mac" = "发射已在 Mac 关闭";
 "Text sent back to your iPhone" = "文字已回传到 iPhone";
 "Text typed into %@. You can also copy it to the clipboard." = "文字已填入 %@。也可以复制到剪贴板。";
+"Text typed into your Mac. Return launch is turned off in Mac settings." = "文字已填入 Mac，Mac 端未开启回车发送。";
+"Text typed, but focus changed before pressing Return." = "文字已填入，但发送回车前焦点发生变化，已跳过回车。";
 "The %@-minute recording limit was reached. Audio submitted automatically." = "已达到单次录音 %@ 分钟上限，已自动提交";
 "The DeepSeek provider requires an HTTPS address on api.deepseek.com" = "DeepSeek 官方来源只能使用 api.deepseek.com 的 HTTPS 地址";
 "The Key does not match this workspace address or lacks access. Paste the console's Base URL under Advanced options and use that workspace's own Key." = "Key 与业务空间地址不匹配或没有该空间权限。请在「高级选项」粘贴控制台给出的 Base URL，并使用该空间自己的 Key。";
@@ -701,6 +737,8 @@
 "Type recognized text into the active app" = "把识别好的文字输入到当前应用";
 "Typed" = "已输入";
 "Typed into %@" = "已填入 %@";
+"Typed into your Mac" = "已填入 Mac";
+"Typed · %@" = "已输入 · %@";
 "Typed · Craft" = "已输入 · Craft";
 "Typing in 3 seconds. Click the target text field." = "3 秒后输入，请点击目标文本框";
 "Typing permission has not taken effect" = "输入授权尚未生效";
@@ -713,6 +751,7 @@
 "Unsupported service address. Use an allowed Model Studio API Host (hostname only) or an HTTPS URL ending in /compatible-mode/v1 or /api/v1 (port 443). Plan addresses and other hosts are not supported." = "服务地址不受支持。请输入白名单内的百炼 API Host（裸主机名），或路径为 /compatible-mode/v1、/api/v1 的 HTTPS 地址（443 端口）。不支持套餐地址或其他主机。";
 "Up to 2,000 terms can be enabled" = "最多启用 2000 个词条";
 "Update VoxChord on your Mac to enable string controls" = "请更新 Mac 端启用弦控制";
+"Update VoxChord on your Mac to resend held text." = "请更新 Mac 端 VoxChord 以支持重发弦上文字。";
 "Update VoxChord on your Mac to set mode, tone, and output language from your phone." = "请更新 Mac 端 VoxChord，以支持模式、语气和输出语言设置。";
 "Uploading audio…" = "正在上传音频…";
 "Use Bluetooth when the local network is unavailable" = "局域网不可用时启用蓝牙兜底";
@@ -759,6 +798,7 @@
 "Waiting for your iPhone" = "等待 iPhone 连接";
 "Waveform replay" = "波形复看";
 "Weight" = "权重";
+"When no editable text field is focused, typing is skipped and the full text stays on your iPhone string for resending. Turn this on to also copy it to the Mac clipboard." = "未检测到可编辑输入框时会自动拦截输入，完整文字仍保留在 iPhone 弦上供重发；开启后同时自动存入 Mac 剪贴板。";
 "Why haven't you replied yet?" = "你怎么还没回复我？";
 "Will not start automatically when you log in to your Mac." = "关闭时不会在登录 Mac 后自动启动。";
 "You'll need to enter the pairing code again next time." = "下次连接需要重新输入配对码。";

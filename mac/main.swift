@@ -101,6 +101,7 @@ final class AppDelegate: NSObject, NSApplicationDelegate, NSWindowDelegate {
     var polishToneHint: NSTextField!
     var polishOutputPicker: NSPopUpButton!
     var livePreviewCheck: NSButton!
+    var autoCopyOnFocusLossCheck: NSButton!
     var polishSweepCheck: NSButton!
     var polishSweepHint: NSTextField!
     let polishEffect = TextPolishEffect()
@@ -177,6 +178,8 @@ final class AppDelegate: NSObject, NSApplicationDelegate, NSWindowDelegate {
     var targetIsTerminal = false
     var transcriptText = ""
     var lastInsertSucceeded = false
+    var lastInsertFailureCode: String?
+    var lastFocusLossCopied = false
     var inserting = false
     var connectedName: String?
     var pairingRequested = false
@@ -438,6 +441,8 @@ final class AppDelegate: NSObject, NSApplicationDelegate, NSWindowDelegate {
             }
         case "input":
             handleInput(message)
+        case "text.deliver":
+            handleDeliverText(message)
         case "preview":
             if livePreviewEnabled {
                 let text = message.text ?? ""
@@ -481,6 +486,7 @@ final class AppDelegate: NSObject, NSApplicationDelegate, NSWindowDelegate {
             | IMicLink.gestureControlFeature
             | IMicLink.polishOutputFeature
             | IMicLink.polishModesFeature
+            | IMicLink.resendTextFeature
     }
 
     private var polishPreferences: LinkPolishPreferences {
@@ -763,6 +769,8 @@ final class AppDelegate: NSObject, NSApplicationDelegate, NSWindowDelegate {
         transcriptText = ""
         lastLatencyMS = 0
         lastInsertSucceeded = false
+        lastInsertFailureCode = nil
+        lastFocusLossCopied = false
         targetPID = nil
         targetAppName = nil
         targetBundleID = nil
@@ -774,7 +782,7 @@ final class AppDelegate: NSObject, NSApplicationDelegate, NSWindowDelegate {
             targetBundleID = app.bundleIdentifier
         }
         if let targetPID { inputTarget = InputTarget.capture(pid: targetPID) }
-        targetIsTerminal = targetPID.map { InputTarget.looksLikeTerminal(pid: $0, element: inputTarget?.visualElement) } ?? false
+        targetIsTerminal = inputTarget?.isTerminal ?? false
         IMicLog.write("mac.session", "start session=\(session) implicit=\(implicit) target=\(targetAppName ?? "-") terminal=\(targetIsTerminal)")
         IMicLog.write("mac.input", "target pid=\(targetPID ?? -1) streaming=\(inputTarget?.allowsStreaming == true) mode=\(inputTarget?.mode.rawValue ?? "unavailable")")
         link.send(.state(session: session, phase: "listening"))
@@ -973,6 +981,8 @@ final class AppDelegate: NSObject, NSApplicationDelegate, NSWindowDelegate {
         transcriptText = ""
         lastLatencyMS = 0
         lastInsertSucceeded = false
+        lastInsertFailureCode = nil
+        lastFocusLossCopied = false
         targetPID = nil
         targetAppName = nil
         targetBundleID = nil
@@ -987,7 +997,7 @@ final class AppDelegate: NSObject, NSApplicationDelegate, NSWindowDelegate {
             targetBundleID = app.bundleIdentifier
         }
         if let targetPID { inputTarget = InputTarget.capture(pid: targetPID) }
-        targetIsTerminal = targetPID.map { InputTarget.looksLikeTerminal(pid: $0, element: inputTarget?.visualElement) } ?? false
+        targetIsTerminal = inputTarget?.isTerminal ?? false
         IMicLog.write("mac.external", "intake session=\(session) source=\(request.source ?? "-") chars=\(raw.count) target=\(targetAppName ?? "-")")
         sendGestureState()
         if voiceSendCommandEnabled, VoiceSendCommand.matches(raw) {
@@ -1284,6 +1294,9 @@ final class AppDelegate: NSObject, NSApplicationDelegate, NSWindowDelegate {
         let clean = text.trimmingCharacters(in: .whitespacesAndNewlines)
         let target = targetAppName
         var pasted = false
+        var failureCode: String?
+        var failureMessage: String?
+        var copiedToClipboard: Bool?
         if !clean.isEmpty, automatic.state == .on, !disableInput {
             if !inserting {
                 // Final delivery owns a fresh confirmation window; time spent
@@ -1298,12 +1311,38 @@ final class AppDelegate: NSObject, NSApplicationDelegate, NSWindowDelegate {
                 return
             }
             pasted = result
+            if !pasted {
+                if lastInsertFailureCode == "permission_required" {
+                    failureCode = "permission_required"
+                    failureMessage = L10n.text("Allow Accessibility permission on your Mac to type automatically.")
+                    lastFocusLossCopied = false
+                    copiedToClipboard = false
+                } else {
+                    let copied = applyFocusLossRetention(text: clean)
+                    failureCode = "focus_lost"
+                    failureMessage = copied
+                        ? L10n.text("No editable text field detected. Copied to Mac clipboard and kept on the string.")
+                        : L10n.text("No editable text field detected on your Mac. Text is kept on the string.")
+                    copiedToClipboard = copied
+                    lastInsertFailureCode = "focus_lost"
+                }
+            } else {
+                lastInsertFailureCode = nil
+                lastFocusLossCopied = false
+            }
         } else if !clean.isEmpty {
+            failureCode = "auto_typing_off"
+            failureMessage = L10n.text("Automatic typing is turned off on your Mac.")
+            lastInsertFailureCode = "auto_typing_off"
+            lastFocusLossCopied = false
+            copiedToClipboard = false
             setStatus(L10n.text("Recognition complete"))
         } else {
+            lastInsertFailureCode = nil
+            lastFocusLossCopied = false
             setStatus(L10n.text("No speech recognized"))
         }
-        IMicLog.write("mac.session", "finish session=\(session) chars=\(clean.count) latency_ms=\(Int(latency)) pasted=\(pasted) frames=\(frames) samples=\(samples)")
+        IMicLog.write("mac.session", "finish session=\(session) chars=\(clean.count) latency_ms=\(Int(latency)) pasted=\(pasted) code=\(failureCode ?? "-") copied=\(copiedToClipboard ?? false) frames=\(frames) samples=\(samples)")
         let rawOriginal = recognitionFinalReceived ? confirmedTranscript : clean
         recordHistory(original: rawOriginal, final: clean,
                       outcome: pasted ? .typed : .kept)
@@ -1344,7 +1383,10 @@ final class AppDelegate: NSObject, NSApplicationDelegate, NSWindowDelegate {
                 text: clean,
                 latency: latency,
                 pasted: pasted,
-                target: target
+                target: target,
+                code: failureCode,
+                message: failureMessage,
+                copied: copiedToClipboard
             ))
         }
         sendGestureState()
@@ -1463,6 +1505,179 @@ final class AppDelegate: NSObject, NSApplicationDelegate, NSWindowDelegate {
 
     func inputAllowed() -> Bool { inputPermissionState().allowed }
 
+    private func applyFocusLossRetention(text: String) -> Bool {
+        let copied = FocusLossClipboardPolicy.backupIfEnabled(text, defaults: MacPreferences.defaults)
+        lastFocusLossCopied = copied
+        if copied {
+            setStatus(L10n.text("No text field detected · Copied to clipboard"))
+        } else {
+            setStatus(L10n.text("No text field detected · Held on iPhone"))
+        }
+        IMicLog.write("mac.input", "focus_lost retained chars=\(text.count) clipboard_backup=\(copied)")
+        return copied
+    }
+
+    private func postReturnKey(to pid: pid_t) -> Bool {
+        guard let source = CGEventSource(stateID: .privateState),
+              let down = CGEvent(keyboardEventSource: source, virtualKey: 36, keyDown: true),
+              let up = CGEvent(keyboardEventSource: source, virtualKey: 36, keyDown: false) else {
+            return false
+        }
+        down.setIntegerValueField(.eventSourceUserData, value: InputTarget.keyboardEventTag)
+        up.setIntegerValueField(.eventSourceUserData, value: InputTarget.keyboardEventTag)
+        down.flags = []
+        up.flags = []
+        down.postToPid(pid)
+        up.postToPid(pid)
+        return true
+    }
+
+    private func handleDeliverText(_ message: LinkMessage) {
+        guard let seq = message.seq, seq >= 0 else { return }
+        let clean = (message.text ?? "").trimmingCharacters(in: .whitespacesAndNewlines)
+        let action = message.action ?? "type"
+        guard !clean.isEmpty, action == "type" || action == "type_and_return" else { return }
+        guard currentSession == nil, !inserting, !clearingInput, !polishEffect.blocksGestures else {
+            link.send(.textDelivered(
+                seq: seq, action: action, applied: false, pasted: false,
+                code: "busy", message: L10n.text("Your Mac is still processing. Please retry shortly."), copied: false
+            ))
+            return
+        }
+        guard !disableInput else {
+            link.send(.textDelivered(
+                seq: seq, action: action, applied: false, pasted: false,
+                code: "auto_typing_off", message: L10n.text("Automatic typing is turned off on your Mac."), copied: false
+            ))
+            return
+        }
+        guard inputAllowed() else {
+            refreshInputPermission()
+            link.send(.textDelivered(
+                seq: seq, action: action, applied: false, pasted: false,
+                code: "permission_required", message: L10n.text("Allow Accessibility permission on your Mac to type automatically."), copied: false
+            ))
+            return
+        }
+        guard let front = NSWorkspace.shared.frontmostApplication, front.processIdentifier != getpid() else {
+            let copied = applyFocusLossRetention(text: clean)
+            transcriptText = clean
+            lastInsertSucceeded = false
+            lastInsertFailureCode = "focus_lost"
+            refreshUI()
+            link.send(.textDelivered(
+                seq: seq, action: action, applied: false, pasted: false,
+                code: "focus_lost",
+                message: copied
+                    ? L10n.text("No editable text field detected. Copied to Mac clipboard and kept on the string.")
+                    : L10n.text("No editable text field detected on your Mac. Text is kept on the string."),
+                copied: copied
+            ))
+            return
+        }
+        let freshTarget = InputTarget.capture(pid: front.processIdentifier)
+        if case .focusLost(let reason) = freshTarget.currentFocusDecision() {
+            IMicLog.write("mac.input", "text.deliver blocked seq=\(seq) reason=\(reason) app=\(front.localizedName ?? "-")")
+            let copied = applyFocusLossRetention(text: clean)
+            targetPID = front.processIdentifier
+            targetAppName = front.localizedName
+            targetBundleID = front.bundleIdentifier
+            transcriptText = clean
+            lastInsertSucceeded = false
+            lastInsertFailureCode = "focus_lost"
+            refreshUI()
+            link.send(.textDelivered(
+                seq: seq, action: action, applied: false, pasted: false,
+                target: front.localizedName, code: "focus_lost",
+                message: copied
+                    ? L10n.text("No editable text field detected. Copied to Mac clipboard and kept on the string.")
+                    : L10n.text("No editable text field detected on your Mac. Text is kept on the string."),
+                copied: copied
+            ))
+            return
+        }
+        targetPID = front.processIdentifier
+        targetAppName = front.localizedName
+        targetBundleID = front.bundleIdentifier
+        inputTarget = freshTarget
+        targetIsTerminal = freshTarget.isTerminal
+        committedInputText = ""
+        liveInputBlocked = false
+        inputMismatchSince = nil
+        lastInsertFailureCode = nil
+        lastFocusLossCopied = false
+        inserting = true
+        sendGestureState()
+        completeDeliverText(seq: seq, text: clean, action: action, pid: front.processIdentifier, targetName: front.localizedName)
+    }
+
+    private func completeDeliverText(seq: Int, text: String, action: String, pid: pid_t, targetName: String?) {
+        guard inserting, currentSession == nil else { return }
+        guard let pasted = insert(text) else {
+            scheduleInput { [weak self] in
+                self?.completeDeliverText(seq: seq, text: text, action: action, pid: pid, targetName: targetName)
+            }
+            return
+        }
+        let capturedTarget = inputTarget
+        inserting = false
+        inputTarget = nil
+        transcriptText = text
+        lastInsertSucceeded = pasted
+        if !pasted {
+            let isPermission = lastInsertFailureCode == "permission_required"
+            let copied = isPermission ? false : applyFocusLossRetention(text: text)
+            lastInsertFailureCode = isPermission ? "permission_required" : "focus_lost"
+            sendGestureState()
+            link.send(.textDelivered(
+                seq: seq, action: action, applied: false, pasted: false,
+                target: targetName,
+                code: lastInsertFailureCode,
+                message: isPermission
+                    ? L10n.text("Allow Accessibility permission on your Mac to type automatically.")
+                    : (copied
+                        ? L10n.text("No editable text field detected. Copied to Mac clipboard and kept on the string.")
+                        : L10n.text("No editable text field detected on your Mac. Text is kept on the string.")),
+                copied: copied
+            ))
+            refreshUI()
+            updateStatusBar()
+            presentPendingPairRequestIfNeeded()
+            return
+        }
+        lastInsertFailureCode = nil
+        lastFocusLossCopied = false
+        recordHistory(original: text, final: text, outcome: .typed)
+        var finalAction = "type"
+        var resultCode: String? = nil
+        var resultMessage: String? = nil
+        if action == "type_and_return" {
+            if !snapReturnEnabled {
+                resultCode = "return_disabled"
+                resultMessage = L10n.text("Text typed into your Mac. Return launch is turned off in Mac settings.")
+            } else if capturedTarget?.hasUserIntervened == false,
+                      NSWorkspace.shared.frontmostApplication?.processIdentifier == pid,
+                      postReturnKey(to: pid) {
+                finalAction = "type_and_return"
+                setStatus(L10n.text("Sent · %@", L10n.argument(targetName ?? L10n.text("the active app"))), transient: true)
+            } else {
+                resultCode = "focus_lost"
+                resultMessage = L10n.text("Text typed, but focus changed before pressing Return.")
+            }
+        } else {
+            setStatus(L10n.text("Typed · %@", L10n.argument(targetName ?? L10n.text("the active app"))), transient: true)
+        }
+        IMicLog.write("mac.input", "text.deliver complete seq=\(seq) action=\(finalAction) pasted=true app=\(targetName ?? "-")")
+        sendGestureState()
+        link.send(.textDelivered(
+            seq: seq, action: finalAction, applied: true, pasted: true,
+            target: targetName, code: resultCode, message: resultMessage, copied: false
+        ))
+        refreshUI()
+        updateStatusBar()
+        presentPendingPairRequestIfNeeded()
+    }
+
     /// nil means the target's asynchronous AX snapshot has not settled yet.
     /// Callers must wait before another revision or reporting final delivery.
     func insert(_ text: String) -> Bool? {
@@ -1470,10 +1685,12 @@ final class AppDelegate: NSObject, NSApplicationDelegate, NSWindowDelegate {
         // passes here; the copyable transcript keeps its original line breaks.
         let text = TypedTextSafety.sanitize(text, terminal: targetIsTerminal)
         guard !liveInputBlocked else {
+            lastInsertFailureCode = "focus_lost"
             setStatus(L10n.text("Input position changed · Text kept"))
             return false
         }
         guard inputAllowed() else {
+            lastInsertFailureCode = "permission_required"
             refreshInputPermission()
             setStatus(L10n.text("Text kept · Allow automatic typing"))
             return false
@@ -1482,6 +1699,7 @@ final class AppDelegate: NSObject, NSApplicationDelegate, NSWindowDelegate {
               NSWorkspace.shared.frontmostApplication?.processIdentifier == pid
         else {
             liveInputBlocked = true
+            lastInsertFailureCode = "focus_lost"
             setStatus(L10n.text("Active app changed · Text kept"))
             return false
         }
@@ -1493,8 +1711,16 @@ final class AppDelegate: NSObject, NSApplicationDelegate, NSWindowDelegate {
             inputMismatchSince = nil
         case .blocked:
             liveInputBlocked = true
+            lastInsertFailureCode = "focus_lost"
             setStatus(L10n.text("Could not verify typing · Full text kept"))
             IMicLog.write("mac.input", "AX write unresolved; no automatic replay")
+            return false
+        }
+        if let inputTarget, case .focusLost(let reason) = inputTarget.currentFocusDecision() {
+            liveInputBlocked = true
+            lastInsertFailureCode = "focus_lost"
+            setStatus(L10n.text("No text field detected · Text kept"))
+            IMicLog.write("mac.input", "focus lost before typing reason=\(reason)")
             return false
         }
         if !committedInputText.isEmpty, let inputTarget, inputTarget.allowsStreaming {
@@ -1503,6 +1729,7 @@ final class AppDelegate: NSObject, NSApplicationDelegate, NSWindowDelegate {
                 inputMismatchSince = nil
             case .interrupted(let reason):
                 liveInputBlocked = true
+                lastInsertFailureCode = "focus_lost"
                 setStatus(L10n.text("Input position changed · Text kept"))
                 IMicLog.write("mac.input", "revision interrupted reason=\(reason)")
                 return false
@@ -1517,6 +1744,7 @@ final class AppDelegate: NSObject, NSApplicationDelegate, NSWindowDelegate {
                         IMicLog.write("mac.input", "mode=keyboard_compatibility reason=range_timeout details=\(reason)")
                         return insert(text)
                     }
+                    lastInsertFailureCode = "focus_lost"
                     setStatus(L10n.text("Input range not synchronized yet · Text kept"))
                     IMicLog.write("mac.input", "target confirmation timed out recoverable=true reason=\(reason)")
                     return false
@@ -1527,6 +1755,7 @@ final class AppDelegate: NSObject, NSApplicationDelegate, NSWindowDelegate {
         if text != committedInputText {
             guard let inputTarget else {
                 liveInputBlocked = true
+                lastInsertFailureCode = "focus_lost"
                 setStatus(L10n.text("Could not confirm input position · Text kept"))
                 return false
             }
@@ -1552,6 +1781,7 @@ final class AppDelegate: NSObject, NSApplicationDelegate, NSWindowDelegate {
             }
             guard succeeded else {
                 liveInputBlocked = true
+                lastInsertFailureCode = "focus_lost"
                 setStatus(L10n.text("Input range changed · Existing content untouched, result kept"))
                 IMicLog.write("mac.input", "revision blocked: field, caret or owned range could not be verified")
                 return false
@@ -1563,6 +1793,7 @@ final class AppDelegate: NSObject, NSApplicationDelegate, NSWindowDelegate {
                 return nil
             }
         }
+        lastInsertFailureCode = nil
         if currentSession == nil || recognitionFinalReceived {
             let verb = inputTarget?.requiresConfirmation == true ? L10n.text("Typed") : L10n.text("Delivered")
             setStatus(L10n.text("%@ · %@", L10n.argument(verb), L10n.argument(targetAppName ?? L10n.text("the active app"))))
@@ -1838,6 +2069,12 @@ final class AppDelegate: NSObject, NSApplicationDelegate, NSWindowDelegate {
         MacPreferences.defaults.set(livePreviewCheck.state == .on, forKey: "livePreview")
         IMicLog.write("mac.settings", "livePreview=\(livePreviewCheck.state == .on)")
         sendFeatureSettings()
+    }
+
+    @objc func toggleAutoCopyOnFocusLoss() {
+        let enabled = autoCopyOnFocusLossCheck.state == .on
+        FocusLossClipboardPolicy.setEnabled(enabled, defaults: MacPreferences.defaults)
+        IMicLog.write("mac.settings", "autoCopyOnFocusLoss=\(enabled)")
     }
 
     @objc func togglePolishSweep() {

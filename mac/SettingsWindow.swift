@@ -195,7 +195,14 @@ final class SettingsWindowCoordinator: NSObject, NSWindowDelegate {
         app.automatic.target = app; app.automatic.action = #selector(AppDelegate.toggleAutoInput)
         app.automatic.contentTintColor = nil; app.automatic.setAccessibilityLabel(app.automatic.title)
         app.livePreviewCheck = app.checkbox(L10n.text("Live preview and incremental typing"), #selector(AppDelegate.toggleLivePreview), key: "livePreview", defaultValue: true)
-        let input = column([app.automatic, app.livePreviewCheck,
+        app.autoCopyOnFocusLossCheck = app.checkbox(
+            L10n.text("Auto-copy to clipboard on focus loss"),
+            #selector(AppDelegate.toggleAutoCopyOnFocusLoss),
+            key: FocusLossClipboardPolicy.preferenceKey,
+            defaultValue: FocusLossClipboardPolicy.defaultEnabled
+        )
+        let input = column([app.automatic, app.livePreviewCheck, app.autoCopyOnFocusLossCheck,
+            note(L10n.text("When no editable text field is focused, typing is skipped and the full text stays on your iPhone string for resending. Turn this on to also copy it to the Mac clipboard.")),
             note(L10n.text("Some editors use keyboard compatibility mode, which may duplicate or delete text by mistake. Keypresses, clicks, or app switches stop automatic revisions for this session."))], spacing: 9)
         loginCheck = NSButton(checkboxWithTitle: L10n.text("Launch at login"), target: self, action: #selector(toggleLogin))
         loginCheck.setAccessibilityLabel(loginCheck.title)

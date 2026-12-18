@@ -891,3 +891,107 @@ final class VoiceSendCommandTests: XCTestCase {
         XCTAssertFalse(VoiceSendCommand.matches("发送消息给张三"))
     }
 }
+
+final class FocusLossAndResendProtocolTests: XCTestCase {
+    func testResendFeatureBitDoesNotCollideWithExistingCapabilities() {
+        let existing = 0b1111
+            | IMicLink.polishPreferencesFeature
+            | IMicLink.gestureControlFeature
+            | IMicLink.polishOutputFeature
+            | IMicLink.polishModesFeature
+        XCTAssertEqual(existing & IMicLink.resendTextFeature, 0)
+        XCTAssertEqual(IMicLink.resendTextFeature, 1 << 8)
+    }
+
+    func testResultMessageBackwardCompatibilityWithOptionalFocusLossFields() throws {
+        // New Mac -> new iPhone: carries focus_lost code, message, and clipboard backup flag.
+        let focusLost = LinkMessage.result(
+            session: 42,
+            text: "完整保留的识别文字",
+            latency: 185,
+            pasted: false,
+            target: "Finder",
+            code: "focus_lost",
+            message: "No editable text field detected.",
+            copied: true
+        )
+        let encoded = try focusLost.encoded()
+        let decoded = try LinkMessage.decode(encoded)
+        XCTAssertEqual(decoded, focusLost)
+        XCTAssertEqual(decoded.pasted, false)
+        XCTAssertEqual(decoded.text, "完整保留的识别文字")
+        XCTAssertEqual(decoded.code, "focus_lost")
+        XCTAssertEqual(decoded.copied, true)
+
+        // Legacy Mac -> new iPhone: no code, message, or copied fields.
+        let legacyPayload = #"{"t":"result","session":7,"text":"旧端返回","latency":120,"pasted":false,"target":"Safari"}"#
+        let legacyDecoded = try LinkMessage.decode(Data(legacyPayload.utf8))
+        XCTAssertEqual(legacyDecoded.t, "result")
+        XCTAssertEqual(legacyDecoded.session, 7)
+        XCTAssertEqual(legacyDecoded.text, "旧端返回")
+        XCTAssertEqual(legacyDecoded.pasted, false)
+        XCTAssertNil(legacyDecoded.code)
+        XCTAssertNil(legacyDecoded.copied)
+
+        // Default factory signature keeps legacy optional fields nil.
+        let normal = LinkMessage.result(session: 1, text: "hello", latency: 50, pasted: true, target: "Notes")
+        let normalObject = try JSONSerialization.jsonObject(with: normal.encoded()) as! [String: Any]
+        XCTAssertNil(normalObject["code"])
+        XCTAssertNil(normalObject["copied"])
+    }
+
+    func testTextDeliverAndDeliveredRoundTripAndValidation() throws {
+        for action in ["type", "type_and_return"] {
+            let deliver = LinkMessage.textDeliver(seq: 5, text: "切回输入框后重发这段话", action: action)
+            XCTAssertEqual(try LinkMessage.decode(deliver.encoded()), deliver)
+
+            let applied = LinkMessage.textDelivered(
+                seq: 5, action: action, applied: true, pasted: true, target: "Craft", copied: false
+            )
+            XCTAssertEqual(try LinkMessage.decode(applied.encoded()), applied)
+
+            let rejected = LinkMessage.textDelivered(
+                seq: 5, action: action, applied: false, pasted: false,
+                target: "Finder", code: "focus_lost", message: "Focus lost", copied: true
+            )
+            XCTAssertEqual(try LinkMessage.decode(rejected.encoded()), rejected)
+        }
+
+        // Omitted action defaults safely on both messages.
+        let minimalDeliver = try LinkMessage.decode(Data(#"{"t":"text.deliver","seq":0,"text":"hello"}"#.utf8))
+        XCTAssertEqual(minimalDeliver.seq, 0)
+        XCTAssertEqual(minimalDeliver.text, "hello")
+        let minimalDelivered = try LinkMessage.decode(Data(#"{"t":"text.delivered","seq":0,"status":"applied","pasted":true}"#.utf8))
+        XCTAssertEqual(minimalDelivered.pasted, true)
+
+        // Malformed payloads must be rejected cleanly.
+        let invalidPayloads = [
+            #"{"t":"text.deliver","text":"missing seq"}"#,
+            #"{"t":"text.deliver","seq":-1,"text":"negative seq"}"#,
+            #"{"t":"text.deliver","seq":1,"text":"   "}"#,
+            #"{"t":"text.deliver","seq":1}"#,
+            #"{"t":"text.deliver","seq":1,"text":"hi","action":"clear"}"#,
+            #"{"t":"text.delivered","status":"applied","pasted":true}"#,
+            #"{"t":"text.delivered","seq":-1,"status":"applied","pasted":true}"#,
+            #"{"t":"text.delivered","seq":1,"status":"unknown","pasted":true}"#,
+            #"{"t":"text.delivered","seq":1,"status":"applied"}"#,
+            #"{"t":"text.delivered","seq":1,"status":"applied","pasted":true,"action":"delete"}"#
+        ]
+        for invalid in invalidPayloads {
+            XCTAssertThrowsError(try LinkMessage.decode(Data(invalid.utf8)), invalid) { error in
+                XCTAssertEqual(error as? LinkError, .decodingFailed)
+            }
+        }
+    }
+
+    func testFocusLossStatusCodesTranslateLocally() {
+        for code in ["focus_lost", "focus_lost_copied", "permission_required", "auto_typing_off", "return_disabled", "resend_unsupported"] {
+            let key = LinkStatusText.keys[code]
+            XCTAssertNotNil(key, "Missing LinkStatusText key for \(code)")
+            XCTAssertEqual(
+                LinkStatusText.text(code: code, message: "remote fallback", fallback: "fallback"),
+                L10n.text(key!)
+            )
+        }
+    }
+}

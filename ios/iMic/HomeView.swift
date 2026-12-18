@@ -42,10 +42,22 @@ struct HomeView: View {
 
     private var stringMotion: StringMotionStore { session.spectrumStore.stringMotion }
     private var canUseString: Bool {
-        (linkReady && link.gestureSupported && link.gestureReady && !link.clearPending)
-            && session.phase != .listening && session.phase != .transcribing && !session.isUploading
+        (linkReady && link.gestureSupported && link.gestureReady && !link.clearPending && !link.resendPending)
+            && session.phase != .listening && session.phase != .transcribing && !session.isUploading && !session.isResending
             && scenePhase == .active && !showPairing && !showResult && !showDevices
             && !showMicrophoneTest && !showMacDownload
+    }
+
+    private var showHeldActionBar: Bool {
+        receiver.hasPendingResend
+            && session.phase != .listening
+            && session.phase != .transcribing
+            && !macFinishing
+            && !showResult
+    }
+
+    private var displayedResultText: String {
+        receiver.hasPendingResend ? receiver.pendingResendText : session.transcript
     }
 
     /// First run: no Mac paired or nearby yet. Point to the website instead of a tutorial.
@@ -130,7 +142,7 @@ struct HomeView: View {
                             if !receiver.unifiedAvailable {
                             TorusView(store: session.spectrumStore, dimmed: session.phase == .idle && !canRecordNow,
                                       instrumentHUD: true,
-                                      channelLabel: linkReady ? "CH 01" : (canRecordNow ? "BUFFER" : "NO LINK"),
+                                      channelLabel: receiver.hasPendingResend ? "HELD" : (linkReady ? "CH 01" : (canRecordNow ? "BUFFER" : "NO LINK")),
                                       viewportFrame: proxy[torus])
                             }
                             ReceiverFlowView(store: receiver, spectrum: session.spectrumStore,
@@ -157,6 +169,15 @@ struct HomeView: View {
                 }
                 .ignoresSafeArea()
             }
+            .overlay(alignment: .bottom) {
+                if showHeldActionBar {
+                    heldResendBar
+                        .padding(.horizontal, contentInset)
+                        .padding(.bottom, 128)
+                        .transition(.opacity.combined(with: .move(edge: .bottom)))
+                }
+            }
+            .animation(.easeOut(duration: 0.2), value: showHeldActionBar)
         }
         .toolbar(.hidden, for: .navigationBar)
         .navigationDestination(isPresented: $showDevices) {
@@ -185,12 +206,17 @@ struct HomeView: View {
             warmUpSounds()
             stringMotion.reduceMotion = reduceMotion
             stringMotion.onFireReturn = { [weak session = session, weak link = link, weak receiver = receiver] in
-                guard let session, let link, link.phase.isReady,
-                      session.snapReturnEnabled, !showPairing, !showResult, !showDevices,
-                      UIApplication.shared.applicationState == .active,
-                      session.sendInput("return") else { return false }
+                guard let session, let link, let receiver, link.phase.isReady,
+                      !showPairing, !showResult, !showDevices,
+                      UIApplication.shared.applicationState == .active else { return false }
+                // Held text has not been written to Mac yet: never send a bare Return.
+                // Atomically redeliver the held text (and optionally press Return after typing).
+                if receiver.hasPendingResend {
+                    return session.deliverRetainedText(receiver.pendingResendText, sendReturn: session.snapReturnEnabled)
+                }
+                guard session.snapReturnEnabled, session.sendInput("return") else { return false }
                 session.showGestureNotice(L10n.text("Launch text"))
-                receiver?.fire()
+                receiver.fire()
                 loadSpent = true
                 return true
             }
@@ -210,6 +236,10 @@ struct HomeView: View {
             #if DEBUG
             if ProcessInfo.processInfo.arguments.contains("--ui-preview=pairing") {
                 DispatchQueue.main.asyncAfter(deadline: .now() + 0.5) { showPairing = true }
+            }
+            if ProcessInfo.processInfo.arguments.contains("--ui-preview=held"), !session.transcript.isEmpty {
+                receiver.beginUtterance()
+                receiver.retainUtterance(text: session.transcript)
             }
             if ProcessInfo.processInfo.arguments.contains("--show-result") {
                 DispatchQueue.main.asyncAfter(deadline: .now() + 0.35) { showResult = true }
@@ -357,22 +387,37 @@ struct HomeView: View {
                 loadSpent = false
                 receiver.beginUtterance()
                 showResult = false
-            case .result:
-                if session.pasted {
-                    receiver.commitUtterance()
-                } else {
-                    // Mac 未实际向目标应用输入文字（例如前台应用已切换）：回滚本轮预览光点，不武装回车。
-                    receiver.rollbackUtterance()
-                }
             case .idle, .error:
-                // 取消、过短或识别失败：仅回滚本轮未提交光点，保留此前已投递且未弹射的光点。
+                // 取消、过短或识别失败：仅回滚本轮未提交光点，保留此前已投递或待重发的光点。
                 receiver.rollbackUtterance()
                 if phase == .idle { showResult = false }
-            case .transcribing:
+            case .result, .transcribing:
                 break
             }
             if phase != .listening && !pressing && !session.isRecordingRequested {
                 interactionStart = false
+            }
+        }
+        .onChange(of: session.lastRecognitionResultID) { _, _ in
+            guard session.phase == .result else { return }
+            if session.pasted {
+                receiver.commitUtterance()
+            } else if session.shouldRetainUnpastedResult {
+                // 电脑端焦点丢失未写入：保留完整文本与光点在弦上等待重发，不武装孤立回车。
+                receiver.retainUtterance(text: session.transcript)
+            } else {
+                receiver.rollbackUtterance()
+            }
+        }
+        .onChange(of: session.lastDeliveryOutcome) { _, outcome in
+            guard let outcome else { return }
+            if outcome.sentReturn {
+                receiver.fire()
+                loadSpent = true
+                showResult = false
+            } else if outcome.pasted {
+                receiver.promotePendingResendToCommitted()
+                loadSpent = false
             }
         }
         .onChange(of: stringReady) { _, ready in
@@ -452,7 +497,7 @@ struct HomeView: View {
         let width=max(1,size.width-contentInset*2)
         return PhosphorArtworkState(size:size,content:content,torus:torus,
             connection:connectionLabel,connectionColor:connectionColor,
-            channel:linkReady ? "CH 01" : (canRecordNow ? "BUFFER" : "NO LINK"),
+            channel:receiver.hasPendingResend ? "HELD" : (linkReady ? "CH 01" : (canRecordNow ? "BUFFER" : "NO LINK")),
             status:statusWord,statusLine:statusLine,statusCell:statusCell(width:width),statusColor:statusColor,
             barLabel:barLabel,barCell:barCell(width:width),barFill:barFill,barText:barTextColor,
             canRecord:canRecordNow,listening:session.phase == .listening,
@@ -531,6 +576,81 @@ struct HomeView: View {
         needsMacApp ? L10n.text("Mac app: %@", L10n.argument(SiteLinks.display)) + "  ›" : nil
     }
 
+    // MARK: - Held Resend Bar
+
+    private var heldResendBar: some View {
+        let canResend = linkReady && link.resendSupported && !session.isResending && !link.resendPending
+        return HStack(spacing: 8) {
+            HStack(spacing: 5) {
+                Rectangle().fill(Theme.orange).frame(width: 4, height: 4)
+                HUDLabel(
+                    text: receiver.pendingResendCount > 1 ? "HELD ×\(receiver.pendingResendCount)" : "HELD",
+                    color: Theme.orange
+                )
+            }
+            Spacer(minLength: 4)
+            Button {
+                _ = session.deliverRetainedText(receiver.pendingResendText, sendReturn: false)
+            } label: {
+                Text(session.isResending ? L10n.text("Sending…") : L10n.text("Refill"))
+                    .font(.system(size: 11, weight: .medium))
+                    .foregroundStyle(canResend ? Theme.ivory : Theme.muted)
+                    .padding(.horizontal, 10)
+                    .padding(.vertical, 6)
+                    .overlay(Rectangle().stroke(canResend ? Theme.line : Theme.line.opacity(0.5), lineWidth: 1))
+            }
+            .buttonStyle(.plain)
+            .disabled(!canResend)
+            .accessibilityIdentifier("home.held.refill")
+
+            if session.snapReturnEnabled {
+                Button {
+                    _ = session.deliverRetainedText(receiver.pendingResendText, sendReturn: true)
+                } label: {
+                    Text(L10n.text("Refill & Send"))
+                        .font(.system(size: 11, weight: .semibold))
+                        .foregroundStyle(canResend ? Theme.ink : Theme.muted)
+                        .padding(.horizontal, 10)
+                        .padding(.vertical, 6)
+                        .background(canResend ? Theme.orange : Theme.line.opacity(0.35))
+                }
+                .buttonStyle(.plain)
+                .disabled(!canResend)
+                .accessibilityIdentifier("home.held.refillAndSend")
+            }
+
+            Button {
+                discardHeldText()
+            } label: {
+                Image(systemName: "xmark")
+                    .font(.system(size: 10, weight: .bold))
+                    .foregroundStyle(Theme.muted)
+                    .frame(width: 26, height: 26)
+                    .contentShape(Rectangle())
+            }
+            .buttonStyle(.plain)
+            .disabled(session.isResending)
+            .accessibilityLabel(L10n.text("Clear held text"))
+            .accessibilityIdentifier("home.held.clear")
+        }
+        .padding(.horizontal, 12)
+        .padding(.vertical, 8)
+        .background(Theme.panel.opacity(0.96))
+        .overlay(alignment: .leading) {
+            Rectangle().fill(Theme.orange).frame(width: 2.5)
+        }
+        .overlay(Rectangle().stroke(Theme.line, lineWidth: 1))
+        .accessibilityElement(children: .contain)
+        .accessibilityIdentifier("home.heldBar")
+    }
+
+    private func discardHeldText() {
+        receiver.discardPendingResend()
+        session.clearHeldState()
+        session.showGestureNotice(L10n.text("Held text cleared"))
+        Haptics.shared.play(.cancelled)
+    }
+
     // MARK: - Result
 
     /// 结果不再参与主布局，浮在当前界面之上。
@@ -548,7 +668,7 @@ struct HomeView: View {
                     PixelText(text: "RESULT", cell: 2.1, color: Theme.orange, tracking: 1.6)
                     Spacer()
                     MetaLabel(
-                        text: showCopied ? "COPIED" : (session.pasted ? "PASTED" : "ON PHONE"),
+                        text: showCopied ? "COPIED" : (receiver.hasPendingResend ? "HELD" : (session.pasted ? "PASTED" : "ON PHONE")),
                         color: Theme.orange
                     )
                     Button {
@@ -565,7 +685,7 @@ struct HomeView: View {
                 }
 
                 ScrollView {
-                    Text(session.transcript)
+                    Text(displayedResultText)
                         .font(.system(size: 16, weight: .regular))
                         .lineSpacing(4)
                         .foregroundStyle(Theme.ivory)
@@ -575,11 +695,39 @@ struct HomeView: View {
                 }
                 .frame(maxHeight: 280)
 
-                HStack {
+                HStack(spacing: 8) {
                     MetaLabel(text: (session.target ?? "MAC").uppercased())
                     Spacer()
+                    if receiver.hasPendingResend {
+                        let canResend = linkReady && link.resendSupported && !session.isResending && !link.resendPending
+                        Button {
+                            _ = session.deliverRetainedText(receiver.pendingResendText, sendReturn: false)
+                        } label: {
+                            Text(L10n.text("Refill"))
+                                .font(.system(size: 11, weight: .medium))
+                                .foregroundStyle(canResend ? Theme.ivory : Theme.muted)
+                                .padding(.horizontal, 9)
+                                .padding(.vertical, 5)
+                                .overlay(Rectangle().stroke(Theme.line, lineWidth: 1))
+                        }
+                        .disabled(!canResend)
+
+                        if session.snapReturnEnabled {
+                            Button {
+                                _ = session.deliverRetainedText(receiver.pendingResendText, sendReturn: true)
+                            } label: {
+                                Text(L10n.text("Refill & Send"))
+                                    .font(.system(size: 11, weight: .semibold))
+                                    .foregroundStyle(canResend ? Theme.ink : Theme.muted)
+                                    .padding(.horizontal, 9)
+                                    .padding(.vertical, 5)
+                                    .background(canResend ? Theme.orange : Theme.line.opacity(0.35))
+                            }
+                            .disabled(!canResend)
+                        }
+                    }
                     Button {
-                        session.copyTranscript()
+                        session.copyTranscript(displayedResultText)
                         showCopied = true
                     } label: {
                         HStack(spacing: 5) {
@@ -744,7 +892,7 @@ struct HomeView: View {
                     stringMotion.drag(
                         translation: value.translation.height,
                         velocity: value.velocity.height,
-                        returnEnabled: session.snapReturnEnabled,
+                        returnEnabled: session.snapReturnEnabled || (receiver.hasPendingResend && link.resendSupported),
                         deleteEnabled: session.pullDeleteEnabled
                     )
                 case .horizontal:
@@ -778,7 +926,7 @@ struct HomeView: View {
                     let command = stringMotion.finish(
                         translation: value.translation.height,
                         velocity: value.velocity.height,
-                        returnEnabled: canUseString && session.snapReturnEnabled,
+                        returnEnabled: canUseString && (session.snapReturnEnabled || (receiver.hasPendingResend && link.resendSupported)),
                         deleteEnabled: canUseString && session.pullDeleteEnabled
                     )
                     if let command {
@@ -885,18 +1033,19 @@ struct HomeView: View {
     /// From release until the Mac has received, polished and typed the load. The bar's
     /// disabled state, the coil's reading sweep and the status word all follow this one value.
     private var stringProcessing: Bool {
-        session.phase == .transcribing || macFinishing
+        session.phase == .transcribing || session.isResending || macFinishing
     }
 
     /// Polished and typed on the Mac: pulling the string now shoots it.
-    /// Armed only when committed (pasted) load exists and never while in error/recording/transcribing.
+    /// Armed only when committed (pasted) load exists and no unpasted text is still held on string.
     private var stringReady: Bool {
         session.phase != .error && session.phase != .listening && session.phase != .transcribing
-            && receiver.hasCommittedLoad && canUseString && session.snapReturnEnabled && !loadSpent
+            && !session.isResending && receiver.hasCommittedLoad && !receiver.hasPendingResend
+            && canUseString && session.snapReturnEnabled && !loadSpent
     }
 
     private var hasResultText: Bool {
-        !session.transcript.isEmpty && session.phase != .listening
+        (!session.transcript.isEmpty || receiver.hasPendingResend) && session.phase != .listening
     }
 
     // MARK: - Derived copy
@@ -925,12 +1074,15 @@ struct HomeView: View {
     }
 
     private var statusWord: String {
+        if session.isResending { return "SENDING" }
         switch session.phase {
         case .listening: return "LISTEN"
         case .transcribing: return session.isUploading ? "SENDING" : "POLISH"
-        case .result: return macFinishing ? "POLISH" : "DONE"
+        case .result: return macFinishing ? "POLISH" : (receiver.hasPendingResend ? "HELD" : "DONE")
         case .error: return "ERROR"
-        case .idle: if debugStringStatus == 1 { return "POLISH" }
+        case .idle:
+            if debugStringStatus == 1 { return "POLISH" }
+            if receiver.hasPendingResend { return "HELD" }
         }
         if !canRecordNow {
             switch link.phase {
@@ -944,13 +1096,23 @@ struct HomeView: View {
     }
 
     private var statusColor: Color {
-        if session.phase != .idle { return Theme.orange }
+        if session.phase != .idle || receiver.hasPendingResend { return Theme.orange }
         return canRecordNow ? Theme.orange : Theme.muted
     }
 
     private var statusLine: String {
-        if canUseString, session.snapReturnEnabled, stringMotion.armed, stringMotion.chargeTension > 0 {
-            return L10n.text("Release to launch your idea")
+        if canUseString, stringMotion.armed, stringMotion.chargeTension > 0 {
+            if receiver.hasPendingResend, link.resendSupported {
+                return session.snapReturnEnabled
+                    ? L10n.text("Release to refill and send to your Mac")
+                    : L10n.text("Release to refill on your Mac")
+            }
+            if session.snapReturnEnabled {
+                return L10n.text("Release to launch your idea")
+            }
+        }
+        if session.isResending {
+            return L10n.text("Sending held text to your Mac…")
         }
         switch session.phase {
         case .listening:
@@ -961,13 +1123,18 @@ struct HomeView: View {
             return session.message ?? (session.isUploading ? L10n.text("Uploading audio…") : L10n.text("Turning your voice into text"))
         case .result:
             if macFinishing { return L10n.text("Waiting for your Mac to finish polishing and typing") }
+            if receiver.hasPendingResend {
+                return heldStatusLine
+            }
             let done = session.pasted ? session.target.map { L10n.text("Typed into %@", L10n.argument($0)) } : nil
             if stringReady { return (done.map { $0 + " · " } ?? "") + L10n.text("Pull down and release to launch") }
             return done ?? L10n.text("Text sent back to your iPhone")
         case .error:
             return session.message ?? L10n.text("Please try again")
         case .idle:
-            break
+            if receiver.hasPendingResend {
+                return heldStatusLine
+            }
         }
         if !linkReady {
             if canRecordNow { return L10n.text("Hold to speak now. Send when connected.") }
@@ -983,8 +1150,21 @@ struct HomeView: View {
         return L10n.text("Hold the bottom bar to speak")
     }
 
+    private var heldStatusLine: String {
+        if !linkReady {
+            return L10n.text("Held on string · Reconnect to your Mac to resend")
+        }
+        if !link.resendSupported {
+            return L10n.text("Held on string · Update VoxChord on your Mac to resend")
+        }
+        if session.lastResultCopiedOnMac {
+            return L10n.text("No text field detected · Copied to Mac clipboard & held on string")
+        }
+        return L10n.text("No text field detected · Return to an input field to resend")
+    }
+
     private var barFill: Color {
-        if macFinishing { return Theme.orangeDeep }
+        if macFinishing || session.isResending { return Theme.orangeDeep }
         switch session.phase {
         case .transcribing: return Theme.orangeDeep
         case .listening: return cancelArmed ? Theme.ivory : Theme.orange
@@ -1001,6 +1181,7 @@ struct HomeView: View {
 
     private var barLabel: String {
         if session.micDenied { return "ENABLE MIC" }
+        if session.isResending { return "SENDING" }
         switch session.phase {
         case .listening: return cancelArmed ? "RELEASE TO CANCEL" : "RELEASE TO SEND"
         case .transcribing: return "TRANSCRIBING"
@@ -1019,9 +1200,15 @@ struct HomeView: View {
         guard linkReady else { return L10n.text("Connect to a Mac to use the string") }
         guard link.gestureSupported else { return L10n.text("Update VoxChord on your Mac to enable string controls") }
         if link.clearPending { return L10n.text("Clearing the text field…") }
+        if session.isResending { return L10n.text("Sending held text to your Mac…") }
         if session.phase == .listening { return L10n.text("Finish recording and typing before pulling the string") }
         guard link.gestureReady, session.phase != .transcribing, !session.isUploading else {
             return L10n.text("Waiting for polishing, animation, and typing on your Mac")
+        }
+        if receiver.hasPendingResend, link.resendSupported {
+            return session.snapReturnEnabled
+                ? L10n.text("Pull down and release to refill and send held text")
+                : L10n.text("Pull down and release to refill held text")
         }
         return session.snapReturnEnabled ? L10n.text("Pull down and release to launch text") : L10n.text("Text launch is disabled on your Mac")
     }
