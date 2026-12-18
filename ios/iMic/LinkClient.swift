@@ -96,6 +96,7 @@ final class LinkClient: ObservableObject {
     @Published private(set) var gestureReady = false
     @Published private(set) var gestureSupported = false
     @Published private(set) var clearPending = false
+    @Published private(set) var settingsReceived = false
     @Published private(set) var resendSupported = false
     @Published private(set) var resendPending = false
     private var gestureRevision: Int?
@@ -103,7 +104,14 @@ final class LinkClient: ObservableObject {
     private var remoteGestureReady = false
     private var pendingClearRevision: Int?
     private var pendingResendSeq: Int?
+    private var pendingResendAction: String?
+    private var resendTimeoutWork: DispatchWorkItem?
+    private var recentResendSeqs: [Int] = []
     private var nextResendSeq = 1
+    static let resendTimeoutSeconds: TimeInterval = 10
+    #if DEBUG
+    var resendTimeoutOverride: TimeInterval?
+    #endif
     var onInputResult: ((LinkMessage) -> Void)?
     var onTextDelivered: ((LinkMessage) -> Void)?
 
@@ -293,6 +301,7 @@ final class LinkClient: ObservableObject {
             hasPairedMac = phase.isReady
             gestureReady = phase.isReady
             gestureSupported = true
+            settingsReceived = phase.isReady
             resendSupported = true
             gestureRevision = 1
             remoteGestureRevision = 1
@@ -766,7 +775,7 @@ final class LinkClient: ObservableObject {
             selectedMacID = nil; selectedMacName = nil; phase = .searching
             transport = nil; hasPairedMac = false; pairing = false
             gestureReady = false; gestureSupported = false; clearPending = false
-            resendSupported = false; resendPending = false
+            settingsReceived = false; resendSupported = false; resendPending = false
         }
     }
     #endif
@@ -1207,9 +1216,16 @@ final class LinkClient: ObservableObject {
             publish { self.clearPending = false }
             deliver { self.onInputResult?(message) }
         case "text.delivered":
-            guard ready, let seq = message.seq, seq == pendingResendSeq else { return }
-            pendingResendSeq = nil
-            publish { self.resendPending = false }
+            guard ready, let seq = message.seq,
+                  seq == pendingResendSeq || recentResendSeqs.contains(seq) else { return }
+            if seq == pendingResendSeq {
+                resendTimeoutWork?.cancel()
+                resendTimeoutWork = nil
+                pendingResendSeq = nil
+                pendingResendAction = nil
+                publish { self.resendPending = false }
+            }
+            recentResendSeqs.removeAll { $0 == seq }
             deliver { self.onTextDelivered?(message) }
         case "state":
             IMicLog.write("iphone.link", "state=\(message.phase ?? "?") session=\(message.session ?? -1)")
@@ -1230,6 +1246,7 @@ final class LinkClient: ObservableObject {
             publish {
                 self.gestureSupported = features & IMicLink.gestureControlFeature != 0
                 if !self.gestureSupported { self.gestureReady = false }
+                self.settingsReceived = true
                 self.resendSupported = features & IMicLink.resendTextFeature != 0
                 self.polishPreferencesSupported = supported
                 self.polishOutputSupported = supported && features & IMicLink.polishOutputFeature != 0
@@ -1801,18 +1818,27 @@ final class LinkClient: ObservableObject {
     }
 
     @discardableResult
-    func deliverText(_ text: String, sendReturn: Bool) -> Int? {
+    func deliverText(_ text: String, sendReturn: Bool, seq explicitSeq: Int? = nil) -> Int? {
         let clean = text.trimmingCharacters(in: .whitespacesAndNewlines)
-        guard !clean.isEmpty, phase.isReady, resendSupported, !resendPending, !clearPending else { return nil }
-        let seq = nextResendSeq
-        nextResendSeq += 1
+        guard !clean.isEmpty, clean.utf8.count <= IMicLink.maxDeliverTextBytes,
+              phase.isReady, resendSupported, !resendPending, !clearPending else { return nil }
+        let seq: Int
+        if let explicitSeq, explicitSeq >= 0 {
+            seq = explicitSeq
+            nextResendSeq = max(nextResendSeq, explicitSeq + 1)
+        } else {
+            seq = nextResendSeq
+            nextResendSeq += 1
+        }
         let action = sendReturn ? "type_and_return" : "type"
         if isPreview {
             resendPending = true
             pendingResendSeq = seq
+            pendingResendAction = action
             DispatchQueue.main.asyncAfter(deadline: .now() + 0.2) {
                 guard self.pendingResendSeq == seq else { return }
                 self.pendingResendSeq = nil
+                self.pendingResendAction = nil
                 self.resendPending = false
                 self.onTextDelivered?(.textDelivered(seq: seq, action: action, applied: true, pasted: true, target: "Craft"))
             }
@@ -1820,6 +1846,11 @@ final class LinkClient: ObservableObject {
         }
         resendPending = true
         let epoch = currentEpoch()
+        #if DEBUG
+        let timeout = resendTimeoutOverride ?? Self.resendTimeoutSeconds
+        #else
+        let timeout = Self.resendTimeoutSeconds
+        #endif
         queue.async { [weak self] in
             guard let self else { return }
             guard epoch == self.currentEpoch(), self.ready else {
@@ -1827,10 +1858,36 @@ final class LinkClient: ObservableObject {
                 return
             }
             self.pendingResendSeq = seq
+            self.pendingResendAction = action
+            self.recentResendSeqs.removeAll { $0 == seq }
+            self.recentResendSeqs.append(seq)
+            if self.recentResendSeqs.count > 16 {
+                self.recentResendSeqs.removeFirst(self.recentResendSeqs.count - 16)
+            }
+            self.resendTimeoutWork?.cancel()
+            let timeoutWork = DispatchWorkItem { [weak self] in
+                guard let self, epoch == self.currentEpoch(), self.pendingResendSeq == seq else { return }
+                self.resendTimeoutWork = nil
+                self.pendingResendSeq = nil
+                self.pendingResendAction = nil
+                IMicLog.write("iphone.link", "text.deliver timeout seq=\(seq) action=\(action)")
+                self.publish { self.resendPending = false }
+                self.deliver {
+                    self.onTextDelivered?(.textDelivered(
+                        seq: seq, action: action, applied: false, pasted: false,
+                        code: "timeout", message: L10n.text("Resend timed out. Text is still held on the string.")
+                    ))
+                }
+            }
+            self.resendTimeoutWork = timeoutWork
+            self.queue.asyncAfter(deadline: .now() + timeout, execute: timeoutWork)
             IMicLog.write("iphone.link", "send text.deliver seq=\(seq) action=\(action) chars=\(clean.count)")
             self.sendSealed(.textDeliver(seq: seq, text: clean, action: action)) { [weak self] success in
                 guard let self, !success, epoch == self.currentEpoch(), self.pendingResendSeq == seq else { return }
+                self.resendTimeoutWork?.cancel()
+                self.resendTimeoutWork = nil
                 self.pendingResendSeq = nil
+                self.pendingResendAction = nil
                 self.publish { self.resendPending = false }
                 self.deliver {
                     self.onTextDelivered?(.textDelivered(
@@ -2006,14 +2063,27 @@ final class LinkClient: ObservableObject {
         remoteGestureRevision = nil
         remoteGestureReady = false
         pendingClearRevision = nil
+        resendTimeoutWork?.cancel()
+        resendTimeoutWork = nil
+        let interruptedResend = pendingResendSeq.map { ($0, pendingResendAction ?? "type") }
         pendingResendSeq = nil
+        pendingResendAction = nil
+        recentResendSeqs.removeAll(keepingCapacity: true)
         publish {
             self.gestureRevision = nil
             self.gestureReady = false
             self.gestureSupported = false
             self.clearPending = false
+            self.settingsReceived = false
             self.resendSupported = false
             self.resendPending = false
+            if let (seq, action) = interruptedResend {
+                self.onTextDelivered?(.textDelivered(
+                    seq: seq, action: action, applied: false, pasted: false,
+                    code: "disconnected",
+                    message: L10n.text("Disconnected from your Mac. Held text is still on the string.")
+                ))
+            }
             self.polishPreferences = nil
             self.polishPreferencesSupported = false
             self.polishOutputSupported = false

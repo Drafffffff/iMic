@@ -14,6 +14,8 @@ public enum IMicLink {
     public static let version = 1
     public static let serviceType = "_imic._tcp"
     public static let maxPayload = 128 * 1024
+    /// 预留 JSON 包装与 AES-GCM 开销，防止拼接后的重发文本触发 128 KiB 帧上限断链。
+    public static let maxDeliverTextBytes = 96 * 1024
     public static let sampleRate = 16_000
     /// 20ms @ 16kHz mono PCM16.
     public static let frameSamples = 320
@@ -681,4 +683,54 @@ public struct PairingThrottle: Equatable {
     public mutating func codeRotated() { failures = 0 }
 
     public mutating func reset() { self = PairingThrottle() }
+}
+
+/// Mac-side bounded idempotency cache for `text.deliver` requests keyed by `(deviceID, seq)`.
+/// Only confirmed `pasted == true` outcomes are cached so retries after timeout or reconnect
+/// replay the authoritative confirmation without typing duplicate text.
+public struct TextDeliveryCache: Equatable {
+    public struct Key: Hashable, Equatable {
+        public let deviceID: String
+        public let seq: Int
+        public init(deviceID: String, seq: Int) {
+            self.deviceID = deviceID
+            self.seq = seq
+        }
+    }
+
+    public static let defaultCapacity = 32
+    private let capacity: Int
+    private var order: [Key] = []
+    private var entries: [Key: LinkMessage] = [:]
+
+    public init(capacity: Int = defaultCapacity) {
+        self.capacity = max(1, capacity)
+    }
+
+    public func cachedReply(deviceID: String, seq: Int) -> LinkMessage? {
+        entries[Key(deviceID: deviceID, seq: seq)]
+    }
+
+    public mutating func record(deviceID: String, seq: Int, reply: LinkMessage) {
+        guard reply.t == "text.delivered", reply.pasted == true else { return }
+        let key = Key(deviceID: deviceID, seq: seq)
+        if entries[key] == nil {
+            order.append(key)
+        }
+        entries[key] = reply
+        while order.count > capacity {
+            let evicted = order.removeFirst()
+            entries.removeValue(forKey: evicted)
+        }
+    }
+
+    public mutating func removeAll(forDeviceID deviceID: String) {
+        order.removeAll { $0.deviceID == deviceID }
+        entries = entries.filter { $0.key.deviceID != deviceID }
+    }
+
+    public mutating func reset() {
+        order.removeAll(keepingCapacity: true)
+        entries.removeAll(keepingCapacity: true)
+    }
 }

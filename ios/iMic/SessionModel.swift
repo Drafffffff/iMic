@@ -117,12 +117,19 @@ final class SessionModel: ObservableObject {
     private var previewSendTask: Task<Void, Never>?
     private var activeResendSeq: Int?
     private var activeResendText = ""
-    private var resendTimer: Timer?
+    private var activeResendAction = "type"
+    /// Remembers a timed-out or disconnected resend so a late `pasted=true` reply can still
+    /// reconcile HELD state and an identical retry reuses `seq` for Mac-side idempotency.
+    private var unconfirmedResend: (seq: Int, text: String, action: String)?
     private var deliveryOutcomeCounter: UInt64 = 0
 
     var shouldRetainUnpastedResult: Bool {
-        !pasted && !transcript.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty
-            && lastResultCode != "auto_typing_off"
+        guard !pasted,
+              !transcript.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty,
+              link.resendSupported else {
+            return false
+        }
+        return lastResultCode == "focus_lost" || lastResultCode == "permission_required"
     }
 
     init(link: LinkClient) {
@@ -1197,6 +1204,11 @@ final class SessionModel: ObservableObject {
         guard !clean.isEmpty, !isResending, phase != .listening, phase != .transcribing, !isUploading else {
             return false
         }
+        guard clean.utf8.count <= IMicLink.maxDeliverTextBytes else {
+            showNotice(LinkStatusText.text(code: "text_too_long", message: nil, fallback: L10n.text("Held text is too long to resend at once. Copy it from View result.")))
+            Haptics.shared.play(.warning)
+            return false
+        }
         guard link.phase.isReady else {
             showNotice(L10n.text("Connect to your Mac before resending"))
             Haptics.shared.play(.warning)
@@ -1207,37 +1219,82 @@ final class SessionModel: ObservableObject {
             Haptics.shared.play(.warning)
             return false
         }
-        guard let seq = link.deliverText(clean, sendReturn: sendReturn) else { return false }
+        let action = sendReturn ? "type_and_return" : "type"
+        let reuseSeq: Int?
+        if let unconfirmed = unconfirmedResend, unconfirmed.text == clean, unconfirmed.action == action {
+            reuseSeq = unconfirmed.seq
+        } else {
+            reuseSeq = nil
+        }
+        guard let seq = link.deliverText(clean, sendReturn: sendReturn, seq: reuseSeq) else { return false }
         isResending = true
         activeResendSeq = seq
         activeResendText = clean
-        resendTimer?.invalidate()
-        let timer = Timer(timeInterval: 10, repeats: false) { [weak self] _ in
-            Task { @MainActor in
-                guard let self, self.isResending, self.activeResendSeq == seq else { return }
-                self.isResending = false
-                self.activeResendSeq = nil
-                self.resendTimer = nil
-                self.showNotice(L10n.text("Resend timed out. Text is still held on the string."))
-                Haptics.shared.play(.error)
-            }
-        }
-        resendTimer = timer
-        RunLoop.main.add(timer, forMode: .common)
+        activeResendAction = action
         Haptics.shared.play(.tap)
         return true
     }
 
     private func handleTextDelivered(_ result: LinkMessage) {
-        guard isResending, let expectedSeq = activeResendSeq, result.seq == expectedSeq else { return }
-        resendTimer?.invalidate()
-        resendTimer = nil
-        isResending = false
-        activeResendSeq = nil
         let delivered = result.pasted == true
         let sentReturn = delivered && result.status == "applied" && result.action == "type_and_return"
         let copiedOnMac = result.copied == true
-        pasted = delivered
+
+        if isResending, let expectedSeq = activeResendSeq, result.seq == expectedSeq {
+            isResending = false
+            activeResendSeq = nil
+            if delivered {
+                unconfirmedResend = nil
+                applySuccessfulDelivery(result, text: activeResendText, sentReturn: sentReturn, copiedOnMac: copiedOnMac)
+            } else {
+                let ambiguous = result.code == "timeout" || result.code == "disconnected" || result.code == "protocol_send"
+                if ambiguous {
+                    unconfirmedResend = (seq: expectedSeq, text: activeResendText, action: activeResendAction)
+                } else {
+                    unconfirmedResend = nil
+                }
+                pasted = false
+                target = result.target ?? target
+                lastResultCode = result.code
+                lastResultCopiedOnMac = copiedOnMac
+                if transcript.isEmpty { transcript = activeResendText }
+                phase = .result
+                if result.code == "focus_lost" {
+                    showNotice(copiedOnMac
+                        ? L10n.text("Still no text field · Copied to Mac clipboard & kept on string")
+                        : L10n.text("Still no text field · Text kept on string"))
+                } else if result.code == "timeout" {
+                    showNotice(L10n.text("Resend timed out. Text is still held on the string."))
+                } else {
+                    showNotice(LinkStatusText.text(code: result.code, message: result.message, fallback: L10n.text("Could not type into your Mac. Text kept on string.")))
+                }
+                Haptics.shared.play(.error)
+                deliveryOutcomeCounter &+= 1
+                lastDeliveryOutcome = TextDeliveryOutcome(
+                    id: deliveryOutcomeCounter,
+                    pasted: false,
+                    sentReturn: false,
+                    target: result.target,
+                    code: result.code,
+                    message: result.message,
+                    copiedOnMac: copiedOnMac
+                )
+            }
+            return
+        }
+
+        // Late confirmation arriving after a timeout: reconcile HELD state so the user
+        // cannot accidentally resend and double-paste text that Mac already typed.
+        if !isResending, let unconfirmed = unconfirmedResend, result.seq == unconfirmed.seq {
+            unconfirmedResend = nil
+            if delivered {
+                applySuccessfulDelivery(result, text: unconfirmed.text, sentReturn: sentReturn, copiedOnMac: copiedOnMac)
+            }
+        }
+    }
+
+    private func applySuccessfulDelivery(_ result: LinkMessage, text: String, sentReturn: Bool, copiedOnMac: Bool) {
+        pasted = true
         target = result.target ?? target
         lastResultCode = result.code
         lastResultCopiedOnMac = copiedOnMac
@@ -1247,8 +1304,8 @@ final class SessionModel: ObservableObject {
             phase = .idle
             showGestureNotice(result.target.map { L10n.text("Sent to %@", L10n.argument($0)) } ?? L10n.text("Launch text"))
             Haptics.shared.play(.result)
-        } else if delivered {
-            transcript = activeResendText
+        } else {
+            transcript = text
             phase = .result
             if result.code == "return_disabled" {
                 showNotice(LinkStatusText.text(code: result.code, message: result.message, fallback: L10n.text("Text typed into your Mac. Return launch is turned off in Mac settings.")))
@@ -1258,22 +1315,11 @@ final class SessionModel: ObservableObject {
                 showGestureNotice(result.target.map { L10n.text("Typed into %@", L10n.argument($0)) } ?? L10n.text("Typed into your Mac"))
             }
             Haptics.shared.play(.result)
-        } else {
-            if transcript.isEmpty { transcript = activeResendText }
-            phase = .result
-            if result.code == "focus_lost" {
-                showNotice(copiedOnMac
-                    ? L10n.text("Still no text field · Copied to Mac clipboard & kept on string")
-                    : L10n.text("Still no text field · Text kept on string"))
-            } else {
-                showNotice(LinkStatusText.text(code: result.code, message: result.message, fallback: L10n.text("Could not type into your Mac. Text kept on string.")))
-            }
-            Haptics.shared.play(.error)
         }
         deliveryOutcomeCounter &+= 1
         lastDeliveryOutcome = TextDeliveryOutcome(
             id: deliveryOutcomeCounter,
-            pasted: delivered,
+            pasted: true,
             sentReturn: sentReturn,
             target: result.target,
             code: result.code,
@@ -1290,12 +1336,14 @@ final class SessionModel: ObservableObject {
         }
         lastResultCode = nil
         lastResultCopiedOnMac = false
+        unconfirmedResend = nil
     }
 
     private func handleLinkLost() {
         if isResending {
-            resendTimer?.invalidate()
-            resendTimer = nil
+            if let seq = activeResendSeq {
+                unconfirmedResend = (seq: seq, text: activeResendText, action: activeResendAction)
+            }
             isResending = false
             activeResendSeq = nil
             showNotice(L10n.text("Disconnected from your Mac. Held text is still on the string."))
@@ -1559,6 +1607,7 @@ final class SessionModel: ObservableObject {
             self.pasted = true
             self.target = "Messages"
             self.phase = .result
+            self.lastRecognitionResultID &+= 1
             Haptics.shared.play(.result)   // as when a real result arrives from the Mac
             DemoScript.shared.record("typed", ["raw": item.live, "final": item.final])
         }

@@ -190,6 +190,7 @@
 "Could not save the Key. Check disk permissions." = "无法保存 Key，请检查磁盘权限。";
 "Could not save the vocabulary" = "无法保存词库";
 "Could not type into your Mac. Text kept on string." = "未能写入 Mac，文字已保留在弦上。";
+"Could not verify typing on your Mac. Full text is kept for copying." = "未能核验 Mac 输入结果，完整文字已保留供复制。";
 "Could not verify typing · Full text kept" = "输入结果暂无法核验 · 完整文字已保留";
 "Couldn't hear clearly. Please try again." = "没有听清，再试一次";
 "Create your own Alibaba Cloud API Key. Recognition incurs a small usage fee." = "百炼 API Key 由你自己在阿里云申请，识别会产生少量费用。";
@@ -292,6 +293,7 @@
 "Held on string · Reconnect to your Mac to resend" = "文字保留在弦上 · 重新连接 Mac 后即可重发";
 "Held on string · Update VoxChord on your Mac to resend" = "文字保留在弦上 · 更新 Mac 端 VoxChord 后可一键重发";
 "Held text cleared" = "已清空待重发文字";
+"Held text is too long to resend at once. Copy it from View result." = "保留的文字过长，无法一次重发，请在「查看结果」中复制。";
 "Hide" = "隐藏";
 "Higher weight makes a term more likely; too high may replace similar-sounding words." = "权重越高，越容易识别出该词；过高可能把读音相近的词也替换掉。";
 "Highlight disabled. Text is still written once polish finishes. Original Model Studio text is kept if polish fails." = "已关闭扫光；仍等待润色结束后一次回写，失败保留百炼原文。";
@@ -481,6 +483,7 @@
 "Pairing failed" = "配对失败";
 "Pairing has expired" = "配对信息已失效";
 "Pairing required" = "需要配对";
+"Part of the text was already typed before focus changed. Full text is kept for copying." = "焦点变化前已有部分文字输入，完整文字已保留供复制。";
 "Paste" = "粘贴";
 "Paste any address from the console's API Quick Access dialog: API Host (hostname only), OpenAI-compatible URL (/compatible-mode/v1), or DashScope URL (/api/v1). URLs must use HTTPS. Leave blank to detect automatically." = "可直接粘贴控制台「API 快捷接入」给出的任一地址：API Host（裸主机名）、OpenAI 兼容地址（/compatible-mode/v1）或 DashScope 地址（/api/v1）。网址须使用 HTTPS；留空自动识别。";
 "Paste the pay-as-you-go Base URL from the console. Leave blank to detect automatically." = "粘贴控制台提供的按量付费 Base URL；留空自动识别。";
@@ -592,6 +595,7 @@
 "Required · Type recognized text into the active app." = "必需 · 把识别文字输入到当前应用。";
 "Requires macOS 14+ and Screen Recording permission. Locates text on this Mac without saving screenshots. Typing still works if location fails." = "需要 macOS 14+ 与屏幕录制权限。仅本机定位文字，不保存截图；定位失败仍正常输入。";
 "Resend timed out. Text is still held on the string." = "重发超时，文字仍安全保留在弦上。";
+"Resend was canceled on your Mac. Text is still held on the string." = "Mac 端已取消本次重发，文字仍安全保留在弦上。";
 "Retry connection" = "重试连接";
 "Retrying connection" = "连接重试";
 "Return" = "回车";
@@ -665,6 +669,7 @@
 "Submitting these choices. They take effect after your Mac confirms." = "正在提交以上选择，等待 Mac 确认后生效。";
 "Switch to this Mac" = "切换到这台 Mac";
 "Switching keeps your pairings. VoxChord will reconnect only to the selected Mac and will not switch to another computer automatically." = "切换不会删除配对。选定后，VoxChord 只会重连这台 Mac，不会自动转到其他电脑。";
+"Syncing with your Mac…" = "正在同步 Mac 状态…";
 "Synthetic test · Not a real recording" = "合成测试 · 非真实录音";
 "System audio input is unavailable. Try playing any audio, then record again." = "系统音频输入异常，请播放任意一段声音后再尝试录音。";
 "System permissions" = "系统权限";

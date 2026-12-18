@@ -69,6 +69,10 @@ final class LinkServer {
         queue.sync { active?.name }
     }
 
+    var connectedDeviceID: String? {
+        queue.sync { active?.deviceID }
+    }
+
     var isConnected: Bool {
         queue.sync { active != nil }
     }

@@ -190,6 +190,7 @@
 "Could not save the Key. Check disk permissions." = "Could not save the Key. Check disk permissions.";
 "Could not save the vocabulary" = "Could not save the vocabulary";
 "Could not type into your Mac. Text kept on string." = "Could not type into your Mac. Text kept on string.";
+"Could not verify typing on your Mac. Full text is kept for copying." = "Could not verify typing on your Mac. Full text is kept for copying.";
 "Could not verify typing · Full text kept" = "Could not verify typing · Full text kept";
 "Couldn't hear clearly. Please try again." = "Couldn't hear clearly. Please try again.";
 "Create your own Alibaba Cloud API Key. Recognition incurs a small usage fee." = "Create your own Alibaba Cloud API Key. Recognition incurs a small usage fee.";
@@ -292,6 +293,7 @@
 "Held on string · Reconnect to your Mac to resend" = "Held on string · Reconnect to your Mac to resend";
 "Held on string · Update VoxChord on your Mac to resend" = "Held on string · Update VoxChord on your Mac to resend";
 "Held text cleared" = "Held text cleared";
+"Held text is too long to resend at once. Copy it from View result." = "Held text is too long to resend at once. Copy it from View result.";
 "Hide" = "Hide";
 "Higher weight makes a term more likely; too high may replace similar-sounding words." = "Higher weight makes a term more likely; too high may replace similar-sounding words.";
 "Highlight disabled. Text is still written once polish finishes. Original Model Studio text is kept if polish fails." = "Highlight disabled. Text is still written once polish finishes. Original Model Studio text is kept if polish fails.";
@@ -481,6 +483,7 @@
 "Pairing failed" = "Pairing failed";
 "Pairing has expired" = "Pairing has expired";
 "Pairing required" = "Pairing required";
+"Part of the text was already typed before focus changed. Full text is kept for copying." = "Part of the text was already typed before focus changed. Full text is kept for copying.";
 "Paste" = "Paste";
 "Paste any address from the console's API Quick Access dialog: API Host (hostname only), OpenAI-compatible URL (/compatible-mode/v1), or DashScope URL (/api/v1). URLs must use HTTPS. Leave blank to detect automatically." = "Paste any address from the console's API Quick Access dialog: API Host (hostname only), OpenAI-compatible URL (/compatible-mode/v1), or DashScope URL (/api/v1). URLs must use HTTPS. Leave blank to detect automatically.";
 "Paste the pay-as-you-go Base URL from the console. Leave blank to detect automatically." = "Paste the pay-as-you-go Base URL from the console. Leave blank to detect automatically.";
@@ -592,6 +595,7 @@
 "Required · Type recognized text into the active app." = "Required · Type recognized text into the active app.";
 "Requires macOS 14+ and Screen Recording permission. Locates text on this Mac without saving screenshots. Typing still works if location fails." = "Requires macOS 14+ and Screen Recording permission. Locates text on this Mac without saving screenshots. Typing still works if location fails.";
 "Resend timed out. Text is still held on the string." = "Resend timed out. Text is still held on the string.";
+"Resend was canceled on your Mac. Text is still held on the string." = "Resend was canceled on your Mac. Text is still held on the string.";
 "Retry connection" = "Retry connection";
 "Retrying connection" = "Retrying connection";
 "Return" = "Return";
@@ -665,6 +669,7 @@
 "Submitting these choices. They take effect after your Mac confirms." = "Submitting these choices. They take effect after your Mac confirms.";
 "Switch to this Mac" = "Switch to this Mac";
 "Switching keeps your pairings. VoxChord will reconnect only to the selected Mac and will not switch to another computer automatically." = "Switching keeps your pairings. VoxChord will reconnect only to the selected Mac and will not switch to another computer automatically.";
+"Syncing with your Mac…" = "Syncing with your Mac…";
 "Synthetic test · Not a real recording" = "Synthetic test · Not a real recording";
 "System audio input is unavailable. Try playing any audio, then record again." = "System audio input is unavailable. Try playing any audio, then record again.";
 "System permissions" = "System permissions";

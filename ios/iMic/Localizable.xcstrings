@@ -14526,6 +14526,91 @@
           }
         }
       }
+    },
+    "Could not verify typing on your Mac. Full text is kept for copying.": {
+      "extractionState": "manual",
+      "localizations": {
+        "en": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Could not verify typing on your Mac. Full text is kept for copying."
+          }
+        },
+        "zh-Hans": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "未能核验 Mac 输入结果，完整文字已保留供复制。"
+          }
+        }
+      }
+    },
+    "Held text is too long to resend at once. Copy it from View result.": {
+      "extractionState": "manual",
+      "localizations": {
+        "en": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Held text is too long to resend at once. Copy it from View result."
+          }
+        },
+        "zh-Hans": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "保留的文字过长，无法一次重发，请在「查看结果」中复制。"
+          }
+        }
+      }
+    },
+    "Part of the text was already typed before focus changed. Full text is kept for copying.": {
+      "extractionState": "manual",
+      "localizations": {
+        "en": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Part of the text was already typed before focus changed. Full text is kept for copying."
+          }
+        },
+        "zh-Hans": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "焦点变化前已有部分文字输入，完整文字已保留供复制。"
+          }
+        }
+      }
+    },
+    "Resend was canceled on your Mac. Text is still held on the string.": {
+      "extractionState": "manual",
+      "localizations": {
+        "en": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Resend was canceled on your Mac. Text is still held on the string."
+          }
+        },
+        "zh-Hans": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Mac 端已取消本次重发，文字仍安全保留在弦上。"
+          }
+        }
+      }
+    },
+    "Syncing with your Mac…": {
+      "extractionState": "manual",
+      "localizations": {
+        "en": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Syncing with your Mac…"
+          }
+        },
+        "zh-Hans": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "正在同步 Mac 状态…"
+          }
+        }
+      }
     }
   },
   "version": "1.0"

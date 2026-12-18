@@ -23,20 +23,38 @@ let features = IMicLink.polishPreferencesFeature | IMicLink.polishOutputFeature 
 var saved = LinkPolishPreferences(enabled: true, options: .default)
 var requests = 0
 var deliverRequests: [LinkMessage] = []
+var executedDeliveries = 0
+var deliveryCache = TextDeliveryCache()
 var simulatedFocusAvailable = false
+var simulatedDelayReplySeconds: TimeInterval = 0
 server.onState = { state in
     if case .connected = state { server.send(.settings(features: features, polish: saved)) }
 }
 server.onMessage = { message in
     guard message.t == "text.deliver", let seq = message.seq else { return }
     deliverRequests.append(message)
+    let deviceID = server.connectedDeviceID ?? "peer"
+    if let cached = deliveryCache.cachedReply(deviceID: deviceID, seq: seq) {
+        server.send(cached)
+        return
+    }
     let action = message.action ?? "type"
-    if !simulatedFocusAvailable {
-        server.send(.textDelivered(seq: seq, action: action, applied: false, pasted: false,
-                                   target: "Finder", code: "focus_lost", message: "No focus", copied: true))
+    let sendReply: () -> Void = {
+        if !simulatedFocusAvailable {
+            server.send(.textDelivered(seq: seq, action: action, applied: false, pasted: false,
+                                       target: "Finder", code: "focus_lost", message: "No focus", copied: true))
+        } else {
+            executedDeliveries += 1
+            let reply = LinkMessage.textDelivered(seq: seq, action: action, applied: true, pasted: true,
+                                                  target: "Craft", copied: false)
+            deliveryCache.record(deviceID: deviceID, seq: seq, reply: reply)
+            server.send(reply)
+        }
+    }
+    if simulatedDelayReplySeconds > 0 {
+        DispatchQueue.main.asyncAfter(deadline: .now() + simulatedDelayReplySeconds, execute: sendReply)
     } else {
-        server.send(.textDelivered(seq: seq, action: action, applied: true, pasted: true,
-                                   target: "Craft", copied: false))
+        sendReply()
     }
 }
 server.onPolishPreferences = { requested, phoneFeatures in
@@ -121,11 +139,41 @@ Task { @MainActor in
                     "Refill & Send succeeded over encrypted link")
         print("PASS encrypted text.deliver refill and refill-and-send round-trip")
 
+        // P1-2 & P1-3: Timeout clears resendPending (no gesture deadlock), late pasted=true reply is still delivered,
+        // and retrying with the same seq hits Mac idempotency cache without double execution.
+        client.resendTimeoutOverride = 0.25
+        simulatedDelayReplySeconds = 0.45
+        let executedBeforeLate = executedDeliveries
+        let seq4 = client.deliverText("超时后迟到回包测试", sendReturn: false)
+        try require(seq4 != nil, "Delayed resend must transmit")
+        try await until("timeout unlocks resendPending") { deliveredReplies.count == 4 && !client.resendPending }
+        try require(deliveredReplies[3].seq == seq4 && deliveredReplies[3].code == "timeout" && deliveredReplies[3].pasted == false,
+                    "Timeout must unlock LinkClient.resendPending and report timeout code")
+        try await until("late pasted=true reply reconciled") { deliveredReplies.count == 5 }
+        try require(deliveredReplies[4].seq == seq4 && deliveredReplies[4].pasted == true && deliveredReplies[4].status == "applied",
+                    "Late pasted=true reply after timeout must still be delivered to SessionModel")
+        try require(executedDeliveries == executedBeforeLate + 1, "Delayed delivery executed exactly once")
+
+        // Idempotent retry reusing seq4 replays cached confirmation without typing a second time.
+        client.resendTimeoutOverride = nil
+        simulatedDelayReplySeconds = 0
+        let seq4Retry = client.deliverText("超时后迟到回包测试", sendReturn: false, seq: seq4)
+        try require(seq4Retry == seq4, "Retry must reuse explicit seq")
+        try await until("idempotent replay received") { deliveredReplies.count == 6 && !client.resendPending }
+        try require(deliveredReplies[5].seq == seq4 && deliveredReplies[5].pasted == true,
+                    "Idempotent replay returns cached applied confirmation")
+        try require(executedDeliveries == executedBeforeLate + 1, "Idempotent retry must NEVER double-type on Mac")
+        print("PASS resend timeout unlocks pending lock, late confirmation reconciles, and seq retry is idempotent")
+
+        // P2-11: Oversized held text is rejected locally before framing.
+        let oversized = String(repeating: "a", count: IMicLink.maxDeliverTextBytes + 1)
+        try require(client.deliverText(oversized, sendReturn: false) == nil, "Oversized text.deliver must be blocked locally")
+
         server.send(.settings(features: IMicLink.polishPreferencesFeature | IMicLink.polishOutputFeature, polish: saved))
         try await until("legacy Mac gated") { !client.polishPreferencesSupported && !client.resendSupported }
         try require(!client.updatePolishPreferences(creative), "New preset was sent to a legacy Mac")
         try require(client.deliverText("legacy blocked", sendReturn: false) == nil, "text.deliver must be gated for legacy Mac")
-        try require(requests == 2 && deliverRequests.count == 3, "Unsupported commands reached server")
+        try require(requests == 2 && deliverRequests.count == 5, "Unsupported commands reached server")
         print("PASS older Mac cannot receive unsupported new presets or text.deliver")
     } catch {
         fputs("FAIL \(error)\n", stderr)

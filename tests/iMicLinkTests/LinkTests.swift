@@ -985,7 +985,11 @@ final class FocusLossAndResendProtocolTests: XCTestCase {
     }
 
     func testFocusLossStatusCodesTranslateLocally() {
-        for code in ["focus_lost", "focus_lost_copied", "permission_required", "auto_typing_off", "return_disabled", "resend_unsupported"] {
+        for code in [
+            "focus_lost", "focus_lost_copied", "partial_typed", "input_unverified",
+            "permission_required", "auto_typing_off", "return_disabled",
+            "resend_unsupported", "text_too_long", "disconnected", "cancelled"
+        ] {
             let key = LinkStatusText.keys[code]
             XCTAssertNotNil(key, "Missing LinkStatusText key for \(code)")
             XCTAssertEqual(
@@ -993,5 +997,33 @@ final class FocusLossAndResendProtocolTests: XCTestCase {
                 L10n.text(key!)
             )
         }
+        XCTAssertLessThan(IMicLink.maxDeliverTextBytes, IMicLink.maxPayload)
+    }
+
+    func testTextDeliveryIdempotencyCacheStoresOnlyPastedOutcomesPerDeviceAndEvictsFIFO() {
+        var cache = TextDeliveryCache(capacity: 2)
+        let rejected = LinkMessage.textDelivered(seq: 1, action: "type", applied: false, pasted: false, code: "focus_lost")
+        cache.record(deviceID: "phone-a", seq: 1, reply: rejected)
+        XCTAssertNil(cache.cachedReply(deviceID: "phone-a", seq: 1), "Rejected deliveries must not be cached")
+
+        let reply1 = LinkMessage.textDelivered(seq: 1, action: "type", applied: true, pasted: true, target: "Notes")
+        let reply2 = LinkMessage.textDelivered(seq: 2, action: "type_and_return", applied: true, pasted: true, target: "Notes")
+        let reply3 = LinkMessage.textDelivered(seq: 3, action: "type", applied: true, pasted: true, target: "Craft")
+
+        cache.record(deviceID: "phone-a", seq: 1, reply: reply1)
+        cache.record(deviceID: "phone-a", seq: 2, reply: reply2)
+        XCTAssertEqual(cache.cachedReply(deviceID: "phone-a", seq: 1), reply1)
+        XCTAssertEqual(cache.cachedReply(deviceID: "phone-a", seq: 2), reply2)
+        XCTAssertNil(cache.cachedReply(deviceID: "phone-b", seq: 1), "Cache must isolate devices")
+
+        // Adding a 3rd entry evicts the oldest (seq 1).
+        cache.record(deviceID: "phone-b", seq: 3, reply: reply3)
+        XCTAssertNil(cache.cachedReply(deviceID: "phone-a", seq: 1))
+        XCTAssertEqual(cache.cachedReply(deviceID: "phone-a", seq: 2), reply2)
+        XCTAssertEqual(cache.cachedReply(deviceID: "phone-b", seq: 3), reply3)
+
+        cache.removeAll(forDeviceID: "phone-a")
+        XCTAssertNil(cache.cachedReply(deviceID: "phone-a", seq: 2))
+        XCTAssertEqual(cache.cachedReply(deviceID: "phone-b", seq: 3), reply3)
     }
 }

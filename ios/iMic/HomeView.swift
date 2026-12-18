@@ -342,8 +342,11 @@ struct HomeView: View {
             Task { @MainActor in
                 if stringMotion.isClearing { try? await Task.sleep(for: .milliseconds(300)) }
                 guard session.clearGeneration == generation else { return }
+                let hadHeld = receiver.hasPendingResend
                 receiver.reset()
+                session.clearHeldState()
                 loadSpent = true
+                if hadHeld { session.showGestureNotice(L10n.text("Held text cleared")) }
             }
         }
         .onChange(of: link.phase) { _, phase in
@@ -377,8 +380,11 @@ struct HomeView: View {
             let switchedRealMac = oldID != nil && newID != nil && oldID != "direct" && newID != "direct"
             let forgotCurrentMac = newID == nil && oldID.map { !link.pairedMacIDs.contains($0) } == true
             if switchedRealMac || forgotCurrentMac {
+                let hadHeld = receiver.hasPendingResend
                 receiver.reset()
+                session.clearHeldState()
                 loadSpent = true
+                if hadHeld { session.showGestureNotice(L10n.text("Held text cleared")) }
             }
         }
         .onChange(of: session.phase) { _, phase in
@@ -1153,6 +1159,9 @@ struct HomeView: View {
     private var heldStatusLine: String {
         if !linkReady {
             return L10n.text("Held on string · Reconnect to your Mac to resend")
+        }
+        if !link.settingsReceived {
+            return L10n.text("Syncing with your Mac…")
         }
         if !link.resendSupported {
             return L10n.text("Held on string · Update VoxChord on your Mac to resend")
