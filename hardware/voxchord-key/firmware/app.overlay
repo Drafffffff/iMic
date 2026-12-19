@@ -1,0 +1,15 @@
+#include <zephyr/dt-bindings/adc/nrf-saadc.h>
+/ {
+    keys {
+        compatible = "gpio-keys";
+        ptt: ptt { gpios = <&gpio0 2 (GPIO_PULL_UP | GPIO_ACTIVE_LOW)>; };
+    };
+};
+&pdm0 { status = "okay"; clock-source = "PCLK32M_HFXO"; queue-size = <8>; };
+&qspi { status = "disabled"; };
+&i2c0 { status = "disabled"; };
+&i2c1 { status = "disabled"; };
+&spi2 { status = "disabled"; };
+&pwm0 { status = "disabled"; };
+&uart0 { status = "disabled"; };
+&{/lsm6ds3tr-c-en} { status = "disabled"; };

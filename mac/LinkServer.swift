@@ -34,6 +34,7 @@ final class LinkServer {
         var deviceID: String?
         var name: String?
         var pairAttempts = 0
+        var authenticatedAt: TimeInterval?
         var lastReceiveAt = Date()
         var handshakeTimeout: DispatchWorkItem?
 
@@ -75,6 +76,17 @@ final class LinkServer {
 
     var isConnected: Bool {
         queue.sync { active != nil }
+    }
+
+    /// The one-button key can have up to four seconds of PCM from before authentication.
+    /// The fixed product label/ID prefix only enables a more conservative input policy.
+    func canCaptureInputTarget(lastActivation: TimeInterval) -> Bool {
+        queue.sync {
+            guard let peer = active, peer.name == "VoxChord Key",
+                  peer.deviceID?.lowercased().hasPrefix("88902f54-466b-4800-") == true else { return true }
+            guard let ready = peer.authenticatedAt else { return false }
+            return lastActivation < ready - 4
+        }
     }
 
     var hasPendingPair: Bool {
@@ -484,6 +496,7 @@ final class LinkServer {
         if let previous = active {
             closeLocked(previous, notify: true)
         }
+        peer.authenticatedAt = ProcessInfo.processInfo.systemUptime
         peer.phase = .ready
         peer.handshakeTimeout?.cancel()
         peer.handshakeTimeout = nil

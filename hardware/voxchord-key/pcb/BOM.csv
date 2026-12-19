@@ -1,0 +1,18 @@
+Designator,Qty,Manufacturer,MPN or drawing,Package or finish,Procurement,Assembly
+U1,1,Seeed Studio,102010469,XIAO nRF52840 Sense v1.1 headerless,Seeed retail or consigned,Fit after carrier SMT
+SW1,1,Alps Alpine,SKRPACE010,4.2x3.2x2.5 mm SMD,LCSC C139797,JLC top
+D1,1,Nexperia,"PESD5V0S1BA,115",SOD-323 bidirectional 5 V,LCSC C19224,JLC top
+BT1,1,PKCELL,LP401230 105mAh with PCM / Adafruit 1570 qualified envelope,1S PCM assembly cover intact,PKCELL A3 or Adafruit 1570 plus short-lead harness preparation,Final assembly at J1
+J1,0,PCB,Two plated wire pads,3.00 mm pitch,Included on carrier,Red at numbered pad 1
+TP1,0,PCB,3V3 probe pad,1.4 mm bare ENIG,Included on carrier,SWD voltage reference
+PCB1,1,Custom,VoxChord-Key rev A,0.80 mm 2-layer FR4 1oz ENIG,JLCPCB or equivalent,Fabricate using gerber archive
+M1,1,Custom,base.stl,Warm grey PETG or tough resin,Print locally,Lower tray
+M2,1,Custom,lid.stl,Matt ivory PETG or tough resin,Print locally,Upper cover
+M3,1,Custom,keycap.stl,Orange PETG or tough resin,Print locally,Moving plunger
+M4,1,Custom,lightpipe.stl,Translucent PETG or optical-clear resin,Print locally,Bond flange to lid
+H1 H2,2,Commodity,DIN 963 M2x8 A2,Slotted countersunk diameter <=3.8 mm,Fastener distributor,Tap printed bosses M2x0.4
+G1,1,Custom,Microphone perimeter gasket,0.60 mm closed-cell foam ring per mechanical drawing,Die cut,No adhesive over acoustic port
+G2,1,Custom,Dust and wind mesh,Acoustically permeable mesh over grille internal plenum,Characterize first article,PSA perimeter only
+T1,1,Custom,Cell retention tape,0.30 mm nominal compliant double sided PSA,Die cut,Floor only
+T2,1,Custom,PCB insulation,Polyimide film 0.05 mm nominal,Die cut,Cover underside battery-facing solder
+T3,1,Custom,Harness strain relief,Polyimide strip or flexible neutral-cure adhesive,Final assembly,Keep clear of pouch seal and microphone

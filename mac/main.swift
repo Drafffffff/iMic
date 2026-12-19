@@ -407,20 +407,26 @@ final class AppDelegate: NSObject, NSApplicationDelegate, NSWindowDelegate {
         emit("HEADLESS_READY")
     }
 
+    private var lastAppActivation = ProcessInfo.processInfo.systemUptime
+
     private func installSleepWakeObservers() {
         guard !headless, preview == nil, sleepWakeObservers.isEmpty else { return }
         let center = NSWorkspace.shared.notificationCenter
+        let activation = center.addObserver(forName: NSWorkspace.didActivateApplicationNotification, object: nil, queue: .main) { [weak self] _ in
+            self?.lastAppActivation = ProcessInfo.processInfo.systemUptime
+        }
         let willSleep = center.addObserver(forName: NSWorkspace.willSleepNotification, object: nil, queue: .main) { [weak self] _ in
             self?.bleBridge?.handleSystemWillSleep()
         }
         let didWake = center.addObserver(forName: NSWorkspace.didWakeNotification, object: nil, queue: .main) { [weak self] _ in
+            self?.lastAppActivation = ProcessInfo.processInfo.systemUptime
             self?.link.handleSystemDidWake()
             self?.bleBridge?.handleSystemDidWake()
         }
         let screensDidWake = center.addObserver(forName: NSWorkspace.screensDidWakeNotification, object: nil, queue: .main) { [weak self] _ in
             self?.bleBridge?.handleScreenDidWake()
         }
-        sleepWakeObservers = [willSleep, didWake, screensDidWake]
+        sleepWakeObservers = [activation, willSleep, didWake, screensDidWake]
     }
 
     private func removeSleepWakeObservers() {
@@ -798,7 +804,8 @@ final class AppDelegate: NSObject, NSApplicationDelegate, NSWindowDelegate {
         targetBundleID = nil
         sessionPolish = nil
         inputTarget = nil
-        if let app = NSWorkspace.shared.frontmostApplication, app.processIdentifier != getpid() {
+        if link.canCaptureInputTarget(lastActivation: lastAppActivation),
+           let app = NSWorkspace.shared.frontmostApplication, app.processIdentifier != getpid() {
             targetPID = app.processIdentifier
             targetAppName = app.localizedName
             targetBundleID = app.bundleIdentifier
