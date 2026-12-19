@@ -7,7 +7,7 @@ from pathlib import Path
 import json
 import math
 import itertools
-import numpy as np
+import sexpdata as sx
 import manifold3d as mf
 import trimesh
 
@@ -27,6 +27,11 @@ ledx,ledy=at("D2")
 ux,uy=at("J2")
 holes=[(x+1.5,y+1.5) for x,y in D["holes"]]
 floor,pcb,top,roof=1.0,6.05,6.85,10.65
+pitch=1.70
+kw,kh=8*pitch,5*pitch
+lx,ly=W-(kx-kw/2),ky
+grille=[(kx-kw/2+(i+.5)*pitch,H-ky+(j-1)*pitch)
+        for i in range(5) for j in range(3)]
 def box(x,y,b,w,h,t):
     return M.cube((w,h,t)).translate((x,y,b))
 def column(x,y,b,r,t,r2=None):
@@ -37,8 +42,6 @@ def slab(x,y,b,w,h,t,r=.8):
     return profile(x,y,w,h,r).extrude(t).translate((0,0,b))
 def union(items):
     return M.batch_boolean(items,mf.OpType.Add)
-def section(points,b,t):
-    return CS([points]).extrude(t).translate((0,0,b))
 def mesh(m):
     raw=m.mirror((0,1,0)).to_mesh()
     return trimesh.Trimesh(vertices=raw.vert_properties[:,:3],faces=raw.tri_verts,process=True)
@@ -52,14 +55,13 @@ def design(process):
     shell=outer-slab(1.15,1.15,floor,W-2.30,H-2.30,roof-floor,1)
     base=shell ^ box(-1,-1,-1,W+2,H+2,seam+1)
     lid=shell ^ box(-1,-1,seam,W+2,H+2,Z-seam+1)
-    # Counterbored at the seam by the PCB itself. The two boss halves clamp
-    # the two unplated PCB holes, a thread-forming screw enters from above.
+    # Bottom-entry screws leave an unbroken face. Keep the PCB hole axes.
     for x,y in holes:
         base+=column(x,y,.5,2.1,pcb-.5)
-        base-=column(x,y,1.35,.825,pcb)
+        base-=column(x,y,-.1,1.12,pcb+.2)
+        base-=column(x,y,-.06,2.07,.95,1.12)
         lid+=column(x,y,top+.03,2.05,roof-top)
-        lid-=column(x,y,top,1.12,7)
-        lid-=column(x,y,Z-1.06,1.12,1.12,2.24)
+        lid-=column(x,y,top,.825,10.60-top)
     # Unpopulated areas only. Keep the cell, solder fillets and antenna clear.
     for x,y,w,h in [(8.5,4.3,8,1.2),(2.1,29.7,3,1.2),(5.3,30.4,1.2,2),
                     (10.4,22.4,3.5,2.2),(24,3,2,1.7),(32,22.4,1.5,2)]:
@@ -79,13 +81,21 @@ def design(process):
     opening=box(-2,uy-5.04,6.40,4,10.08,4.2)
     base=base-relief-opening
     lid=lid-relief-opening
-    kw,kh=12.2,6.5
+    # 1.70 pitch. The two registers reflect about the horizontal midline.
     x0,y0=kx-kw/2,ky-kh/2
-    lid-=slab(x0-gap,y0-gap,roof-.08,kw+gap*2,kh+gap*2,2,1.22+gap)
-    cap=slab(x0-.84,y0-.84,roof-.90,kw+1.68,kh+1.68,.90,1.32)
-    cap+=slab(x0,y0,roof-.11,kw,kh,Z-roof+.66,1.22)
+    def key_edge(inset,z,t):
+        return slab(x0+inset,y0+inset,z,kw-2*inset,kh-2*inset,t,1.7-inset)
+    lid-=key_edge(-gap,roof-.08,2)
+    lid-=M.batch_hull([key_edge(-gap,Z-.16,.01),key_edge(-gap-.16,Z,.01)])
+    cap=key_edge(-.82,roof-.90,.90)
+    for x,y in holes:
+        cap-=column(x,y,8,2.38,4)
+    cap+=key_edge(0,roof-.11,Z-roof+.46)
+    cap+=M.batch_hull([key_edge(0,Z+.34,.01),key_edge(.20,Z+.54,.01)])
+    # Shallow circular finger mark, flat centre and sloping edge.
+    cap-=column(kx,ky,Z+.25,1.06,.32,1.40)
     for sign in [-1,1]:
-        gx=kx+sign*8.10
+        gx=kx+sign*(kw/2+2.05)
         lid+=column(gx,ky,8.12,.70,roof-8.10)
         ear=slab(gx-1.85,ky-1.78,roof-2.16,3.7,3.56,2.16,.82)
         bore=M.batch_hull([column(gx+d,ky,roof-2.3,.70+gap,2.6)
@@ -93,24 +103,42 @@ def design(process):
         cap+=ear-bore
         cap+=column(kx+sign*4.7,ky,top+.35,.82,roof-top-.9)
     cap+=column(kx,ky,top+2.6,1.02,.5)
-    for i,h in enumerate([1.15,2.3,3.4,2.3,1.15]):
-        cap-=slab(kx+(i-2)*1.45-.34,ky-h/2,Z+.24,.68,h,.6,.30)
-    # Foam seals against the 2 mm mic face. The 0.65 port is 0.9 from
-    # the north edge. The plenum is above the narrow throat, no board hole.
-    duct=slab(mx-1.4,my-2.15,8.45,2.8,4.30,roof-8.43,.45)
-    duct-=column(micx,micy,8.3,.68,3)
-    # Close the underside of the lateral plenum before drilling the grille.
-    duct+=(slab(micx-2.95,micy-1.53,roof-1.02,5.9,3.06,1.04,.64)
-           -column(micx,micy,roof-1.2,.68,1.6))
+
+    # A closed comb manifold. Two internal ribs bridge the perforated face
+    # to the floor. The common header feeds only the gasketed top port.
+    ax,ay=grille[0]
+    ex,ey=grille[-1]
+    def tray(margin,b,t):
+        return slab(ax-margin,ay-margin,b,ex-ax+2*margin,ey-ay+2*margin,t,margin)
+    duct=tray(1.35,9.52,1.3)
+    duct+=slab(mx-1.42,my-2.35,8.45,2.84,4.70,1.25,.46)
+    # Raised floor above the projecting corner of J2.
+    duct-=box(0,0,8,8.12,28.88,2.35)
+    # Locating rim captures the die-cut foam while clearing the MEMS can.
+    duct+=slab(mx-1.85,my-2.82,8.16,3.7,5.64,1.40,.56)-slab(
+        mx-1.18,my-2.15,8,2.36,4.30,.45,.20)
     lid+=duct
-    lid-=slab(micx-2.3,micy-.88,roof-.34,4.6,1.76,.88,.45)
-    for dx in [-1.56,0,1.56]:
-        lid-=column(micx+dx,micy,roof+.34,.46,1.8)
-    lid-=column(ledx,ledy,roof-.08,1.04+gap,2.3)
-    pipe=column(ledx,ledy,7.85,.92,roof-7.85)+column(ledx,ledy,roof-.72,1.74,.72)
-    pipe+=column(ledx,ledy,roof-.04,1.04,Z-roof)
-    for i in range(9):
-        lid-=box(19.75+i*1.23,30.36,Z-.22,.54,1.85 if i%4==0 else 1.08,.35)
+    plenum=tray(.63,10.20,1.17)-box(0,0,9,8.82,29.58,1.86)
+    for y in (ay+pitch/2,ey-pitch/2):
+        plenum-=box(9.05,y-.32,10,6,.64,2)
+    lid+=column(micx,micy,9.53,1.37,1.2)
+    lid-=plenum
+    lid-=column(micx,micy,8.3,.65,3.07)
+    for x,y in grille:
+        lid-=column(x,y,11.15,.49,1)
+    gasket=slab(mx-.975,my-1.95,8,1.95,3.9,.45,.16)-column(micx,micy,7.9,.65,.7)
+
+    # Vertical insertion from below. The keyed obround shoulder nests in a
+    # blind seat. Its opaque skirt shields the entire skew guide down to D2.
+    def capsule(r,z,t):
+        return M.batch_hull([column(x,y,z,r,t) for x,y in [(ledx,ledy),(lx,ly)]])
+    lid+=capsule(2.30+gap,7.10,3.70)
+    lid-=capsule(1.54+gap,7,4.03)
+    lid-=column(lx,ly,10.93,.85+gap,1.3)
+    pipe=M.batch_hull([column(ledx,ledy,7.85,1.23,.07),
+                       column(lx,ly,10.96,1.23,.07)])
+    pipe+=capsule(1.54,10.39,.64)
+    pipe+=column(lx,ly,11,.85,Z-11-.04)
     # CAD envelopes follow the actual board generator, including the USB tabs.
     carrier=box(1.5,1.5,pcb,34,34,.8)
     for x,y in holes:carrier-=column(x,y,5.8,1.18,1.5)
@@ -122,6 +150,9 @@ def design(process):
             tab=box(1.5+x-w/2,uy+y-.23,top-1.30,w,.46,1.30)
             carrier-=tab
             usb+=tab
+    for y in [uy-2.89,uy+2.89]:
+        carrier-=column(ux+2.605,y,pcb-.1,.30,1)
+        usb+=column(ux+2.605,y,pcb,.25,.8)
     cx,cy=at('U1')
     module=box(cx-6.5,cy-9,top,13,18,.85)
     shield=slab(cx-5.75,cy-7.9,top+.85,11.50,12.2,2.3,.42)
@@ -129,7 +160,7 @@ def design(process):
     sw=box(kx-2.1,ky-1.6,top,4.2,3.2,1.6)+column(kx,ky,top+1.6,1.08,.9)
     mic=slab(mx-1,my-2,top,2,4,1.15,.15)-column(micx,micy,top+.87,.325,.6)
     parts=dict(base=base,lid=lid,keycap=cap,lightpipe=pipe,carrier=carrier,radio=module,
-               soc=shield,antenna=ant,usb=usb,cell=cell,mic=mic,switch=sw)
+               soc=shield,antenna=ant,usb=usb,cell=cell,gasket=gasket,mic=mic,switch=sw)
     for ref,(_,_,w,h,t) in P.items():
         if not t or ref in ('U1','SW1','J2','MK1'):continue
         x,y=at(ref)
@@ -143,13 +174,101 @@ def design(process):
         screw=column(x,y,Z-10,.99,9.05)+column(x,y,Z-1.02,.99,.98,1.97)
         for w,h in [(.55,2.55),(2.55,.55)]:
             screw-=box(x-w/2,y-h/2,Z-.39,w,h,.6)
-        parts[f'screw{i}']=screw
+        parts[f'screw{i}']=screw.mirror((0,0,1)).translate((0,0,Z))
     return parts
 
+def check_board(parts):
+    """Read the released single board without invoking the PCB generator."""
+    def children(node,key):
+        return [n for n in node if isinstance(n,list) and str(n[0])==key]
+    def field(node,key):
+        return children(node,key)[0][1:]
+    board=sx.loads((HERE.parent/'pcb/Key-B.kicad_pcb').read_text())
+    assert field(field(board,'general'),'thickness')==[.8]
+    edges=children(board,'gr_line')
+    assert len(edges)==4 and {tuple(field(e,'start')) for e in edges}==set(map(tuple,D['board']))
+    circles=[c for c in children(board,'gr_circle') if field(c,'layer')==['Edge.Cuts']]
+    assert sorted(field(c,'center') for c in circles)==sorted(D['holes'])
+    assert all(math.isclose(math.dist(field(c,'center'),field(c,'end')),1.18) for c in circles)
+    # Rotated bounding boxes include copper, paste allowance and both PTH faces.
+    pads=[]
+    refs=set()
+    npth=0
+    for fp in children(board,'footprint'):
+        ref=next(p[2] for p in children(fp,'property') if p[1]=='Reference')
+        x,y,*angle=field(fp,'at')
+        assert [x,y]==P[ref][:2] and field(fp,'layer')==['F.Cu'],ref
+        refs.add(ref)
+        a=math.radians(angle[0] if angle else 0)
+        for pad in children(fp,'pad'):
+            u,v,*orientation=field(pad,'at')
+            w,h=field(pad,'size')
+            if orientation and orientation[0]%180:w,h=h,w
+            px=x+1.5+u*math.cos(a)+v*math.sin(a)
+            py=y+1.5+v*math.cos(a)-u*math.sin(a)
+            if str(pad[2])=='np_thru_hole':
+                npth+=1
+                assert ref=='J2' and math.isclose(px,ux+2.605) and math.isclose(abs(py-uy),2.89)
+                assert field(pad,'drill')==[.6]
+            low=top if str(pad[2])=='smd' else pcb-.12
+            pads.append(box(px-w/2,py-h/2,low,w,h,top+.12-low))
+    assert refs==P.keys() and len(pads)==137 and npth==2
+    keepout=union(pads)
+    for name in ['lid','base','lightpipe','cell','gasket','screw0','screw1','keycap']:
+        solid=parts[name]
+        if name=='keycap':solid=solid.translate((0,0,-.35))
+        if (solid^keepout).volume()>1e-5:raise ValueError(f'{name} / pad clearance')
+    print(f'{len(refs)} footprints, {len(pads)-npth} pads, {npth} guide holes and both screw axes passed.')
+
+def check_manifold(parts):
+    # Close the exterior mouths with a plane and the outlet with MK1.
+    # Only a single isolated air volume must remain inside the duct.
+    block=box(5,25,7.9,11,10,Z-7.9)
+    air=block-parts['lid']-parts['gasket']-parts['mic']
+    probe=column(micx,micy,8.05,.30,.25)
+    channel,=[c for c in air.decompose() if (probe^c).volume()>.05]
+    assert channel.volume()<60
+    for x,y in grille:
+        bore=column(x,y,11.2,.48,Z-11.2)
+        assert (bore-channel).volume()<1e-5,(x,y)
+    assert (column(micx,micy,8,.64,3)-channel).volume()<1e-5
+    print(f'{len(grille)} open bores share one sealed path, air volume {channel.volume():.2f} mm³.')
+
+    # Test the entire comb route, including the J2 step, with a Ø0.40
+    # witness. The rectilinear path via the header bounds the shortest path.
+    lengths=[]
+    for x,y in grille:
+        route=[(x,y,Z),(x,y,11.11),(micx,y,11.11),(micx,micy,11.11),(micx,micy,8)]
+        lengths.append(sum(math.dist(a,b) for a,b in zip(route,route[1:])))
+        for a,b in zip(route[1:3],route[2:4]):
+            sweep=M.batch_hull([M.sphere(.20,24).translate(pt) for pt in [a,b]])
+            assert (sweep-channel).volume()<1e-5,(x,y)
+    print(f'Ø0.40 duct routes {min(lengths):.2f}–{max(lengths):.2f} mm.')
+
+def check_fit(parts):
+    plug=box(-12,uy-6.25,5.71,12.5,12.5,5.6)
+    for name in ('lid','base','usb'):
+        assert (plug^parts[name]).volume()<1e-5,name
+    # Check insertion from inside the detached lid, not just the seated fit.
+    for dz in (.05,.4,.8,1.4,2,3,4):
+        for name in ('keycap','lightpipe'):
+            assert (parts[name].translate((0,0,-dz))^parts['lid']).volume()<1e-5,name
+    # A continuous geometric sightline between D2 and the exit inside the
+    # resin. This is a material continuity check, not a radiometric model.
+    ray=M.batch_hull([column(ledx,ledy,7.85,.06,.01),column(lx,ly,Z-.05,.06,.01)])
+    assert (ray-parts['lightpipe']).volume()<1e-5
+    assert math.isclose(parts['keycap'].bounding_box()[5],12.5)
+    print('Plug, key and lightpipe insertion, optical continuity and Z height passed.')
+
 def verify(parts):
+    check_fit(parts)
+    check_board(parts)
+    check_manifold(parts)
     for a,b in itertools.combinations(parts,2):
-        if a=='base' and b.startswith('screw'):continue
-        volume=(parts[a]^parts[b]).volume()
+        overlap=parts[a]^parts[b]
+        if a=='lid' and b.startswith('screw'):
+            overlap-=column(*holes[int(b[-1])],top,.995,10-top)
+        volume=overlap.volume()
         if volume>1e-4:raise ValueError(f'{a} / {b}: overlap {volume:.4f} mm³')
     for down in [0,.10,.30,.35]:
         cap=parts['keycap'].translate((0,0,-down))
@@ -161,6 +280,21 @@ def verify(parts):
         assert len(parts[a].decompose())==1, a
         print(a,round(parts[a].volume(),1),'mm3')
     print('Rigid-solid intersections and four key positions passed.')
+
+def cutaways(name,part,root):
+    # Local sections through the actuator, inlet and both ends of the pipe.
+    # Rotate the latter onto the cutting plane before clipping (CAD Y down).
+    axis=math.degrees(math.atan2(ledy-ly,ledx-lx))
+    for label,x,y,angle,width,depth in [
+        ('ptt',kx,ky,0,26,5),
+        ('audio',10.45,micy,0,12.25,4.5),
+        ('light',(lx+ledx)/2,(ly+ledy)/2,axis,12.25,4.5)]:
+        path=root/label/(name+'.stl')
+        path.parent.mkdir(exist_ok=True)
+        local=part.translate((-x,-y,0)).rotate((0,0,-angle))
+        cut=local ^ box(-width/2,-depth,5.35,width,depth,8)
+        if cut.volume()>1e-6:mesh(cut).export(path)
+        else:path.unlink(missing_ok=True)
 
 if __name__=='__main__':
     ap=argparse.ArgumentParser()
@@ -177,12 +311,12 @@ if __name__=='__main__':
         if not m.is_watertight or not m.is_volume:raise ValueError(name)
         if args.scene:
             m.export(args.scene/(name+'.stl'))
-            cut=part ^ box(-2,-2,-2,44,ky+2,24)
-            (args.scene/'section').mkdir(exist_ok=True)
-            path=args.scene/'section'/(name+'.stl')
-            if cut.volume()>1e-6:mesh(cut).export(path)
-            else:path.unlink(missing_ok=True)
+            cutaways(name,part,args.scene)
         if name in ['base','lid','keycap','lightpipe']:
             if name in ['lid','keycap']:m.apply_transform(trimesh.transformations.rotation_matrix(math.pi,[1,0,0]))
             m.apply_translation(-m.bounds[0])
-            m.export(args.out/(name+'.stl'))
+            path=args.out/(name+'.stl')
+            m.export(path)
+            saved=trimesh.load_mesh(path)
+            assert saved.is_volume and saved.is_watertight,name
+            assert math.isclose(saved.volume,part.volume(),rel_tol=1e-5),name

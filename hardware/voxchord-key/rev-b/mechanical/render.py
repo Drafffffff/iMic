@@ -1,7 +1,9 @@
 """Blender background renderer. blender -b -P render.py -- <scene-stls> <renders>"""
 import bpy
 import json
-from mathutils import Vector
+import os
+from mathutils import Matrix, Vector
+from math import radians
 from pathlib import Path
 import sys
 
@@ -12,16 +14,18 @@ top=layout['case'][2]
 bpy.ops.wm.read_factory_settings(use_empty=True)
 sc=bpy.context.scene
 sc.render.engine='CYCLES'
-sc.cycles.samples=32
+draft=os.environ.get('DRAFT')
+sc.cycles.samples=6 if draft else 48
+sc.view_settings.look='AgX - Medium High Contrast'
 sc.cycles.use_denoising=True
-sc.render.resolution_percentage=100
-sc.render.resolution_x=1320
-sc.render.resolution_y=1080
+sc.render.resolution_percentage=42 if draft else 100
+sc.render.resolution_x=2160
+sc.render.resolution_y=1800
 sc.render.image_settings.file_format='PNG'
 sc.world=bpy.data.worlds.new('Studio')
 sc.world.use_nodes=True
 sc.world.node_tree.nodes['Background'].inputs[0].default_value=(.73,.76,.82,1)
-sc.world.node_tree.nodes['Background'].inputs[1].default_value=.52
+sc.world.node_tree.nodes['Background'].inputs[1].default_value=.32
 
 def mat(name, color,metal=0,rough=.48):
     m=bpy.data.materials.new(name);m.diffuse_color=(*color,1);m.use_nodes=True
@@ -30,15 +34,31 @@ def mat(name, color,metal=0,rough=.48):
     b.inputs['Metallic'].default_value=metal
     b.inputs['Roughness'].default_value=rough
     return m
-ivory=mat('Porcelain',(.80,.77,.70))
-fog=mat('Warm grey',(.52,.50,.47))
-orange=mat('Signal orange',(.98,.134,.018))
+ivory=mat('Porcelain',(.78,.76,.715))
+fog=mat('Warm grey',(.42,.415,.40))
+orange=mat('Signal orange',(1.0,.112,.006))
 steel=mat('Stainless',(.43,.45,.48),.82,.28)
-carbon=mat('Graphite',(.036,.04,.041))
+carbon=mat('Graphite',(.013,.015,.017))
 pcb=mat('Solder mask',(.05,.18,.13),.12)
 foil=mat('Foil',(.56,.58,.59),.7,.30)
-lens=mat('Frost',(.66,.76,.65),.16,.26)
-materials={'base':fog,'lid':ivory,'keycap':orange,'lightpipe':lens,'carrier':pcb,'radio':carbon,
+lens=mat('8001 satin exit',(.025,.42,.17),.04,.24)
+bsdf=lens.node_tree.nodes['Principled BSDF']
+bsdf.inputs['Emission Color'].default_value=(.03,1.0,.38,1)
+bsdf.inputs['Emission Strength'].default_value=.18
+bsdf.inputs['Transmission Weight'].default_value=.42
+for m in [ivory,fog,orange]:
+    nodes=m.node_tree.nodes
+    tex=nodes.new('ShaderNodeTexNoise')
+    tex.inputs['Scale'].default_value=22
+    coord=nodes.new('ShaderNodeTexCoord')
+    bump=nodes.new('ShaderNodeBump')
+    bump.inputs['Strength'].default_value=.28
+    bump.inputs['Distance'].default_value=.012
+    link=m.node_tree.links.new
+    link(coord.outputs['Object'],tex.inputs['Vector'])
+    link(tex.outputs['Fac'],bump.inputs['Height'])
+    link(bump.outputs['Normal'],nodes['Principled BSDF'].inputs['Normal'])
+materials={'gasket':carbon,'base':fog,'lid':ivory,'keycap':orange,'lightpipe':lens,'carrier':pcb,'radio':carbon,
  'positive':mat('Insulation red',(.55,.04,.02)),'negative':carbon,'usb':steel,'mic':steel,'led':lens,'soc':steel,'antenna':ivory,'switch':carbon,'cell':foil}
 objects={}
 for p in sorted(source.glob('*.stl')):
@@ -51,56 +71,112 @@ for p in sorted(source.glob('*.stl')):
     bevel.segments=2
     ob.modifiers.new('Face normals','WEIGHTED_NORMAL')
 
-def ink(name,loc,size,bold=False):
-    cu=bpy.data.curves.new(name,'FONT');cu.body=name;cu.size=size
-    font=Path('/System/Library/Fonts/Supplemental')/('DIN Alternate Bold.ttf' if bold else 'Andale Mono.ttf')
-    if font.exists():cu.font=bpy.data.fonts.load(str(font))
-    o=bpy.data.objects.new(name,cu);bpy.context.collection.objects.link(o)
-    o.location=loc;o.data.materials.append(carbon);o.parent=objects['lid']
-ink('VOXCHORD',(4.8,-20.05,top+.008),3.05,True)
-ink('KEY',(16.4,-20.05,top+.008),3.05,True)
-ink('REV B',(26.8,-20.05,top+.008),1.35)
-ink('PTT / 01',(7.0,-14.18,top+.008),1.38)
-ink('LINK',(26.77,-11.43,top+.008),1.23)
-ink('MIC',(6.98,-27.8,top+.008),1.31)
-ink('16K  MONO',(19.76,-28.75,top+.008),1.30)
-ink('USB',(2.1,-24.45,top+.008),1.16)
-# Silver pouch with protected tab shown in relative location, schematic hardware envelopes.
-bpy.ops.mesh.primitive_plane_add(size=420,location=(0,0,-.06))
-floor=bpy.context.object;floor.name='Studio surface'
-floor.data.materials.append(mat('Studio grey',(.22,.235,.245)))
+def lettering(label,x,y,width,font='Arial Bold.ttf',spacing=1.0):
+    # Align by actual ink bounds, independent of typeface bearings.
+    cu=bpy.data.curves.new(label,'FONT')
+    cu.body=label
+    cu.space_character=spacing
+    face=Path('/System/Library/Fonts/Supplemental')/font
+    if face.exists():cu.font=bpy.data.fonts.load(str(face))
+    ob=bpy.data.objects.new(label,cu)
+    bpy.context.collection.objects.link(ob)
+    bpy.context.view_layer.update()
+    scale=width/ob.dimensions.x
+    ob.scale=(scale,)*3
+    xmax=max(v[0] for v in ob.bound_box)
+    mid=(max(v[1] for v in ob.bound_box)+min(v[1] for v in ob.bound_box))/2
+    ob.location=(x+xmax*scale,-y+mid*scale,top+.005)
+    ob.data.materials.append(carbon)
+    ob.parent=objects['lid']
+    ob.rotation_euler.z=radians(180)
+
+lettering('LINK',23.20,8.3,4.20,spacing=1.10)
+lettering('VOXCHORD',17.20,29.90,13.60)
+lettering('KEY / 01',23.92,27.00,6.88,'Andale Mono.ttf')
+bpy.ops.mesh.primitive_cube_add(size=1,location=(19.8,-27.00,top+.005))
+rule=bpy.context.object
+rule.dimensions=(5.2,.12,.008)
+rule.parent=objects['lid']
+rule.data.materials.append(carbon)
+bpy.ops.mesh.primitive_plane_add(size=600,location=(0,0,-.025))
+floor=bpy.context.object
+floor.data.materials.append(mat('Studio grey',(.32,.337,.35)))
 def light(name,location,energy,size):
     d=bpy.data.lights.new(name,'AREA');d.energy=energy;d.shape='DISK';d.size=size
     o=bpy.data.objects.new(name,d);bpy.context.collection.objects.link(o);o.location=location
     o.rotation_euler=(Vector((18,-18,10))-o.location).to_track_quat('-Z','Y').to_euler()
-light('Key',(-28,-52,85),56000,55);light('Rim',(54,24,69),43000,45)
-cd=bpy.data.cameras.new('Lens');cam=bpy.data.objects.new('Camera',cd);bpy.context.collection.objects.link(cam)
-sc.camera=cam;cd.type='ORTHO';cd.clip_end=800
-def render(name,target,offset,scale):
-    t=Vector(target);cam.location=t+Vector(offset)
-    cam.rotation_euler=(t-cam.location).to_track_quat('-Z','Y').to_euler();cd.ortho_scale=scale
-    sc.render.filepath=str(dest/(name+'.png'));bpy.ops.render.render(write_still=True)
-render('assembled',(18,-18,6.6),(-55,-83,77),61)
-render('face',(18,-18,7.5),(0,-.001,85),51)
-# Section through button centre; cut only scene geometry, independent of print exports.
-sections=[]
+light('Softbox',(-27,19,74),70000,43)
+light('Fill',(54,-48,55),19500,55)
+light('Edge',(-40,-56,18),9400,36)
+cd=bpy.data.cameras.new('Lens')
+cam=bpy.data.objects.new('Camera',cd)
+bpy.context.collection.objects.link(cam)
+sc.camera=cam
+cd.clip_end=900
+def render(name,target,offset,scale,perspective=False):
+    t=Vector(target)
+    cam.location=t+Vector(offset)
+    cam.rotation_euler=(t-cam.location).to_track_quat('-Z','Y').to_euler()
+    if name=='face':cam.rotation_euler.z=radians(180)
+    cd.type='PERSP' if perspective else 'ORTHO'
+    cd.ortho_scale=scale
+    cd.lens=cd.sensor_width*Vector(offset).length/scale
+    sc.render.filepath=str(dest/(name+'.png'))
+    bpy.ops.render.render(write_still=True)
+
+render('face',(18.5,-18.5,7.5),(0,0,85),51.5)
+render('assembled',(18.5,-18.5,7.5),(-110,110,155.56),63,True)
+
+# Open the lid to expose the integral rim, comb housing and light well.
+floor.location.z=-18
 for name,obj in objects.items():
-    obj.hide_render=True
-    path=source/'section'/(name+'.stl')
-    if path.exists():
-        bpy.ops.wm.stl_import(filepath=str(path))
-        cut=bpy.context.object
-        cut.data.materials.append(obj.data.materials[0])
-        sections.append(cut)
-for o in sc.objects:
-    if o.type=='FONT':o.hide_render=True
-render('section',(18,-5,6),(-15,-86,22),47)
-for o in sections:o.hide_render=True
-for o in sc.objects:
-    if o.type=='FONT':o.hide_render=False
-for obj in objects.values():obj.hide_render=False
-for name,obj in objects.items():
-    dz={'base':0,'cell':11,'positive':11,'negative':11,'carrier':18,'switch':18,'radio':18,'soc':18,'usb':18,
-        'led':18,'mic':18,'antenna':18,'lightpipe':30,'lid':41,'keycap':52,'screw0':56,'screw1':56}.get(name,18)
-    obj.location.z+=dz
-render('exploded',(18,-18,33),(-62,-110,60),111)
+    if name=='lid':
+        obj.matrix_world=(Matrix.Translation((18.5,-18.5,70)) @
+                          Matrix.Rotation(radians(180),4,'X') @
+                          Matrix.Translation((-18.5,18.5,-9.45)))
+    else:
+        obj.location.z+={'base':0,'cell':10,'positive':10,'negative':10,
+                         'gasket':35,'lightpipe':37,'keycap':37,
+                         'screw0':-16,'screw1':-16}.get(name,22)
+light('Top',(-40,12,116),44000,50)
+clear=mat('8001 unlit',(.70,.82,.85),.05,.18)
+clear.node_tree.nodes['Principled BSDF'].inputs['Transmission Weight'].default_value=.72
+objects['lightpipe'].data.materials[0]=clear
+sc.render.resolution_x,sc.render.resolution_y=1620,2400
+render('exploded',(18.5,-18.5,28),(-42,-110,53),107)
+sc.render.resolution_x,sc.render.resolution_y=2160,1800
+
+# Same scale for the three sections. The lower right follows the diagonal
+# between the chip and the lens, not the plane of the switch.
+for obj in list(sc.objects):
+    if obj.type in ['FONT','MESH']:obj.hide_render=True
+bpy.ops.mesh.primitive_plane_add(size=300,location=(18,-3,13),rotation=(radians(90),0,0))
+bpy.context.object.data.materials.append(mat('Section ground',(.15,.17,.185)))
+light('Section fill',(8,-70,21),34000,42)
+objects['lightpipe'].data.materials[0]=lens
+cut_face=mat('Sectioned polymer',(.60,.56,.51))
+inner=mat('Recess shadow',(.10,.095,.085))
+for section,x,z,title in [('ptt',18.5,11,'01   PTT   /   SW1'),
+                          ('audio',11.625,0,'02   PDM   /   MK1'),
+                          ('light',25.375,0,'03   LINK  /   D2')]:
+    for p in sorted((source/section).glob('*.stl')):
+        bpy.ops.wm.stl_import(filepath=str(p))
+        obj=bpy.context.object
+        obj.location=(x,-18,z)
+        obj.data.materials.append(objects[p.stem].data.materials[0])
+        if p.stem in ['lid','base']:
+            obj.data.materials[0]=inner
+            obj.data.materials.append(cut_face)
+            for face in obj.data.polygons:
+                if face.normal.y<-.999 and abs(face.center.y)<.0001:face.material_index=1
+    cu=bpy.data.curves.new(title,'FONT')
+    cu.body=title
+    cu.size=.92
+    face=Path('/System/Library/Fonts/Supplemental/Andale Mono.ttf')
+    if face.exists():cu.font=bpy.data.fonts.load(str(face))
+    ob=bpy.data.objects.new(title,cu)
+    bpy.context.collection.objects.link(ob)
+    ob.rotation_euler.x=radians(81)
+    ob.location=(x-(13 if section=='ptt' else 6.125),-18,z+3.78)
+    ob.data.materials.append(ivory)
+render('section',(18.5,-18,14),(0,-100,10),30.5)
