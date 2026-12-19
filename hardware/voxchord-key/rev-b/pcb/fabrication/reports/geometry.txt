@@ -1,0 +1,8 @@
+Snapshot 2026-12-19. CNY for parts only, single / five: 49.4522 247.2610
+Top placements / unique SKUs / extended: 28 15 7
+Schematic pins (including explicit NC): 135
+Closest SMT pad gap 0.200 mm. Top paste apertures 123.
+Key-B 184 tracks, 33 vias. Ground fill mm2 {'F.Cu': 757.05, 'B.Cu': 970.84}
+Key-B top POS / pasted pad centres / USB slots / ZIP CRC passed.
+Panel 184 tracks, 33 vias. Ground fill mm2 {'F.Cu': 757.05, 'B.Cu': 970.84}
+Panel top POS / pasted pad centres / USB slots / ZIP CRC passed.

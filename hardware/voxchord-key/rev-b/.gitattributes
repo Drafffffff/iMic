@@ -1,0 +1,3 @@
+firmware/artifacts/*.hex binary
+firmware/artifacts/*.uf2 binary
+mechanical/**/*.stl binary

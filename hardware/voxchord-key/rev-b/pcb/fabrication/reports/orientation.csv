@@ -1,0 +1,9 @@
+Ref,LCSC,CCW_deg,Pin_count,Fit_deg,Worst_mm,Source
+U1,C356849,0,43,0.01,0.024,https://easyeda.com/api/products/C356849/components?version=6.4.19
+U2,C32574,180,5,180.0,0.004,https://easyeda.com/api/products/C32574/components?version=6.4.19
+U3,C5446,0,3,0.0,0.0,https://easyeda.com/api/products/C5446/components?version=6.4.19
+D1,C7519,270,6,270.0,0.001,https://easyeda.com/api/products/C7519/components?version=6.4.19
+D2,C965840,0,4,0.0,0.135,https://easyeda.com/api/products/C965840/components?version=6.4.19
+SW1,C139797,0,4,0.0,0.025,https://easyeda.com/api/products/C139797/components?version=6.4.19
+MK1,C48227730,0,6,0.0,0.0,https://easyeda.com/api/products/C48227730/components?version=6.4.19
+J2,C165948,270,16,270.0,0.149,https://easyeda.com/api/products/C165948/components?version=6.4.19

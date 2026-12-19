@@ -1,0 +1,6 @@
+board:
+  name: voxkey
+  full_name: VoxChord Key Rev B
+  vendor: others
+  socs:
+    - name: nrf52840

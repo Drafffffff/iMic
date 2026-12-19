@@ -1,0 +1,69 @@
+/dts-v1/;
+#include "../../../pins.h"
+#include <nordic/nrf52840_qiaa.dtsi>
+#include <nordic/nrf52840_partition_uf2_sdv7.dtsi>
+#include <zephyr/dt-bindings/adc/nrf-saadc.h>
+
+/ {
+    model = "VoxChord Key B / E73-2G4M08S1C";
+    compatible = "voxchord,key-b";
+
+    leds {
+        compatible = "gpio-leds";
+        r: red { gpios = <&gpio0 29 GPIO_ACTIVE_LOW>; };
+        g: green { gpios = <&gpio0 31 GPIO_ACTIVE_LOW>; };
+        b: blue { gpios = <&gpio0 30 GPIO_ACTIVE_LOW>; };
+    };
+    aliases { led0 = &r; led1 = &g; led2 = &b; };
+    keys {
+        compatible = "gpio-keys";
+        ptt: ptt { gpios = <&gpio1 9 (GPIO_PULL_UP | GPIO_ACTIVE_LOW)>; };
+    };
+    battery: battery {
+        compatible = "voltage-divider";
+        io-channels = <&adc 0>;
+        output-ohms = <1000000>;
+        full-ohms = <2000000>;
+    };
+};
+&adc {
+    status = "okay";
+    #address-cells = <1>;
+    #size-cells = <0>;
+    channel@0 {
+        reg = <0>;
+        zephyr,gain = "ADC_GAIN_1_6";
+        zephyr,reference = "ADC_REF_INTERNAL";
+        zephyr,acquisition-time = <ADC_ACQ_TIME(ADC_ACQ_TIME_MICROSECONDS, 40)>;
+        zephyr,input-positive = <NRF_SAADC_AIN0>;
+        zephyr,resolution = <12>;
+    };
+};
+&gpio0 { status = "okay"; };
+&gpio1 { status = "okay"; };
+&gpiote { status = "okay"; };
+&uicr { gpio-as-nreset; };
+&pinctrl {
+    pdm_default: pdm_default {
+        group1 { psels = <NRF_PSEL(PDM_CLK, 0, VK_PDM_CLK)>, <NRF_PSEL(PDM_DIN, 0, VK_PDM_DATA)>; };
+    };
+    pdm_sleep: pdm_sleep {
+        group1 {
+            psels = <NRF_PSEL(PDM_CLK, 0, VK_PDM_CLK)>, <NRF_PSEL(PDM_DIN, 0, VK_PDM_DATA)>;
+            low-power-enable;
+        };
+    };
+};
+&pdm0 {
+    status = "okay";
+    clock-source = "PCLK32M_HFXO";
+    queue-size = <8>;
+    pinctrl-0 = <&pdm_default>;
+    pinctrl-1 = <&pdm_sleep>;
+    pinctrl-names = "default", "sleep";
+};
+/* U1.27 VBUS, 29 D-, 31 D+ use the dedicated USB peripheral. */
+zephyr_udc0: &usbd {
+    status = "okay";
+    board_cdc_acm_uart: serial { compatible = "zephyr,cdc-acm-uart"; };
+};
