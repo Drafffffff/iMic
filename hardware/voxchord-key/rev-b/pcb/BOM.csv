@@ -1,16 +1,16 @@
-Comment,Designator,Footprint,LCSC Part #,MPN,Qty,Unit CNY,CNY per PCB,CNY for five,SMT stock,Library,Assembly,URL
-E73-2G4M08S1C,U1,"SMD,18x13mm",C356849,E73-2G4M08S1C,1,43.9,43.9,219.5,305,SMT扩展库,Standard Only,https://item.szlcsc.com/332782.html
-TP4054-42-SOT25R,U2,SOT-23-5,C32574,TP4054-42-SOT25R,1,0.4378,0.4378,2.1890,35450,SMT扩展库,Economic and Standard,https://item.szlcsc.com/33539.html
-XC6206P332MR-G,U3,SOT-23-3L,C5446,XC6206P332MR-G,1,0.4369,0.4369,2.1845,966742,SMT基础库,Economic and Standard,https://item.szlcsc.com/5896.html
-USBLC6-2SC6,D1,SOT-23-6L,C7519,USBLC6-2SC6,1,0.543,0.543,2.715,43663,SMT扩展库,Economic and Standard,https://item.szlcsc.com/7996.html
-XL-1615RGBC-RF,D2,"SMD-4P,1.6x1.5mm",C965840,XL-1615RGBC-RF,1,0.0567,0.0567,0.2835,362193,SMT扩展库,Economic and Standard,https://item.szlcsc.com/1051449.html
-SKRPACE010,SW1,"SMD-4P,4.2x3.2mm",C139797,SKRPACE010,1,0.2025,0.2025,1.0125,87989,SMT扩展库,Economic and Standard,https://item.szlcsc.com/151122.html
-MSM261DGT003,MK1,LGA-6(2x4),C48227730,MSM261DGT003,1,2.93,2.93,14.65,4040,SMT扩展库,Economic and Standard,https://item.szlcsc.com/50474176.html
-TYPE-C-31-M-12,J2,SMD,C165948,TYPE-C-31-M-12,1,0.5901,0.5901,2.9505,259490,SMT扩展库,Economic and Standard,https://item.szlcsc.com/177331.html
-5k1,"R1,R2",0603,C23186,0603WAF5101T5E,2,0.0039,0.0078,0.0390,13068841,SMT基础库,Economic and Standard,https://item.szlcsc.com/23913.html
-10k,"R3,R4",0603,C25804,0603WAF1002T5E,2,0.0058,0.0116,0.0580,41288536,SMT基础库,Economic and Standard,https://item.szlcsc.com/26547.html
-1M,"R5,R6",0603,C22935,0603WAF1004T5E,2,0.0045,0.0090,0.0450,5176321,SMT基础库,Economic and Standard,https://item.szlcsc.com/23662.html
-1k,"R7,R8,R9",0603,C21190,0603WAF1001T5E,3,0.004,0.012,0.060,31271564,SMT基础库,Economic and Standard,https://item.szlcsc.com/21904.html
-4u7,"C1,C3,C4,C9,C10",0603,C19666,CL10A475KO8NNNC,5,0.0416,0.2080,1.0400,3334259,SMT基础库,Economic and Standard,https://item.szlcsc.com/20375.html
-100n,"C2,C6,C7,C8",0603,C14663,CC0603KRX7R9BB104,4,0.0127,0.0508,0.2540,29702497,SMT基础库,Economic and Standard,https://item.szlcsc.com/15331.html
-1u,"C5,C11",0603,C15849,CL10A105KB8NNNC,2,0.028,0.056,0.280,12925694,SMT基础库,Economic and Standard,https://item.szlcsc.com/16531.html
+Comment,Designator,Footprint,LCSC Part #,MPN,Qty,SMT unit CNY,Net CNY per board,Net CNY for five,Qty including loss for five,Material CNY for five including loss,SMT stock snapshot,Library,Assembly,SMT URL,Mall display CNY,Mall URL
+E73-2G4M08S1C,U1,"SMD,18x13mm",C356849,E73-2G4M08S1C,1,47.57,47.57,237.85,5,237.85,305,SMT扩展库,Standard Only,https://www.jlc-smt.com/lcsc/detail/C356849.html,43.9,https://item.szlcsc.com/332782.html
+TP4054-42-SOT25R,U2,SOT-23-5,C32574,TP4054-42-SOT25R,1,0.849,0.849,4.245,7,5.943,35450,SMT扩展库,Economic and Standard,https://www.jlc-smt.com/lcsc/detail/C32574.html,0.4378,https://item.szlcsc.com/33539.html
+XC6206P332MR-G,U3,SOT-23-3L,C5446,XC6206P332MR-G,1,0.793,0.793,3.965,7,5.551,966742,SMT基础库,Economic and Standard,https://www.jlc-smt.com/lcsc/detail/C5446.html,0.4369,https://item.szlcsc.com/5896.html
+USBLC6-2SC6,D1,SOT-23-6L,C7519,USBLC6-2SC6,1,0.991,0.991,4.955,7,6.937,43663,SMT扩展库,Economic and Standard,https://www.jlc-smt.com/lcsc/detail/C7519.html,0.543,https://item.szlcsc.com/7996.html
+XL-1615RGBC-RF,D2,"SMD-4P,1.6x1.5mm",C965840,XL-1615RGBC-RF,1,0.117,0.117,0.585,13,1.521,362193,SMT扩展库,Economic and Standard,https://www.jlc-smt.com/lcsc/detail/C965840.html,0.0567,https://item.szlcsc.com/1051449.html
+SKRPACE010,SW1,"SMD-4P,4.2x3.2mm",C139797,SKRPACE010,1,0.405,0.405,2.025,11,4.455,87989,SMT扩展库,Economic and Standard,https://www.jlc-smt.com/lcsc/detail/C139797.html,0.2025,https://item.szlcsc.com/151122.html
+MSM261DGT003,MK1,LGA-6(2x4),C48227730,MSM261DGT003,1,5.47,5.47,27.35,5,27.35,4040,SMT扩展库,Economic and Standard,https://www.jlc-smt.com/lcsc/detail/C48227730.html,2.93,https://item.szlcsc.com/50474176.html
+TYPE-C-31-M-12,J2,SMD,C165948,TYPE-C-31-M-12,1,1.051,1.051,5.255,5,5.255,259490,SMT扩展库,Economic and Standard,https://www.jlc-smt.com/lcsc/detail/C165948.html,0.5901,https://item.szlcsc.com/177331.html
+5k1,"R1,R2",0603,C23186,0603WAF5101T5E,2,0.0088,0.0176,0.0880,20,0.1760,13068841,SMT基础库,Economic and Standard,https://www.jlc-smt.com/lcsc/detail/C23186.html,0.0039,https://item.szlcsc.com/23913.html
+10k,"R3,R4",0603,C25804,0603WAF1002T5E,2,0.0101,0.0202,0.1010,20,0.2020,41288536,SMT基础库,Economic and Standard,https://www.jlc-smt.com/lcsc/detail/C25804.html,0.0058,https://item.szlcsc.com/26547.html
+1M,"R5,R6",0603,C22935,0603WAF1004T5E,2,0.0092,0.0184,0.0920,20,0.1840,5176321,SMT基础库,Economic and Standard,https://www.jlc-smt.com/lcsc/detail/C22935.html,0.0045,https://item.szlcsc.com/23662.html
+1k,"R7,R8,R9",0603,C21190,0603WAF1001T5E,3,0.0087,0.0261,0.1305,25,0.2175,31271564,SMT基础库,Economic and Standard,https://www.jlc-smt.com/lcsc/detail/C21190.html,0.004,https://item.szlcsc.com/21904.html
+4u7,"C1,C3,C4,C9,C10",0603,C19666,CL10A475KO8NNNC,5,0.0831,0.4155,2.0775,35,2.9085,3334259,SMT基础库,Economic and Standard,https://www.jlc-smt.com/lcsc/detail/C19666.html,0.0416,https://item.szlcsc.com/20375.html
+100n,"C2,C6,C7,C8",0603,C14663,CC0603KRX7R9BB104,4,0.0274,0.1096,0.5480,35,0.9590,29702497,SMT基础库,Economic and Standard,https://www.jlc-smt.com/lcsc/detail/C14663.html,0.0127,https://item.szlcsc.com/15331.html
+1u,"C5,C11",0603,C15849,CL10A105KB8NNNC,2,0.0529,0.1058,0.5290,20,1.0580,12925694,SMT基础库,Economic and Standard,https://www.jlc-smt.com/lcsc/detail/C15849.html,0.028,https://item.szlcsc.com/16531.html

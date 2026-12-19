@@ -63,6 +63,15 @@ for n,label in enumerate(padnames,1):
         a,b,w=-6.5,-6.4+(0 if n==26 else (n-25)//2)*1.27,2
     else:
         a,b=-4.4,-4.495+(n-28)*.635
+    # E73 bottom edge contacts extend 1.00 mm under the module. Give
+    # all three castellated rows 0.10 mm of heel allowance without
+    # moving their outer edges, the shield or the placement datum.
+    if w==2:
+        a+=.05 if a<0 else -.05
+        w+=.10
+    elif h==2:
+        b+=.05
+        h+=.10
     pp.append((n,label,used.get(n,''),a,b,w,h))
 add('U1','E73','E73-2G4M08S1C','C356849',21,25,13,18,3.15,pp)
 add('U2','SOT23-5','TP4054-42-SOT25R','C32574',5.6,13.85,3,2.8,1.3,[
@@ -93,7 +102,7 @@ for num,net,x in [('A1B12','GND',-3.2),('A4B9','VBUS',-2.4),('B8','',-1.75),('A5
                   ('A8','',1.25),('B5','CC2',1.75),('B4A9','VBUS',2.4),('B1A12','GND',3.2)]:
     usb.append((num,net or 'SBU','' if not net else net,x,-3.675,.6 if abs(x)>2 else .3,1.14))
 for num,x,y,slot in [(1,4.325,5.79,1.7),(2,4.325,1.61,1.4),(3,-4.325,1.61,1.4),(4,-4.325,5.79,1.7)]:
-    usb.append((num,'SHIELD','GND',x,2.685-y,1.1,slot+.5,(.6,slot)))
+    usb.append((num,'SHIELD','GND',x,2.685-y,1.20,slot+.5,(.80,slot)))
 add('J2','TypeC','TYPE-C-31-M-12','C165948',2.685,22.65,8.94,7.35,3.28,usb,270)
 add('J1','Battery','Protected 1S leads','',29.9,2.35,5.2,2.2,1,[
     (1,'BAT+','VBAT',-1.6,0,2.1,2.1,1),(2,'BAT-','GND',1.6,0,2.1,2.1,1)])
@@ -253,12 +262,12 @@ def build_board():
         out.append(f'(zone (net {NETS["GND"]}) (net_name "/GND") (layer "{layer}") (hatch edge .5) (connect_pads yes (clearance .19)) (min_thickness .18) (fill yes (thermal_gap .3) (thermal_bridge_width .3)) (polygon (pts (xy .4 .4) (xy 33.6 .4) (xy 33.6 33.6) (xy .4 33.6))))')
     pts=' '.join(f'(xy {xy(p)})' for p in polygon(LAYOUT['keepout']))
     out.append(f'(zone (net 0) (net_name "") (layers "F&B.Cu") (name "E73 ceramic antenna") (hatch edge .5) (connect_pads (clearance 0)) (min_thickness .25) (keepout (tracks not_allowed) (vias not_allowed) (pads not_allowed) (copperpour not_allowed) (footprints allowed)) (fill (thermal_gap .3) (thermal_bridge_width .3)) (polygon (pts {pts})))')
-    for label,p in [('+',(26.25,2.3)),('-',(33.15,2.3)),('VK / B',(22.7,2.35)),('1',(28.2,31.3)),
-                    ('RST',(12.4,16.25)),('DFU',(31.3,28.6)),('V',(10.42,32.55)),('G',(10.42,30.55)),
+    for label,p in [('+',(26.25,2.3)),('-',(33.22,2.3)),('VK / B',(22.7,2.35)),('1',(28.2,31.3)),
+                    ('RST',(12.4,16.25)),('DFU',(31.74,28.4)),('V',(10.42,32.55)),('G',(10.42,30.55)),
                     ('C',(10.42,28.55)),('I',(10.56,26.55))]:
-        out.append(f'(gr_text "{label}" (at {xy(p)}) (layer "F.SilkS") {font(.8,.15)})')
-    for x,y in [(28.93,30.65),(7.30,12.65),(19.99,12.4),(8.7,21.02),(32.35,10.0),(7.98,31.22)]:
-        out.append(f'(gr_circle (center {x} {y}) (end {x+.16} {y}) {stroke(.15)} (fill solid) (layer "F.SilkS"))')
+        out.append(f'(gr_text "{label}" (at {xy(p)}) (layer "F.SilkS") {font(.90,.20)})')
+    for x,y in [(28.93,30.65),(7.30,12.65),(19.99,12.4),(8.7,20.84),(32.35,10.0),(7.98,31.22)]:
+        out.append(f'(gr_circle (center {x} {y}) (end {x+.14} {y}) {stroke(.20)} (fill solid) (layer "F.SilkS"))')
     return '\n'.join(out+[')'])
 
 def property_(name,value,x,y,hide=False):

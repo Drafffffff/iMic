@@ -1,8 +1,13 @@
-Snapshot 2026-12-19. CNY for parts only, single / five: 49.4522 247.2610
+Snapshot 2026-12-19. CNY for parts only, single / five: 57.9592 289.7960
+Five incl. loss: basic 11.2560 extended 289.311 total 300.5670
+Y1 trial incl. basic + new extended materials, excluding bare PCBs: 680.151
 Top placements / unique SKUs / extended: 28 15 7
 Schematic pins (including explicit NC): 135
 Closest SMT pad gap 0.200 mm. Top paste apertures 123.
-Key-B 184 tracks, 33 vias. Ground fill mm2 {'F.Cu': 757.05, 'B.Cu': 970.84}
+Key-B 184 tracks, 33 vias. Ground fill mm2 {'F.Cu': 750.92, 'B.Cu': 970.84}
+Key-B NPTH holes 2 separate from plated USB slots
 Key-B top POS / pasted pad centres / USB slots / ZIP CRC passed.
-Panel 184 tracks, 33 vias. Ground fill mm2 {'F.Cu': 757.05, 'B.Cu': 970.84}
+J2 to 1-up frame 3.010 mm. Four closed routed slots.
+Panel 184 tracks, 33 vias. Ground fill mm2 {'F.Cu': 750.92, 'B.Cu': 970.84}
+Panel NPTH holes 26 separate from plated USB slots
 Panel top POS / pasted pad centres / USB slots / ZIP CRC passed.
