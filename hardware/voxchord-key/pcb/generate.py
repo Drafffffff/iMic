@@ -22,8 +22,8 @@ def edges(points):
     return zip(points,points[1:]+points[:1])
 def stroke(width):
     return f'(stroke (width {width}) (type default))'
-def font(size):
-    return f'(effects (font (size {size} {size}) (thickness 0.15)))'
+def font(size,width=.15):
+    return f'(effects (font (size {size} {size}) (thickness {width})))'
 def line(a,b,layer,width=.05,kind='gr_line'):
     return f'({kind} (start {xy(a)}) (end {xy(b)}) {stroke(width)} (layer "{layer}"))'
 
@@ -39,8 +39,8 @@ parts = {
      for i,(x,y) in enumerate([(-2.075,-1.075),(2.075,-1.075),(-2.075,1.075),(2.075,1.075)])],(-2.1,-1.6,4.2,3.2)),
  'D1':('SOD-323','PESD5V0S1BA,115',(29.58,23.72),[
      ('1','GND',(-1.13,0),(.95,.9),0),('2','VBUS',(1.13,0),(.95,.9),0)],(-.85,-.625,1.7,1.25)),
- 'J1':('Cell-Wires','Protected 1S cell leads',(12,31),[
-     ('1','VBAT',(-1.5,0),(2,2),.85),('2','GND',(1.5,0),(2,2),.85)],(-2.6,-1.1,5.2,2.2)),
+ 'J1':('Cell-Wires','Protected 1S cell leads',LAYOUT['cell_pads']['positive'],[
+     ('1','VBAT',(0,0),(2,2),.85),('2','GND',(0,-3),(2,2),.85)],(-1.1,-4.1,2.2,5.2)),
  'TP1':('Probe','VREF',(25.84,24.05),[('1','VREF',(0,0),(1.4,1.4),0)],(-.7,-.7,1.4,1.4))}
 NETS = {name:i for i,name in enumerate(['','PTT','GND','VBAT','VBUS','VREF'])}
 def footprint(ref, attached):
@@ -83,19 +83,18 @@ def build_board():
     def via(net,pos):
         out.append(f'(via (at {xy(pos)}) (size .75) (drill .35) (layers "F.Cu" "B.Cu") (net {NETS[net]}))')
     track('PTT',[(30.92,3.31),(29.1,5.13),(21.8,5.13),(20.15,6.78),(20.15,21.7),(16.125,25.725),(15.075,25.725),(10.925,25.725)])
-    track('GND',[(28.38,21.09),(28.38,23.65),(28.45,23.72),(28.45,24.6)])
-    via('GND',(28.45,24.6))
-    track('GND',[(28.45,24.6),(26.65,26.4),(18.1,26.4),(13.5,31)],'B.Cu',.5)
-    track('GND',[(13.5,31),(13.5,29.45),(15.075,27.875),(10.925,27.875)])
+    track('GND',[(28.38,21.09),(28.38,23.65),(28.45,23.72),(28.45,24.6),
+                 (26.35,26.7),(17.5,26.7),(16.325,27.875),(15.075,27.875),
+                 (10.925,27.875),(6.575,27.875),LAYOUT['cell_pads']['negative']])
     track('VBAT',[(23.6175,7.755),(23.6175,9.35)])
     via('VBAT',(23.6175,9.35))
-    track('VBAT',[(23.6175,9.35),(21.6,11.3675),(21.6,20.8),(19.1,23.3),(12.4,23.3),(8.5,27.2),(8.5,29),(10.5,31)],'B.Cu',.5)
+    track('VBAT',[(23.6175,9.35),(21.6,11.3675),(21.6,20.8),(19.1,23.3),(12.4,23.3),(8.5,27.2),(8.5,28.95),LAYOUT['cell_pads']['positive']],'B.Cu',.5)
     track('VBUS',[(30.92,21.09),(30.92,23.51),(30.71,23.72)],width=.5)
     track('VREF',[(25.84,21.09),(25.84,24.05)])
     pts=' '.join(f'(xy {xy(p)})' for p in polygon((12.7,2.85,6.0,18.4)))
     out.append(f'(zone (net 0) (net_name "") (layers "F&B.Cu") (name "Module antenna overhang") (hatch edge .5) (connect_pads (clearance 0)) (min_thickness .25) (keepout (tracks not_allowed) (vias not_allowed) (pads not_allowed) (copperpour not_allowed) (footprints allowed)) (fill (thermal_gap .3) (thermal_bridge_width .3)) (polygon (pts {pts})))')
-    for label,p in [('BAT +',(9.4,32.6)),('GND',(14.3,32.6)),('VK / A',(22.3,28.8))]:
-        out.append(f'(gr_text "{label}" (at {xy(p)}) (layer "F.SilkS") {font(.8)})')
+    for label,p in [('+',(8.75,31.15)),('-',(8.75,28.15)),('VK / A',(22.3,28.8))]:
+        out.append(f'(gr_text "{label}" (at {xy(p)}) (layer "F.SilkS") {font(1.1,.20)})')
     return '\n'.join(out+[')'])
 
 def property_(name,value,x,y,hide=False):

@@ -129,6 +129,7 @@ def design(process):
     x1,y1,x2,y2=D['swd_window']
     carrier-=box(x1,y1,6,x2-x1,y2-y1,2)
     for x,y in D['holes']:carrier-=column(x,y,6,1.05,2)
+    for x,y in D['cell_pads'].values():carrier-=column(x,y,6,.425,2)
     module=slab(cx-10.4775,cy-8.89,z['module_bottom'],20.955,17.78,z["module_top"]-z["module_bottom"],1.905)
     usb=box(cx+4.6355,cy-4.5,z['module_top'],7.35,9,3.21)
     # Shell, contacts and mouth represented separately for section/render.
@@ -145,8 +146,8 @@ def design(process):
     # Protected pack leads are dressed in the south bay. Envelopes stop at the
     # mask on the underside; the stripped ends enter J1's plated holes.
     for name,route in {
-        'positive':[(bx,32.85,3.75),(16.7,32.85,3.75),(14.8,32.85,4.0),(11.5,32.5,4.3),(10.5,31,5.0),(10.5,31,5.93)],
-        'negative':[(bx,31.45,3.75),(16.8,31.45,3.75),(15,30.0,4.2),(13.5,29.4,4.55),(13.5,31,5.0),(13.5,31,5.93)]
+        'positive':[(bx,32.85,3.75),(16.7,32.85,3.75),(14.8,32.85,4.0),(8.0,32.5,4.3),(*D['cell_pads']['positive'],5.0),(*D['cell_pads']['positive'],5.93)],
+        'negative':[(bx,31.45,3.75),(16.8,31.45,3.75),(15,30.0,4.2),(8.1,30.0,4.55),(*D['cell_pads']['negative'],5.0),(*D['cell_pads']['negative'],5.93)]
     }.items():
         balls=[M.sphere(.5,16).translate(v) for v in route]
         pieces[name]=union([M.batch_hull([a,b]) for a,b in zip(balls,balls[1:])])-cell

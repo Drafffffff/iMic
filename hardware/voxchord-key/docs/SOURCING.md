@@ -19,8 +19,8 @@
 | 裸板包 | [VoxChord-Key-gerber.zip](../pcb/fabrication/VoxChord-Key-gerber.zip)，只含载板铜层、阻焊、丝印、钢网、外形及钻孔等出图数据 |
 | 下单参数 | FR-4，2 层，0.80 mm，1 oz，沉金，普通绿油白字，独立单板铣外形。外接矩形 **30.60 × 31.55 mm**，一款板。可选首批 5 片 |
 | 孔与内槽 | 最小 PTH 钻孔 0.35 mm，最小单边焊环 0.20 mm，定位安装孔 Ø2.10 × 2，内铣窗口 4.17 × 4.16 mm |
-| 铜 | 最窄 0.32 mm，实测平面最小异网间距 1.00 mm，铜到铣边最小 0.535 mm。嘉立创公开的 1 oz 常规 0.10/0.10 mm 和无铜槽 ≥1.00 mm 可覆盖 |
+| 铜 | 最窄 0.32 mm，实测平面最小异网间距 0.871 mm，铜到铣边最小 0.535 mm。嘉立创公开的 1 oz 常规 0.10/0.10 mm 和无铜槽 ≥1.00 mm 可覆盖 |
 | 贴片 | [JLC-BOM.csv](../pcb/JLC-BOM.csv) 与 [JLC-CPL.csv](../pcb/fabrication/JLC-CPL.csv)，顶面 SW1、D1 两项。U1 和电池后装。由工厂按贴装服务类别添加工艺边/拼板 |
 | 检查记录 | [KiCad DRC 与网表比对](../pcb/fabrication/reports/DRC.txt)、[独立几何抽取](../pcb/fabrication/reports/geometry.txt)、[ERC](../pcb/fabrication/reports/ERC.txt) |
 
-当前证据支持按以上参数送嘉立创审核。厂家在线 DFM、接单审稿和实物首板是不同阶段。生产稿须能辨认 L 形外轮廓、两个机械孔和中心调试窗；工程包没有下单或付款。[嘉立创国内工艺总览](https://www.jlc.com/portal/vtechnology.html) · [无铜槽及 Gerber 要求](https://www.jlc.com/portal/server_guide_112.html) · [嘉立创 DFM](https://www.jlc-dfm.com/)
+厂家在线 PCB DFM 已执行，修订版的 35 项检查共 0 个危险、0 个警告。平台导出的 PDF 表面处理抬头与复跑时的沉金选项有差异，详见[厂家复检记录](JLC-DFM.md)。正式接单审稿及实物首板仍待完成。生产稿须能辨认 L 形外轮廓、两个机械孔和中心调试窗；工程包没有下单或付款。[嘉立创国内工艺总览](https://www.jlc.com/portal/vtechnology.html) · [无铜槽及 Gerber 要求](https://www.jlc.com/portal/server_guide_112.html) · [嘉立创 DFM](https://www.jlc-dfm.com/)

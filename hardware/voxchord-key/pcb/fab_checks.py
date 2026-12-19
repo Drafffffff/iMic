@@ -36,10 +36,13 @@ regions=defaultdict(list)
 drills=[]
 widths=[]
 annuli=[]
+cell_wire_pads=[]
+smt_pads=[]
 def put(polygon,net,layers):
     for layer in layers:regions[layer].append((net,polygon))
 for fp in fields(pcb,'footprint'):
     x,y=at(val(fp,'at'))
+    ref=next(prop[2] for prop in fields(fp,'property') if prop[1]=='Reference')
     for pad in fields(fp,'pad'):
         px,py=at(val(pad,'at')); p=(x+px,y+py)
         w,h=at(val(pad,'size'))
@@ -48,6 +51,8 @@ for fp in fields(pcb,'footprint'):
         elif pad[3]==sexpdata.Symbol('oval'):
             shape=LineString([(p[0],p[1]-(h-w)/2),(p[0],p[1]+(h-w)/2)]).buffer(w/2,quad_segs=64)
         else:shape=box(p[0]-w/2,p[1]-h/2,p[0]+w/2,p[1]+h/2)
+        if ref=='J1':cell_wire_pads.append(shape)
+        elif ref in ('SW1','D1'):smt_pads.append(shape)
         put(shape,val(pad,'net')[0],['F.Cu','B.Cu'] if '*.Cu' in layers else ['F.Cu'])
         if fields(pad,'drill'):
             d=float(val(pad,'drill')[0]);drills.append(d);annuli.append((min(w,h)-d)/2)
@@ -67,6 +72,8 @@ for layer,items in regions.items():
         assert shape.disjoint(box(12.7,2.85,18.7,21.25))
     gaps.extend(a.distance(b) for (na,a),(nb,b) in combinations(items,2) if na!=nb)
 assert min(widths)>=.20 and min(gaps)>=.20 and min(edge)>=.50
+fixture_gap=min(a.distance(b) for a in cell_wire_pads for b in smt_pads)
+assert fixture_gap>=3.05, 'JLC fixture clearance between cell wire pads and SMT leads'
 assert min(drills)>=.30 and min(annuli)>=.15
 pkg=base/'fabrication/VoxChord-Key-gerber.zip'
 with ZipFile(pkg) as z:
@@ -77,6 +84,7 @@ with ZipFile(pkg) as z:
         assert z.read(name)==(base/'fabrication/gerber'/name).read_bytes()
 print(f"PASS carrier {outline.bounds[2]-outline.bounds[0]:.2f} × {outline.bounds[3]-outline.bounds[1]:.2f} mm")
 print(f"Minimum track {min(widths):.3f}; unlike-net clearance {min(gaps):.3f}; copper to routed edge {min(edge):.3f} mm")
+print(f"Cell lead to SMT pad spacing {fixture_gap:.3f} mm (JLC fixture target >=3.05 mm)")
 print(f"PTH drills {sorted(set(drills))}; minimum annulus {min(annuli):.3f} mm")
 print(f"NPTH Ø2.10 × 2, SWD routed window {window.bounds[2]-window.bounds[0]:.2f} × {window.bounds[3]-window.bounds[1]:.2f} mm")
 print("Both copper layers clear of antenna rectangle; archive CRC, layer set and source plot bytes match.")

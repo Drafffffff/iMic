@@ -7,7 +7,7 @@
 | 交付 | 入口 |
 |---|---|
 | 协议、链路预算、交互、续航假设 | [系统架构](docs/ARCHITECTURE.md) |
-| 淘宝已核型号、采购差异、成本及嘉立创下单参数 | [采购与制造](docs/SOURCING.md) |
+| 淘宝已核型号、采购差异、成本及嘉立创下单参数 | [采购与制造](docs/SOURCING.md) · [嘉立创官方 DFM 复检](docs/JLC-DFM.md) |
 | 原理图、载板、制造包 | [KiCad 工程](pcb/VoxChord-Key.kicad_pro) · [电路图 PDF](pcb/fabrication/schematic.pdf) · [Gerber + 钻孔](pcb/fabrication/VoxChord-Key-gerber.zip) |
 | 物料、贴片数据、模组底焊盘与调试窗 | [整机 BOM](pcb/BOM.csv) · [JLC BOM](pcb/JLC-BOM.csv) · [JLC CPL](pcb/fabrication/JLC-CPL.csv) · [引脚图表与后装工艺](pcb/ENGINEERING.md) |
 | 外壳、导柱、透镜、印字 | [参数模型](mechanical/model.py) · [FDM STL](mechanical/stl/) · [SLA STL](mechanical/stl-sla/) · [尺寸及装配](mechanical/ASSEMBLY.md) |

@@ -1,5 +1,6 @@
 PASS carrier 30.60 × 31.55 mm
-Minimum track 0.320; unlike-net clearance 1.000; copper to routed edge 0.535 mm
+Minimum track 0.320; unlike-net clearance 0.871; copper to routed edge 0.535 mm
+Cell lead to SMT pad spacing 3.100 mm (JLC fixture target >=3.05 mm)
 PTH drills [0.35, 0.55, 0.85]; minimum annulus 0.200 mm
 NPTH Ø2.10 × 2, SWD routed window 4.17 × 4.16 mm
 Both copper layers clear of antenna rectangle; archive CRC, layer set and source plot bytes match.

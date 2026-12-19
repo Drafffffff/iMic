@@ -87,5 +87,15 @@
     "module_bottom": 7.36,
     "module_top": 8.61,
     "roof": 12.45
+  },
+  "cell_pads": {
+    "positive": [
+      6.3,
+      31.15
+    ],
+    "negative": [
+      6.3,
+      28.15
+    ]
   }
 }
