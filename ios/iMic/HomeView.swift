@@ -866,7 +866,7 @@ struct HomeView: View {
         if onboarding.presented && onboarding.step == .welcome { onboarding.startPractice() }
         if !session.practiceActive && onboarding.connectionDeferred { startConnection() }
         if !canRecordNow {
-            Haptics.shared.play(.pairingRequired)
+            Haptics.shared.play(.recordingWithoutLink)
             showPairing = true
             return
         }

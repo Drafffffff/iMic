@@ -412,7 +412,7 @@ final class SessionModel: ObservableObject {
         }
         guard phase != .listening, phase != .transcribing else { return }
         guard link.phase.isReady || link.hasPairedMac else {
-            Haptics.shared.play(.pairingRequired)
+            Haptics.shared.play(.recordingWithoutLink)
             phase = .error
             message = L10n.text("Connect to your Mac before speaking")
             return
@@ -616,9 +616,15 @@ final class SessionModel: ObservableObject {
     /// 后续每个音频回调都会再次尝试提交，否则整段音频会永远留在本地缓冲。
     private func scheduleCommit() {
         commitTimer?.invalidate()
+        let generation = submissionGeneration
         let timer = Timer(timeInterval: 0.5, repeats: false) { [weak self] _ in
             Task { @MainActor in
-                guard let self = self else { return }
+                guard let self, self.submissionGeneration == generation,
+                      self.phase == .listening, self.wantsRecording else { return }
+                // 仅在长按门限提醒一次，避免每个缓存音频帧都触发震动。
+                if !self.link.phase.isReady {
+                    Haptics.shared.play(.recordingWithoutLink)
+                }
                 if !self.streaming && self.samples - self.preRollSamplesAdded < IMicLink.minimumSamples {
                     IMicLog.write("iphone.session", "commit deferred session=\(self.session) samples=\(self.samples) preRoll=\(self.preRollSamplesAdded)")
                 }

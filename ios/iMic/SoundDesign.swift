@@ -263,7 +263,7 @@ enum SoundCue: String, CaseIterable, Identifiable {
     /// 按下与开始录音不发声：此刻麦克风已打开（measurement 模式无回声消除），声音会被录进识别音频。
     static func forHaptic(_ event: Haptics.Event) -> SoundCue? {
         switch event {
-        case .press, .recordingStarted: return nil
+        case .press, .recordingStarted, .recordingWithoutLink: return nil
         case .release: return .release
         case .cancelled: return .cancelled
         case .tooShort: return .tooShort

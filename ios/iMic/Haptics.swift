@@ -13,6 +13,7 @@ final class Haptics {
     enum Event: Hashable {
         case press
         case recordingStarted
+        case recordingWithoutLink
         case release
         case bowArmed
         case stringNotchLow
@@ -235,6 +236,10 @@ final class Haptics {
             [(0, 0.9, 0.85), (0.10, 0.55, 0.5)],
             continuous: (0, 0.14, 0.2, 0.3)
         )
+        // 未连接时用三次间隔分明的重震，区别于开始采集的双击。
+        patterns[.recordingWithoutLink] = pattern([
+            (0, 1, 0.35), (0.14, 0.9, 0.35), (0.28, 1, 0.35)
+        ])
         patterns[.release] = pattern([(0, 0.3, 0.25)])
         patterns[.bowArmed] = pattern([(0, 0.28, 0.78)])
         patterns[.stringNotchLow] = pattern([(0, 0.48, 0.83)], continuous: (0, 0.018, 0.12, 0.6))
@@ -324,7 +329,7 @@ final class Haptics {
             heavy.impactOccurred(intensity: 1)
         case .cancelArmed, .cancelDisarmed:
             rigid.impactOccurred(intensity: event == .cancelArmed ? 0.8 : 0.45)
-        case .cancelled, .warning, .tooShort, .deleteChar:
+        case .recordingWithoutLink, .cancelled, .warning, .tooShort, .deleteChar:
             notification.notificationOccurred(.warning)
         case .connected:
             light.impactOccurred(intensity: 0.7)
