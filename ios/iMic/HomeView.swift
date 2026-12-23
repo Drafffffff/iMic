@@ -19,6 +19,7 @@ struct HomeView: View {
     @State private var cancelArmed = false
     @State private var showPairing = false
     @State private var showMicrophoneTest = false
+    @State private var showGestureGuide = false
     @State private var interactionStart = false
     @State private var showCopied = false
     @State private var showResult = false
@@ -45,7 +46,7 @@ struct HomeView: View {
         (session.practiceActive || (linkReady && link.gestureSupported && link.gestureReady && !link.clearPending))
             && session.phase != .listening && session.phase != .transcribing && !session.isUploading
             && scenePhase == .active && !showPairing && !showResult && !showDevices
-            && !onboardingConnection && !showMicrophoneTest
+            && !onboardingConnection && !showMicrophoneTest && !showGestureGuide
     }
 
     private var onboardingConnection: Bool { onboarding.presented && [.mac, .link, .pair].contains(onboarding.step) }
@@ -57,9 +58,9 @@ struct HomeView: View {
                 TechBackground()
                 let width = max(1, geometry.size.width - contentInset * 2)
                 let height = geometry.size.height
-                let instrumentHeight = moreGestures ? min(90, height * (height < 700 ? 0.085 : 0.12)) : dynamicType.isAccessibilitySize ? min(80, height * 0.11) : min(300, height * 0.40)
+                let instrumentHeight = dynamicType.isAccessibilitySize ? min(80, height * 0.11) : min(300, height * 0.40)
                 // Large teaching copy keeps the real instrument compact and below the status block.
-                let instrumentCenter = height * (moreGestures ? (height < 700 ? 0.75 : 0.77) : dynamicType.isAccessibilitySize ? 0.75 : 0.52)
+                let instrumentCenter = height * (dynamicType.isAccessibilitySize ? 0.75 : 0.52)
                 Group {
                     header
                         .frame(width: width, height: 62, alignment: .top)
@@ -84,7 +85,9 @@ struct HomeView: View {
                         )
                     }
                     .frame(width: width, height: instrumentHeight)
+                    .allowsHitTesting(!moreGestures)
                     .accessibilityElement(children: .ignore)
+                    .accessibilityHidden(moreGestures)
                     .accessibilityLabel(L10n.text("String controls"))
                     .accessibilityIdentifier("home.string")
                     .accessibilityHint("\(stringControlHint)。\(secondaryGestureHint)")
@@ -94,7 +97,7 @@ struct HomeView: View {
                     }
                     .position(x: geometry.size.width / 2, y: instrumentCenter)
                     VStack(spacing: 0) {
-                        HoldBarRail(notice: cancelArmed ? L10n.text("Release to cancel") : session.notice,
+                        HoldBarRail(notice: moreGestures ? "TAP TO CONTINUE" : (cancelArmed ? L10n.text("Release to cancel") : session.notice),
                                     noticeColor: cancelArmed ? Theme.ivory : Theme.muted)
                             .animation(.easeOut(duration: 0.18), value: session.notice)
                         holdBar(width: width)
@@ -125,7 +128,7 @@ struct HomeView: View {
                 GeometryReader { proxy in
                     if !showResult, let torus = anchors.torus, let source = anchors.source {
                         ZStack {
-                            if !receiver.unifiedAvailable {
+                            if !receiver.unifiedAvailable && !moreGestures {
                             TorusView(store: session.spectrumStore, dimmed: session.phase == .idle && !canRecordNow,
                                       instrumentHUD: true,
                                       channelLabel: session.practiceActive ? "PRACTICE" : linkReady ? "CH 01" : (canRecordNow ? "BUFFER" : "NO LINK"),
@@ -156,7 +159,11 @@ struct HomeView: View {
                         if onboarding.presented && !onboardingConnection
                             && !(onboarding.step == .ready && session.phase == .error) {
                             OnboardingView(source: proxy[source], torus: proxy[torus], size: proxy.size,
-                                topInset: anchors.content.map { proxy[$0].minY } ?? 62)
+                                topInset: anchors.content.map { proxy[$0].minY } ?? 62,
+                                cancelArmed: cancelArmed)
+                        } else if !onboarding.presented && !canRecordNow && session.phase == .idle
+                            && !showPairing && !showDevices && !showMicrophoneTest && !showGestureGuide {
+                            DisconnectedGuideCard(source: proxy[source], onOpenGuide: { showGestureGuide = true })
                         }
                     }
                 }
@@ -182,6 +189,10 @@ struct HomeView: View {
         }
         .sheet(isPresented: $showMicrophoneTest) {
             MicrophoneTestView().environmentObject(session)
+        }
+        .sheet(isPresented: $showGestureGuide) {
+            GestureGuideSheet()
+                .environmentObject(onboarding)
         }
         .overlay(alignment: .top) {
             #if DEBUG
@@ -269,6 +280,13 @@ struct HomeView: View {
                 receiver.reset()
                 receiver.update(text: session.liveTranscript)
             }
+        }
+        .onChange(of: onboarding.resetPracticeGeneration) { _, _ in
+            guard session.practiceActive else { return }
+            session.practice.reset(seed: false)
+            loadSpent = false
+            stringMotion.cancel()
+            receiver.reset()
         }
         .onDisappear {
             session.spectrumStore.setVisible(false)
@@ -399,15 +417,19 @@ struct HomeView: View {
         }
         .onChange(of: showMicrophoneTest) { _, presented in
             if presented { stringMotion.cancel(); receiver.cancelFlight() }
-            session.spectrumStore.setVisible(!presented && scenePhase == .active && !showPairing && !showResult && !showDevices)
+            session.spectrumStore.setVisible(!presented && scenePhase == .active && !showPairing && !showResult && !showDevices && !showGestureGuide)
+        }
+        .onChange(of: showGestureGuide) { _, presented in
+            if presented { stringMotion.cancel(); receiver.cancelFlight() }
+            session.spectrumStore.setVisible(!presented && scenePhase == .active && !showPairing && !showResult && !showDevices && !showMicrophoneTest)
         }
         .onChange(of: showPairing) { _, presented in
             if presented { stringMotion.cancel() }
-            session.spectrumStore.setVisible(!presented && scenePhase == .active && !showResult && !showDevices && !showMicrophoneTest)
+            session.spectrumStore.setVisible(!presented && scenePhase == .active && !showResult && !showDevices && !showMicrophoneTest && !showGestureGuide)
         }
         .onChange(of: showResult) { _, presented in
             if presented { stringMotion.cancel() }
-            session.spectrumStore.setVisible(!presented && scenePhase == .active && !showPairing && !showDevices && !showMicrophoneTest)
+            session.spectrumStore.setVisible(!presented && scenePhase == .active && !showPairing && !showDevices && !showMicrophoneTest && !showGestureGuide)
         }
         .onChange(of: session.pullDeleteEnabled) { _, enabled in
             if !enabled { stringMotion.cancel() }
@@ -496,10 +518,10 @@ struct HomeView: View {
             barLabel:barLabel,barCell:barCell(width:width),barFill:barFill,barText:barTextColor,
             canRecord:canRecordNow,listening:session.phase == .listening,
             elapsed:String(format: "%.1f s", locale: L10n.locale,session.elapsed),hasResult:hasResultText,
-            notice:cancelArmed ? L10n.text("Release to cancel"):session.notice,
+            notice:moreGestures ? "TAP TO CONTINUE" : (cancelArmed ? L10n.text("Release to cancel"):session.notice),
             noticeColor:cancelArmed ? Theme.ivory:Theme.muted,
             teaching:guideStatus, guideHeader:guideHeader, statusDetail:statusDetail,
-            celebrating:onboarding.celebrating, dynamicType:dynamicType)
+            celebrating:onboarding.celebrating, hideTorus:moreGestures, dynamicType:dynamicType)
     }
 
     private var header: some View {
@@ -575,13 +597,31 @@ struct HomeView: View {
     }
     private var guideHeader: String? {
         guard guideStatus else { return nil }
-        if onboarding.step == .welcome { return "GUIDE · " + L10n.text("Used VoxChord") }
+        if onboarding.step == .welcome { return "GUIDE · " + L10n.text("Connect Mac") }
         let progress = onboarding.step == .practice ? onboarding.action.progress.replacingOccurrences(of: " / ", with: "/0") : "3/03"
         return "GUIDE 0" + progress + " · " + L10n.text("Skip")
     }
     private var statusDetail: String? {
-        guideStatus && onboarding.step == .ready && !onboarding.celebrating
-            ? L10n.text("Microphone access is needed when you speak") : nil
+        guard guideStatus, !onboarding.celebrating else { return nil }
+        switch onboarding.step {
+        case .welcome:
+            return L10n.text("30-sec offline feel test · No mic or Mac needed")
+        case .practice:
+            switch onboarding.action {
+            case .hold: return L10n.text("Simulated practice · Mic stays off")
+            case .release: return L10n.text("Lift your finger to finish speaking")
+            case .send: return L10n.text("Drag the center string down, then release")
+            case .more: return L10n.text("Try an optional editing gesture, or connect your Mac")
+            case .delete: return L10n.text("Pull the center string up · Hold to repeat")
+            case .cursor: return L10n.text("Slide left or right across the center string")
+            case .clear: return L10n.text("Drag the string all the way to the top edge")
+            case .cancel: return L10n.text("Keep holding the bottom bar, then slide up")
+            }
+        case .ready:
+            return L10n.text("Microphone access is needed when you speak")
+        default:
+            return nil
+        }
     }
 
     // MARK: - Result
@@ -695,6 +735,10 @@ struct HomeView: View {
                             .font(.system(size: 12, weight: .medium, design: .monospaced))
                             .foregroundStyle(barTextColor.opacity(0.8))
                             .minimumScaleFactor(0.8)
+                    } else if moreGestures {
+                        Image(systemName: "arrow.right")
+                            .font(.system(size: 13, weight: .semibold))
+                            .foregroundStyle(barTextColor.opacity(0.9))
                     } else if canRecordNow {
                         PixelSymbol(kind: .microphone, color: barTextColor)
                             .frame(width: 14, height: 24)
@@ -732,6 +776,11 @@ struct HomeView: View {
                     pressing = false
                     cancelArmed = false
                     interactionStart = false
+                    if moreGestures && !cancelled {
+                        Haptics.shared.play(.tap)
+                        onboarding.finishPractice()
+                        return
+                    }
                     if session.phase == .listening || session.isRecordingRequested {
                         session.endListening(cancelled: cancelled)
                     }
@@ -867,7 +916,13 @@ struct HomeView: View {
         if !session.practiceActive && onboarding.connectionDeferred { startConnection() }
         if !canRecordNow {
             Haptics.shared.play(.recordingWithoutLink)
-            showPairing = true
+            if case .needsCode = link.phase {
+                showPairing = true
+            } else if !link.hasPairedMac && link.pairedMacIDs.isEmpty {
+                onboarding.go(.link)
+            } else {
+                showDevices = true
+            }
             return
         }
         if !session.practiceActive && session.micDenied {
@@ -892,6 +947,20 @@ struct HomeView: View {
 
     private var footer: some View {
         HStack {
+            if !guideStatus && session.phase != .error {
+                Button {
+                    Haptics.shared.play(.overlayOpen)
+                    showGestureGuide = true
+                } label: {
+                    Text(L10n.text("? Gestures"))
+                        .modifier(InstrumentHint())
+                        .frame(minWidth: 74, minHeight: 32, alignment: .leading)
+                        .contentShape(Rectangle())
+                }
+                .buttonStyle(.plain)
+                .accessibilityIdentifier("home.guide")
+                .accessibilityLabel(L10n.text("How to use VoxChord"))
+            }
             Spacer()
             if session.phase == .error {
                 Button(L10n.text("Open microphone test")) { showMicrophoneTest = true }
@@ -899,7 +968,7 @@ struct HomeView: View {
                 Spacer()
             }
             ZStack(alignment: .trailing) {
-                if hasResultText {
+                if hasResultText && !onboarding.localHome {
                     Button {
                         Haptics.shared.play(.overlayOpen)
                         showResult = true
@@ -1029,7 +1098,7 @@ struct HomeView: View {
             if onboarding.celebrating { return L10n.text("That's it.") }
             if onboarding.step == .welcome { return L10n.text("One phone. Every input.") }
             if onboarding.step == .practice { return onboarding.action.prompt }
-            if session.phase == .idle { return L10n.text("Click your Mac's input, then hold to speak") }
+            if session.phase == .idle { return L10n.text("Click any Mac input (or keep VoxChord open), then hold to speak") }
         }
         if session.practiceActive {
             if session.phase == .result {
@@ -1092,6 +1161,7 @@ struct HomeView: View {
 
     private var barLabel: String {
         if guideStatus && onboarding.step == .welcome { return "HOLD TO START" }
+        if moreGestures { return onboarding.replay ? "DONE PRACTICING" : "LINK TO MAC" }
         if !session.practiceActive && session.micDenied { return "ENABLE MIC" }
         switch session.phase {
         case .listening: return cancelArmed ? "RELEASE TO CANCEL" : "RELEASE TO SEND"

@@ -11,6 +11,7 @@
 "%@, %@, %@" = "%@, %@, %@";
 "%@: %@. Original text kept." = "%@: %@. Original text kept.";
 "01   Install and open VoxChord on your iPhone\n\n02   Connect your iPhone and Mac to the same Wi-Fi\n\n03   Tap the computer name at the top of your iPhone and enter the pairing code" = "01   Install and open VoxChord on your iPhone\n\n02   Connect your iPhone and Mac to the same Wi-Fi\n\n03   Tap the computer name at the top of your iPhone and enter the pairing code";
+"01   Scan the QR code below or install VoxChord via TestFlight on your iPhone\n\n02   Keep your iPhone and this Mac on the same Wi-Fi (or nearby Bluetooth)\n\n03   Select this Mac on your iPhone (or tap LINK TO MAC) and enter the 6-digit code" = "01   Scan the QR code below or install VoxChord via TestFlight on your iPhone\n\n02   Keep your iPhone and this Mac on the same Wi-Fi (or nearby Bluetooth)\n\n03   Select this Mac on your iPhone (or tap LINK TO MAC) and enter the 6-digit code";
 "1. Download and open VoxChord on your Mac (macOS 13 or later)\n\n2. Follow the Mac setup guide to enter your Model Studio (Bailian) API Key\n\n3. Return here to continue" = "1. Download and open VoxChord on your Mac (macOS 13 or later)\n\n2. Follow the Mac setup guide to enter your Model Studio (Bailian) API Key\n\n3. Return here to continue";
 "1. Is VoxChord open on your Mac? Look for the microphone icon in the menu bar." = "1. Is VoxChord open on your Mac? Look for the microphone icon in the menu bar.";
 "1. Open Model Studio (Bailian) on Alibaba Cloud's international site. Sign in with your own account and complete the required account information." = "1. Open Model Studio (Bailian) on Alibaba Cloud's international site. Sign in with your own account and complete the required account information.";
@@ -256,6 +257,7 @@
 "General" = "General";
 "Germany (Frankfurt)" = "Germany (Frankfurt)";
 "Get VoxChord for Mac" = "Get VoxChord for Mac";
+"Get VoxChord for iPhone" = "Get VoxChord for iPhone";
 "Get a Model Studio API Key ↗" = "Get a Model Studio API Key ↗";
 "Get a Model Studio Key ↗" = "Get a Model Studio Key ↗";
 "Get started" = "Get started";
@@ -265,6 +267,7 @@
 "Hide" = "Hide";
 "Highlight disabled. Text is still written once polish finishes. Original Model Studio text is kept if polish fails." = "Highlight disabled. Text is still written once polish finishes. Original Model Studio text is kept if polish fails.";
 "Highlight text after polish" = "Highlight text after polish";
+"Hold on your iPhone to try right in this window—or click any app's text field and speak." = "Hold on your iPhone to try right in this window—or click any app's text field and speak.";
 "Hold the bar below, speak for at least half a second, then release to send" = "Hold the bar below, speak for at least half a second, then release to send";
 "Hold the bar, slide up, then release to cancel without sending" = "Hold the bar, slide up, then release to cancel without sending";
 "Hold the bottom bar to speak" = "Hold the bottom bar to speak";
@@ -275,6 +278,7 @@
 "If the level stays empty, close this test and hold to record again. If it still fails, copy diagnostics and share them with the log." = "If the level stays empty, close this test and hold to record again. If it still fails, copy diagnostics and share them with the log.";
 "If the level stays empty, rebuild the audio route. If it still fails, try playing any audio, then return and start a new test." = "If the level stays empty, rebuild the audio route. If it still fails, try playing any audio, then return and start a new test.";
 "If your Mac and iPhone use the same Apple ID, a Safari icon will appear on the left of your Mac's Dock. Click it to open the download page." = "If your Mac and iPhone use the same Apple ID, a Safari icon will appear on the left of your Mac's Dock. Click it to open the download page.";
+"In System Settings, turn on the switch next to VoxChord. Setup will return here automatically." = "In System Settings, turn on the switch next to VoxChord. Setup will return here automatically.";
 "Incomplete audio frame" = "Incomplete audio frame";
 "Incorrect pairing code" = "Incorrect pairing code";
 "Incorrect pairing code or expired connection" = "Incorrect pairing code or expired connection";
@@ -409,6 +413,7 @@
 "Open VoxChord on your Mac" = "Open VoxChord on your Mac";
 "Open VoxChord on your iPhone to connect automatically.\nKeep both devices on the same network." = "Open VoxChord on your iPhone to connect automatically.\nKeep both devices on the same network.";
 "Open VoxChord on your iPhone to connect automatically. New devices use the pairing code above." = "Open VoxChord on your iPhone to connect automatically. New devices use the pairing code above.";
+"Open VoxChord on your iPhone, select this Mac, and enter the 6-digit code above." = "Open VoxChord on your iPhone, select this Mac, and enter the 6-digit code above.";
 "Open VoxChord on your iPhone, tap the computer name at the top, and enter this pairing code." = "Open VoxChord on your iPhone, tap the computer name at the top, and enter this pairing code.";
 "Open microphone test" = "Open microphone test";
 "Open setup and paste your Model Studio Key to get started." = "Open setup and paste your Model Studio Key to get started.";
@@ -419,6 +424,7 @@
 "Over-the-top cuteness: playful sounds, repetition, and emoticons." = "Over-the-top cuteness: playful sounds, repetition, and emoticons.";
 "Pair a new iPhone" = "Pair a new iPhone";
 "Pair a new iPhone…" = "Pair a new iPhone…";
+"Pair iPhone first" = "Pair iPhone first";
 "Pair with %@" = "Pair with %@";
 "Pair with your Mac on the same Wi-Fi before using Bluetooth" = "Pair with your Mac on the same Wi-Fi before using Bluetooth";
 "Paired" = "Paired";
@@ -470,6 +476,7 @@
 "Pull up to delete / Pull to the top to clear" = "Pull up to delete / Pull to the top to clear";
 "Pull up to delete a character" = "Pull up to delete a character";
 "Pull up to delete. Slide left or right to move the cursor." = "Pull up to delete. Slide left or right to move the cursor.";
+"QR code to install VoxChord on iPhone via TestFlight" = "QR code to install VoxChord on iPhone via TestFlight";
 "Quit VoxChord" = "Quit VoxChord";
 "Reading Mac preferences" = "Reading Mac preferences";
 "Real microphone" = "Real microphone";
@@ -531,6 +538,7 @@
 "Sarcastic" = "Sarcastic";
 "Save" = "Save";
 "Saved to your connected Mac. Takes effect after your Mac confirms." = "Saved to your connected Mac. Takes effect after your Mac confirms.";
+"Scan with your iPhone camera to open TestFlight. You can try gestures offline right away." = "Scan with your iPhone camera to open TestFlight. You can try gestures offline right away.";
 "Screen Recording" = "Screen Recording";
 "Screen Recording allowed. Screenshots and OCR are processed only on this Mac. Failure to locate text does not block typing." = "Screen Recording allowed. Screenshots and OCR are processed only on this Mac. Failure to locate text does not block typing.";
 "Search again" = "Search again";
@@ -646,6 +654,7 @@
 "Type recognized text into the active app" = "Type recognized text into the active app";
 "Typed" = "Typed";
 "Typed into %@" = "Typed into %@";
+"Typed into the practice box—pull the string on your iPhone to try Return, Delete, or Cursor, or click any app's input field next." = "Typed into the practice box—pull the string on your iPhone to try Return, Delete, or Cursor, or click any app's input field next.";
 "Typed · Craft" = "Typed · Craft";
 "Typing in 3 seconds. Click the target text field." = "Typing in 3 seconds. Click the target text field.";
 "Typing permission has not taken effect" = "Typing permission has not taken effect";
@@ -679,10 +688,13 @@
 "VoxChord awaiting pairing" = "VoxChord awaiting pairing";
 "VoxChord connected" = "VoxChord connected";
 "VoxChord disconnected" = "VoxChord disconnected";
+"VoxChord is running from a disk image or temporary folder. Move it to Applications first so permissions survive relaunches." = "VoxChord is running from a disk image or temporary folder. Move it to Applications first so permissions survive relaunches.";
 "VoxChord listening" = "VoxChord listening";
 "VoxChord needs its Mac companion. Your Mac handles recognition and types text into the active app." = "VoxChord needs its Mac companion. Your Mac handles recognition and types text into the active app.";
 "VoxChord phosphor waveform demo" = "VoxChord phosphor waveform demo";
+"VoxChord practice box" = "VoxChord practice box";
 "VoxChord recognizing" = "VoxChord recognizing";
+"VoxChord runs no middleman server—your Mac sends audio straight to Model Studio. Eligible new accounts include free quota." = "VoxChord runs no middleman server—your Mac sends audio straight to Model Studio. Eligible new accounts include free quota.";
 "VoxChord typing test" = "VoxChord typing test";
 "VoxChord website and help…" = "VoxChord website and help…";
 "VoxChord website ↗" = "VoxChord website ↗";

@@ -27,6 +27,7 @@ struct PhosphorArtworkState: Equatable {
     var guideHeader: String? = nil
     var statusDetail: String? = nil
     var celebrating = false
+    var hideTorus = false
     var dynamicType: DynamicTypeSize = .large
 
     var statusBounds: CGRect {
@@ -39,7 +40,7 @@ struct PhosphorArtworkState: Equatable {
     /// A full-screen raster costs tens of ms on the main thread (213ms cold in the simulator);
     /// most state changes only touch the status block or the hold bar.
     func dirtyRegions(from old:Self)->[CGRect]?{
-        guard size==old.size,content==old.content,torus==old.torus,channel==old.channel,dynamicType==old.dynamicType else{return nil}
+        guard size==old.size,content==old.content,torus==old.torus,channel==old.channel,hideTorus==old.hideTorus,dynamicType==old.dynamicType else{return nil}
         // Large status descriptions can extend beyond the normal raster patch.
         guard !dynamicType.isAccessibilitySize else { return nil }
         var regions:[CGRect]=[]
@@ -53,7 +54,7 @@ struct PhosphorArtworkState: Equatable {
         }
         if barLabel != old.barLabel || barCell != old.barCell || barFill != old.barFill || barText != old.barText
             || canRecord != old.canRecord || listening != old.listening || hasResult != old.hasResult
-            || notice != old.notice || noticeColor != old.noticeColor{
+            || notice != old.notice || noticeColor != old.noticeColor || teaching != old.teaching{
             regions.append(CGRect(x:0,y:content.maxY-126,width:size.width,height:124))
         }
         return regions
@@ -92,13 +93,18 @@ struct PhosphorArtwork: View {
                 .position(x:state.size.width/2,y:state.content.minY+87)
             status.frame(width:width,height:108,alignment:.top)
                 .position(x:state.size.width/2,y:state.content.minY+state.content.height*0.145+74)
-            hud
+            if !state.hideTorus {
+                hud
+            }
             VStack(spacing:0){
                 HoldBarRail(notice:state.notice,noticeColor:state.noticeColor)
                 bar.padding(.top,10)
                 HStack{
+                    if !state.teaching{
+                        Text(L10n.text("? Gestures")).modifier(InstrumentHint()).frame(height:14,alignment:.leading)
+                    }
                     Spacer()
-                    if state.hasResult{
+                    if state.hasResult && !state.teaching{
                         Text(L10n.text("View result  ›")).modifier(InstrumentHint()).frame(width:98,height:14,alignment:.trailing)
                     }else{HUDLabel(text:"PCM / 16K").frame(width:98,height:14,alignment:.trailing)}
                 }.frame(height:14).padding(.top,12)
@@ -155,6 +161,8 @@ struct PhosphorArtwork: View {
                 ZStack{
                     if state.listening{
                         Color.clear
+                    }else if state.hideTorus{
+                        Image(systemName:"arrow.right").font(.system(size:13,weight:.semibold)).foregroundStyle(state.barText.opacity(0.9))
                     }else if state.canRecord{
                         PixelSymbol(kind:.microphone,color:state.barText).frame(width:14,height:24)
                     }else{

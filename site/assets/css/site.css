@@ -136,6 +136,10 @@ code { font-family: var(--mono); font-size: 11px; overflow-wrap: anywhere; }
 .download-button { width: 100%; margin-top: 22px; min-height: 50px; }
 .download-meta { margin-top: 13px; font: 11px/1.8 var(--mono); color: var(--muted); }
 .download-card .fine { margin-top: 10px; }
+.iphone-qr-row { display: flex; align-items: center; gap: 14px; margin-top: 14px; padding-top: 14px; border-top: 1px solid var(--line); }
+.iphone-qr-row .fine { margin: 0; }
+.iphone-qr { width: 76px; height: 76px; flex-shrink: 0; border: 1px solid var(--line); image-rendering: pixelated; }
+html[data-mobile="true"] .iphone-qr-row { display: none; }
 #share-status:empty { display: none; }
 .faq { display: grid; grid-template-columns: 1fr 1.6fr; gap: 70px; }
 .faq .section-heading { margin-bottom: 0; }
@@ -229,6 +233,8 @@ details p { max-width: 36em; font-size: 14px; color: var(--muted); padding-top: 
   .download-button { min-height: 50px; }
   .download-meta { line-height: 1.8; }
   .downloads { gap: 18px; }
+  .iphone-qr-row { display: none; }
+  html[data-mobile-first="true"] #iphone-download { order: -1; }
   .faq { gap: 16px; }
   .footer { flex-wrap: wrap; gap: 24px; }
   .footer nav { width: 100%; }

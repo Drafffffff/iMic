@@ -89,10 +89,24 @@ struct DeviceSelectionView: View {
                         }.frame(height: 62, alignment: .top)
                         HUDDivider(store: session.spectrumStore, connected: link.phase.isReady).frame(height: 10)
                         InstrumentStatus(label: "LINK / MAC", word: linkWord,
-                            description: L10n.text(needsPairing ? "Enter the pairing code shown on your Mac" : "Open VoxChord on your Mac"),
-                            detail: link.macs.isEmpty ? L10n.text("Allow Local Network to find your Mac") : nil, teaching: true)
-                            .padding(.top, 36).padding(.bottom, 30)
-                        VStack(alignment: .leading, spacing: 16) {
+                            description: linkDescription,
+                            detail: linkDetail, teaching: true)
+                            .padding(.top, 18).padding(.bottom, 16)
+                        VStack(alignment: .leading, spacing: 6) {
+                            linkStepRow(index: "01", text: L10n.text("Open VoxChord on your Mac (in Applications)"),
+                                        state: needsPairing || !link.macs.isEmpty ? .done : .active)
+                            linkStepRow(index: "02", text: L10n.text("Select your Mac below on the same Wi-Fi"),
+                                        state: needsPairing ? .done : (!link.macs.isEmpty ? .active : .pending))
+                            linkStepRow(index: "03", text: L10n.text("Enter the 6-digit pairing code once"),
+                                        state: needsPairing ? .active : .pending)
+                        }
+                        .padding(12)
+                        .frame(maxWidth: .infinity, alignment: .leading)
+                        .background(Theme.panel)
+                        .overlay(Rectangle().stroke(Theme.line, lineWidth: 1))
+                        .padding(.bottom, 10)
+
+                        VStack(alignment: .leading, spacing: 12) {
                             if needsPairing {
                                 PairingSheet(embedded: true, instrumentStyle: true).id(link.selectedMacID)
                             } else {
@@ -101,7 +115,9 @@ struct DeviceSelectionView: View {
                             if link.macs.isEmpty {
                                 HStack(spacing: 12) {
                                     PixelScan().accessibilityIdentifier("onboarding.searching")
-                                    Text(L10n.text("Looking for a Mac…")).modifier(InstrumentHint())
+                                    Text(L10n.text("Looking for a Mac…"))
+                                        .font(.system(size: 13))
+                                        .foregroundStyle(Theme.muted)
                                 }.frame(minHeight: 44).accessibilityElement(children: .combine)
                             } else {
                                 VStack(spacing: 0) { ForEach(link.macs) { mac in deviceRow(id: mac.id, name: mac.name, nearby: true) } }
@@ -113,31 +129,120 @@ struct DeviceSelectionView: View {
                             if link.localNetworkDenied {
                                 Button(L10n.text("Open Settings")) {
                                     if let url = URL(string: UIApplication.openSettingsURLString) { openURL(url) }
-                                }.modifier(InstrumentHint(color: Theme.ivory)).frame(minHeight: 44)
+                                }
+                                .font(.system(size: 13, weight: .medium))
+                                .foregroundStyle(Theme.orange)
+                                .frame(minHeight: 44)
                             }
-                            if searchExpired && link.macs.isEmpty {
-                                Hairline()
+                            if link.macs.isEmpty && !needsPairing {
                                 Button { showDownload = true } label: {
-                                    HStack {
-                                        Text(L10n.text("No VoxChord on your Mac yet?")).modifier(InstrumentHint(color: Theme.ivory))
-                                        Spacer(); HUDLabel(text: "GET ›", color: Theme.orange)
-                                    }.frame(minHeight: 44)
-                                }.accessibilityIdentifier("onboarding.download")
+                                    HStack(spacing: 10) {
+                                        VStack(alignment: .leading, spacing: 4) {
+                                            Text(L10n.text("No VoxChord on your Mac yet?"))
+                                                .font(.system(size: 13, weight: .medium))
+                                                .foregroundStyle(Theme.ivory)
+                                            Text(L10n.text("Send the download link via AirDrop, WeChat, or Handoff"))
+                                                .font(.system(size: 11.5))
+                                                .foregroundStyle(Theme.muted)
+                                                .fixedSize(horizontal: false, vertical: true)
+                                        }
+                                        Spacer(minLength: 4)
+                                        HUDLabel(text: "GET ›", color: Theme.orange)
+                                    }
+                                    .padding(12)
+                                    .frame(maxWidth: .infinity, minHeight: 54, alignment: .leading)
+                                    .background(Theme.panel)
+                                    .overlay(Rectangle().stroke(Theme.orange.opacity(0.45), lineWidth: 1))
+                                    .contentShape(Rectangle())
+                                }
+                                .buttonStyle(.plain)
+                                .accessibilityIdentifier("onboarding.download")
                             }
-                        }.padding(16).overlay(Rectangle().stroke(Theme.line, lineWidth: 1))
-                        Spacer(minLength: 32)
+                            if searchExpired && link.macs.isEmpty && !needsPairing {
+                                Hairline()
+                                VStack(alignment: .leading, spacing: 8) {
+                                    Text(L10n.text("Opened VoxChord on your Mac, still not found?"))
+                                        .font(.system(size: 12.5, weight: .medium))
+                                        .foregroundStyle(Theme.ivory)
+                                        .fixedSize(horizontal: false, vertical: true)
+                                    Text(L10n.text("· Connect both devices to the same Wi-Fi (avoid guest AP isolation)\n· Allow Local Network in iPhone Settings → VoxChord\n· Pause global VPN/proxy, or turn on Bluetooth on both devices"))
+                                        .font(.system(size: 11.5))
+                                        .foregroundStyle(Theme.muted)
+                                        .lineSpacing(3)
+                                        .fixedSize(horizontal: false, vertical: true)
+                                    Button {
+                                        Haptics.shared.play(.tap)
+                                        link.retry()
+                                    } label: {
+                                        HStack {
+                                            Text(L10n.text("Search again"))
+                                                .font(.system(size: 12.5, weight: .medium))
+                                                .foregroundStyle(Theme.orange)
+                                            Spacer(); HUDLabel(text: "RETRY ›", color: Theme.orange)
+                                        }.frame(minHeight: 44).contentShape(Rectangle())
+                                    }
+                                    .buttonStyle(.plain)
+                                }
+                            }
+                        }.padding(14).overlay(Rectangle().stroke(Theme.line, lineWidth: 1))
+
+                        Button {
+                            Haptics.shared.play(.tap)
+                            onboarding.startPractice(replay: false)
+                        } label: {
+                            HStack {
+                                Text(L10n.text("Waiting for Mac install? Try 30-sec gesture practice"))
+                                    .font(.system(size: 12, weight: .regular))
+                                    .foregroundStyle(Theme.muted)
+                                Spacer(minLength: 4)
+                                HUDLabel(text: "PRACTICE ›", color: Theme.orange)
+                            }
+                            .frame(minHeight: 44)
+                            .contentShape(Rectangle())
+                        }
+                        .buttonStyle(.plain)
+                        .padding(.top, 6)
+                        .accessibilityIdentifier("onboarding.repractice")
+
+                        Spacer(minLength: 12)
                         HStack { HUDLabel(text: "LOCAL / ENCRYPTED"); Spacer(); HUDLabel(text: "RX / 01") }
                     }
-                    .padding(.horizontal, 24).padding(.top, 14).padding(.bottom, 24)
+                    .padding(.horizontal, 24).padding(.top, 12).padding(.bottom, 18)
                     .frame(minHeight: geometry.size.height, alignment: .top)
                 }.scrollIndicators(.hidden).scrollDismissesKeyboard(.interactively)
             }
+        }
+    }
+    private enum LinkStepState { case pending, active, done }
+    private func linkStepRow(index: String, text: String, state: LinkStepState) -> some View {
+        HStack(spacing: 10) {
+            if state == .done {
+                PixelSymbol(kind: .check, color: Theme.orange).frame(width: 11, height: 11)
+            } else {
+                HUDLabel(text: index, color: state == .active ? Theme.orange : Theme.muted)
+                    .frame(width: 16, alignment: .leading)
+            }
+            Text(text)
+                .font(.system(size: 12, weight: state == .active ? .medium : .regular))
+                .foregroundStyle(state == .pending ? Theme.muted : Theme.ivory)
+                .fixedSize(horizontal: false, vertical: true)
+            Spacer(minLength: 0)
         }
     }
     private var linkWord: String {
         if needsPairing { return "PAIR" }
         if case .connecting = link.phase { return "LINK" }
         return link.macs.isEmpty ? "SCAN" : "FOUND"
+    }
+    private var linkDescription: String {
+        if needsPairing { return L10n.text("Enter the pairing code shown on your Mac") }
+        if !link.macs.isEmpty { return L10n.text("Tap your Mac below to pair") }
+        return L10n.text("Open VoxChord on your Mac")
+    }
+    private var linkDetail: String? {
+        if needsPairing { return L10n.text("Find the 6-digit code in the VoxChord window or menu bar") }
+        if link.macs.isEmpty { return L10n.text("Allow Local Network on the same Wi-Fi to find your Mac") }
+        return L10n.text("You will enter the 6-digit pairing code once")
     }
     private var regularList: some View {
         ScrollView {

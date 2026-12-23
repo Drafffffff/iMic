@@ -177,17 +177,24 @@ struct InstrumentStatus: View {
     var celebrating = false
     var body: some View {
         VStack(spacing: 0) {
-            HUDLabel(text: label).padding(.bottom, 13)
+            HUDLabel(text: label).padding(.bottom, teaching ? 10 : 13)
             PixelText(text: word, cell: cell, color: color, tracking: 2.8)
                 .modifier(PhosphorReadout(color: color)).frame(height: 30)
                 .accessibilityElement(children: .ignore).accessibilityLabel(word)
-            Text(description).modifier(InstrumentHint(color: teaching ? Theme.ivory : Theme.muted))
+            Text(description)
+                .font(.system(size: teaching ? 15 : 10, weight: teaching ? .medium : .regular))
+                .tracking(0.2)
+                .foregroundStyle(teaching ? Theme.ivory : Theme.muted)
                 .multilineTextAlignment(.center).lineSpacing(3)
-                .frame(minHeight: 34, alignment: .top).fixedSize(horizontal: false, vertical: true).padding(.top, 13)
+                .frame(minHeight: 34, alignment: .top).fixedSize(horizontal: false, vertical: true).padding(.top, teaching ? 10 : 13)
                 .accessibilityIdentifier(teaching ? (celebrating ? "onboarding.complete" : "onboarding.prompt") : "home.status")
             if let detail {
-                Text(detail).modifier(InstrumentHint()).multilineTextAlignment(.center)
-                    .fixedSize(horizontal: false, vertical: true).padding(.top, 4)
+                Text(detail)
+                    .font(.system(size: teaching ? 12 : 10, weight: .regular))
+                    .tracking(0.15)
+                    .foregroundStyle(teaching ? Theme.ivory.opacity(0.68) : Theme.muted)
+                    .multilineTextAlignment(.center)
+                    .fixedSize(horizontal: false, vertical: true).padding(.top, 3)
             }
         }.fixedSize(horizontal: false, vertical: true)
     }

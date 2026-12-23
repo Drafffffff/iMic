@@ -1,0 +1,32 @@
+<!doctype html><html><head><meta charset="utf-8"><style>html,body{margin:0}canvas{display:block}</style></head><body>
+<canvas id="c" width="1024" height="1024"></canvas>
+<script>
+const C=new URLSearchParams(location.search).get('c'),S=1024,g=document.getElementById('c').getContext('2d');
+const OR='#ff4a00',INK='#0b0b0b',IV='#f2f0e6';
+function fill(c){g.fillStyle=c;g.fillRect(0,0,S,S);}
+g.lineCap='square';g.lineJoin='miter';
+if(C==='1'){ // 拉弦 V：橙底，一根黑弦被拉成 V
+  fill(OR);g.strokeStyle=INK;g.lineWidth=56;g.beginPath();g.moveTo(200,330);g.lineTo(512,700);g.lineTo(824,330);g.stroke();
+  g.fillStyle=INK;g.fillRect(170,300,60,60);g.fillRect(794,300,60,60);
+}
+if(C==='2'){ // 拨动：黑底，一根橙线中间一个小凸起
+  fill(INK);g.strokeStyle=OR;g.lineWidth=48;g.lineCap='butt';g.beginPath();g.moveTo(150,560);g.lineTo(400,560);g.lineTo(512,420);g.lineTo(624,560);g.lineTo(874,560);g.stroke();
+}
+if(C==='3'){ // 光标 + 一道声弧
+  fill(INK);g.fillStyle=OR;g.fillRect(380,262,72,500);
+  g.strokeStyle=IV;g.lineWidth=44;g.lineCap='butt';g.beginPath();g.arc(452,512,190,-Math.PI/4,Math.PI/4);g.stroke();
+}
+if(C==='4'){ // 像素 X：橙底黑色像素 X（字标里的 X）
+  fill(OR);g.fillStyle=INK;const px=88,G=['1000001','0100010','0010100','0001000','0010100','0100010','1000001'];
+  for(let r=0;r<7;r++)for(let c=0;c<7;c++)if(G[r][c]==='1')g.fillRect(512-px*3.5+c*px,512-px*3.5+r*px,px,px);
+}
+if(C==='5'){ // 弦与点：黑底，象牙白弦微弯，橙色拉点
+  fill(INK);g.strokeStyle=IV;g.lineWidth=30;g.lineCap='round';g.beginPath();g.moveTo(170,470);g.quadraticCurveTo(512,770,854,470);g.stroke();
+  g.fillStyle=OR;g.beginPath();g.arc(512,620,70,0,Math.PI*2);g.fill();
+}
+if(C==='6'){ // 话筒即光标：橙底，圆角胶囊 + 底部一横（极简麦克风/光标合体）
+  fill(OR);g.fillStyle=INK;g.beginPath();g.roundRect(432,220,160,400,80);g.fill();
+  g.fillRect(492,690,40,110);g.fillRect(400,780,224,40);
+  g.fillStyle=OR;g.fillRect(492,300,40,240);
+}
+</script></body></html>

@@ -242,6 +242,8 @@ const SHARE_URL = document.querySelector("#share-manual").href;
   const mobile = /iPhone|iPod|Android/i.test(navigator.userAgent)
     || (navigator.platform === "MacIntel" && navigator.maxTouchPoints > 1);
   if (mobile) {
+    document.documentElement.dataset.mobile = "true";
+    if (query.get("from") !== "ios") document.documentElement.dataset.mobileFirst = "true";
     document.querySelector("#mac-download-link").hidden = true;
     document.querySelector("#mobile-download-note").hidden = false;
     const button = document.querySelector("#share-link");

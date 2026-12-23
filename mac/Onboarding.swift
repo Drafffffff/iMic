@@ -1,4 +1,5 @@
 import AppKit
+import CoreImage
 import CryptoKit
 
 /// Where the running bundle lives. Accessibility approval is bound to this path.
@@ -98,8 +99,35 @@ enum SetupLaunchPolicy {
 enum SetupLinks {
     static var website: URL { URL(string: "https://drafffffff.github.io/iMic/" + (L10n.isChinese ? "" : "en/"))! }
     static var bailianKeys: URL { URL(string: L10n.isChinese ? "https://bailian.console.aliyun.com/?tab=model#/api-key" : "https://modelstudio.console.alibabacloud.com/ap-southeast-1/model/settings/api-key")! }
+    static let testFlight = URL(string: "https://testflight.apple.com/join/BZmRwkZC")!
     static let accessibility = URL(string: "x-apple.systempreferences:com.apple.preference.security?Privacy_Accessibility")!
     static let screenCapture = URL(string: "x-apple.systempreferences:com.apple.preference.security?Privacy_ScreenCapture")!
+
+    /// Renders a crisp nearest-neighbor QR code (dark ink on ivory quiet zone) with zero network/assets.
+    static func qrCodeImage(for url: URL, size: CGFloat) -> NSImage? {
+        guard let filter = CIFilter(name: "CIQRCodeGenerator") else { return nil }
+        filter.setValue(Data(url.absoluteString.utf8), forKey: "inputMessage")
+        filter.setValue("M", forKey: "inputCorrectionLevel")
+        guard let output = filter.outputImage else { return nil }
+        let context = CIContext()
+        guard let cgImage = context.createCGImage(output, from: output.extent) else { return nil }
+        let rep = NSBitmapImageRep(cgImage: cgImage)
+        let modules = cgImage.width
+        let total = CGFloat(modules + 2)
+        return NSImage(size: NSSize(width: size, height: size), flipped: true) { rect in
+            NSColor.imicIvory.setFill()
+            rect.fill()
+            NSColor.imicInk.setFill()
+            let cell = rect.width / total
+            for y in 0..<modules {
+                for x in 0..<modules where (rep.colorAt(x: x, y: y)?.brightnessComponent ?? 1) < 0.5 {
+                    NSRect(x: CGFloat(x + 1) * cell, y: CGFloat(y + 1) * cell,
+                           width: ceil(cell), height: ceil(cell)).fill()
+                }
+            }
+            return true
+        }
+    }
 }
 
 /// Remembers which key already passed the online check, without storing the key itself.
@@ -138,6 +166,7 @@ final class SetupWizard: NSWindowController, NSWindowDelegate, NSTextFieldDelega
     // Permissions
     private var accessibilityRow: PermissionRow?
     private var screenRow: PermissionRow?
+    private var permissionStepHint: NSTextField?
     private var staleHelp: NSView?
     private var staleToggle: NSButton?
     private var requestedAt: Date?
@@ -272,7 +301,7 @@ final class SetupWizard: NSWindowController, NSWindowDelegate, NSTextFieldDelega
 
     private func show(_ next: SetupStep) {
         if next != .key { keyTask?.cancel(); keyTask = nil; debounce?.cancel(); keyGeneration = UUID() }
-        window?.setContentSize(NSSize(width: next == .key ? 640 : 480, height: next == .key ? 650 : 420))
+        window?.setContentSize(NSSize(width: next == .key ? 640 : 480, height: next == .key ? 690 : 440))
         step = next
         SetupProgress.save(next)
         current?.removeFromSuperview()
@@ -322,7 +351,12 @@ final class SetupWizard: NSWindowController, NSWindowDelegate, NSTextFieldDelega
     }
 
     @objc private func secondaryAction() {
-        if step == .permissions { show(.key) }
+        switch step {
+        case .key:
+            if !snapshot.permission.allowed { show(.permissions) } else { finish() }
+        case .permissions:
+            show(.key)
+        }
     }
 
     private func finish() {
@@ -351,17 +385,22 @@ final class SetupWizard: NSWindowController, NSWindowDelegate, NSTextFieldDelega
         accessibilityRow = accessibility
         screenRow = screen
 
+        let stepHint = Self.text(L10n.text("In System Settings, turn on the switch next to VoxChord. Setup will return here automatically."), size: 11)
+        stepHint.textColor = .imicIvory
+        stepHint.isHidden = true
+        permissionStepHint = stepHint
+
         let toggle = Self.link(L10n.text("Enabled the switch but it still doesn't work?"), self, #selector(toggleStale))
         let help = Self.text(L10n.text("Select VoxChord in System Settings and click − to remove it. Then return here and click Open Settings. This is common after reinstalling or updating."), size: 11)
         help.isHidden = true
         staleHelp = help
         staleToggle = toggle
 
-        items += [accessibility, screen, toggle, help]
+        items += [accessibility, stepHint, screen, toggle, help]
         let view = Self.column(items, spacing: 14)
         view.setCustomSpacing(22, after: items[0])
         view.detachesHiddenViews = true
-        for item in [accessibility, screen, help] as [NSView] {
+        for item in [accessibility, stepHint, screen, help] as [NSView] {
             item.widthAnchor.constraint(equalTo: view.widthAnchor).isActive = true
         }
         return view
@@ -372,6 +411,7 @@ final class SetupWizard: NSWindowController, NSWindowDelegate, NSTextFieldDelega
         let allowed = snapshot.permission.allowed
         accessibilityRow?.update(granted: allowed)
         screenRow?.update(granted: snapshot.screenCapture)
+        permissionStepHint?.isHidden = allowed || requestedAt == nil
         staleToggle?.isHidden = allowed || requestedAt == nil
         if allowed { staleHelp?.isHidden = true }
         if !allowed, let asked = requestedAt, Date().timeIntervalSince(asked) > 15 { staleHelp?.isHidden = false }
@@ -409,6 +449,23 @@ final class SetupWizard: NSWindowController, NSWindowDelegate, NSTextFieldDelega
     private var keyIsActive: Bool { !enteredKey.isEmpty && snapshot.key?.key == enteredKey }
 
     private func buildKey() -> NSView {
+        let context = Self.text(L10n.text("VoxChord runs no middleman server—your Mac sends audio straight to Model Studio. Eligible new accounts include free quota."), size: 12)
+        context.textColor = .imicIvory
+        var locationItems: [NSView] = []
+        if snapshot.location == .translocated {
+            let warn = Self.text(L10n.text("VoxChord is running from a disk image or temporary folder. Move it to Applications first so permissions survive relaunches."), size: 12)
+            warn.textColor = .imicOrange
+            let reveal = Self.link(L10n.text("Show VoxChord in Finder"), self, #selector(revealApp))
+            let box = Self.column([warn, reveal], spacing: 6)
+            box.edgeInsets = NSEdgeInsets(top: 10, left: 12, bottom: 10, right: 12)
+            box.wantsLayer = true
+            box.layer?.backgroundColor = NSColor.imicCard.cgColor
+            box.layer?.cornerRadius = 8
+            box.layer?.borderWidth = 1
+            box.layer?.borderColor = NSColor.imicOrange.withAlphaComponent(0.45).cgColor
+            warn.widthAnchor.constraint(equalTo: box.widthAnchor, constant: -24).isActive = true
+            locationItems = [box]
+        }
         let intro = Self.text(L10n.text("1. Open Model Studio (Bailian) on Alibaba Cloud's international site. Sign in with your own account and complete the required account information."))
         let step2 = Self.text(L10n.text("2. Select Singapore at the top right. Create a pay-as-you-go API Key with permissions set to All. Eligible international models have a new-user quota."))
         let step3 = Self.text(L10n.text("3. Copy the Key and paste it below."))
@@ -453,11 +510,13 @@ final class SetupWizard: NSWindowController, NSWindowDelegate, NSTextFieldDelega
         let polishHint = Self.text(L10n.text("Recognition and polish are billed by Model Studio usage. Eligible Singapore models have a new-user quota; check your console for availability and limits."), size: 11)
         let polish = Self.column([polishCheck, polishHint], spacing: 6)
         polishHint.widthAnchor.constraint(equalTo: polish.widthAnchor).isActive = true
-        let view = Self.column([Self.title(L10n.text("Enter your Model Studio API Key")), intro, get, step2, step3, Self.text(L10n.text("For overseas accounts, use Alibaba Cloud’s international site and create a Key in Singapore."), size: 11), field, keyMessage, consoleHelp, toggle, advanced, polish], spacing: 14)
-        view.setCustomSpacing(22, after: view.arrangedSubviews[0])
-        view.setCustomSpacing(22, after: get)
+        let headerTitle = Self.title(L10n.text("Enter your Model Studio API Key"))
+        let view = Self.column([headerTitle, context] + locationItems + [intro, get, step2, step3, Self.text(L10n.text("For overseas accounts, use Alibaba Cloud’s international site and create a Key in Singapore."), size: 11), field, keyMessage, consoleHelp, toggle, advanced, polish], spacing: 14)
+        view.setCustomSpacing(8, after: headerTitle)
+        view.setCustomSpacing(20, after: context)
+        view.setCustomSpacing(20, after: get)
         view.detachesHiddenViews = true
-        for item in [intro, step2, step3, field, keyMessage, advanced, polish] as [NSView] {
+        for item in ([context] + locationItems + [intro, step2, step3, field, keyMessage, advanced, polish]) as [NSView] {
             item.widthAnchor.constraint(equalTo: view.widthAnchor).isActive = true
         }
 
@@ -495,7 +554,8 @@ final class SetupWizard: NSWindowController, NSWindowDelegate, NSTextFieldDelega
         let ready = keyState == .valid && keyIsActive
         polishCheck.isEnabled = ready && selection?.polishListed != false
         footer(primary: ready ? L10n.text("Next") : keyState == .checking ? L10n.text("Verifying…") : L10n.text("Verify"),
-               enabled: ready || (!enteredKey.isEmpty && keyState != .checking), secondary: nil)
+               enabled: ready || (!enteredKey.isEmpty && keyState != .checking),
+               secondary: ready ? nil : L10n.text("Pair iPhone first"))
     }
 
     func controlTextDidChange(_ notification: Notification) {
@@ -512,7 +572,7 @@ final class SetupWizard: NSWindowController, NSWindowDelegate, NSTextFieldDelega
 
     @objc private func toggleAdvanced() {
         advanced.isHidden.toggle()
-        window?.setContentSize(NSSize(width: 640, height: advanced.isHidden ? 650 : 720))
+        window?.setContentSize(NSSize(width: 640, height: advanced.isHidden ? 690 : 760))
         controlTextDidChange(Notification(name: NSControl.textDidChangeNotification))
     }
 

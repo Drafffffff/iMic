@@ -185,6 +185,8 @@ final class SessionModel: ObservableObject {
 
     // Practice is a local data source; all visuals and gestures remain in HomeView.
     @Published private(set) var practiceActive = false
+    @Published private(set) var practiceCursor = 0
+    @Published private(set) var practiceSentCount = 0
     let practice = PracticeSession()
 
     func setPracticeActive(_ active: Bool) {
@@ -200,6 +202,8 @@ final class SessionModel: ObservableObject {
                 self.elapsed = state.elapsed
                 self.transcript = state.text
                 self.liveTranscript = state.live
+                self.practiceCursor = state.cursor
+                self.practiceSentCount = state.sentCount
                 self.pasted = state.phase == .result
                 self.target = nil
                 self.phase = state.phase
@@ -210,6 +214,8 @@ final class SessionModel: ObservableObject {
             practice.changed = nil
             practice.performed = nil
             practiceActive = false
+            practiceCursor = 0
+            practiceSentCount = 0
             link.setPracticeActive(false)
             reset()
             elapsed = 0

@@ -83,6 +83,11 @@ final class PhosphorScene {
 
     init() { rings.reserveCapacity(44); strokes.reserveCapacity(7000) }
 
+    func clearTorus() {
+        strokes.removeAll(keepingCapacity: true)
+        rings.removeAll(keepingCapacity: true)
+    }
+
     func update(spectrum: SpectrumStore, torus: CGRect, size: CGSize,
                 reduced: Bool, dimmed: Bool, scale: CGFloat) {
         collapseCenter=SIMD2(Float(torus.midX),Float(torus.midY))

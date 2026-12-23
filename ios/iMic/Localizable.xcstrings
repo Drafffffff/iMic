@@ -12766,6 +12766,1247 @@
           }
         }
       }
+    },
+    "In System Settings, turn on the switch next to VoxChord. Setup will return here automatically.": {
+      "extractionState": "manual",
+      "localizations": {
+        "en": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "In System Settings, turn on the switch next to VoxChord. Setup will return here automatically."
+          }
+        },
+        "zh-Hans": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "请在系统设置中打开 VoxChord 右侧的开关，授权后向导会自动回到这里。"
+          }
+        }
+      }
+    },
+    "VoxChord runs no middleman server—your Mac sends audio straight to Model Studio. Eligible new accounts include free quota.": {
+      "extractionState": "manual",
+      "localizations": {
+        "en": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "VoxChord runs no middleman server—your Mac sends audio straight to Model Studio. Eligible new accounts include free quota."
+          }
+        },
+        "zh-Hans": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "VoxChord 没有中转服务器，Mac 会把音频直接发往百炼；符合条件的新账号自带免费额度。"
+          }
+        }
+      }
+    },
+    "VoxChord is running from a disk image or temporary folder. Move it to Applications first so permissions survive relaunches.": {
+      "extractionState": "manual",
+      "localizations": {
+        "en": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "VoxChord is running from a disk image or temporary folder. Move it to Applications first so permissions survive relaunches."
+          }
+        },
+        "zh-Hans": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "VoxChord 当前从磁盘映像或临时目录运行。请先拖入“应用程序”，否则重启后辅助功能授权会失效。"
+          }
+        }
+      }
+    },
+    "Pair iPhone first": {
+      "extractionState": "manual",
+      "localizations": {
+        "en": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Pair iPhone first"
+          }
+        },
+        "zh-Hans": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "先去配对 iPhone"
+          }
+        }
+      }
+    },
+    "01   Scan the QR code below or install VoxChord via TestFlight on your iPhone\n\n02   Keep your iPhone and this Mac on the same Wi-Fi (or nearby Bluetooth)\n\n03   Select this Mac on your iPhone (or tap LINK TO MAC) and enter the 6-digit code": {
+      "extractionState": "manual",
+      "localizations": {
+        "en": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "01   Scan the QR code below or install VoxChord via TestFlight on your iPhone\n\n02   Keep your iPhone and this Mac on the same Wi-Fi (or nearby Bluetooth)\n\n03   Select this Mac on your iPhone (or tap LINK TO MAC) and enter the 6-digit code"
+          }
+        },
+        "zh-Hans": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "01   用 iPhone 扫描下方二维码，通过 TestFlight 安装 VoxChord\n\n02   让 iPhone 与这台 Mac 连上同一 Wi‑Fi（或在附近开启蓝牙）\n\n03   在 iPhone 上点选这台 Mac（或点 LINK TO MAC），输入上方 6 位配对码"
+          }
+        }
+      }
+    },
+    "QR code to install VoxChord on iPhone via TestFlight": {
+      "extractionState": "manual",
+      "localizations": {
+        "en": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "QR code to install VoxChord on iPhone via TestFlight"
+          }
+        },
+        "zh-Hans": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "扫码通过 TestFlight 安装 iPhone 版 VoxChord"
+          }
+        }
+      }
+    },
+    "Get VoxChord for iPhone": {
+      "extractionState": "manual",
+      "localizations": {
+        "en": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Get VoxChord for iPhone"
+          }
+        },
+        "zh-Hans": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "获取 iPhone 版 VoxChord"
+          }
+        }
+      }
+    },
+    "Scan with your iPhone camera to open TestFlight. You can try gestures offline right away.": {
+      "extractionState": "manual",
+      "localizations": {
+        "en": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Scan with your iPhone camera to open TestFlight. You can try gestures offline right away."
+          }
+        },
+        "zh-Hans": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "用 iPhone 相机扫码即可打开 TestFlight，装好就能离线试手感。"
+          }
+        }
+      }
+    },
+    "Open VoxChord on your iPhone, select this Mac, and enter the 6-digit code above.": {
+      "extractionState": "manual",
+      "localizations": {
+        "en": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Open VoxChord on your iPhone, select this Mac, and enter the 6-digit code above."
+          }
+        },
+        "zh-Hans": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "打开 iPhone 上的 VoxChord，点选这台 Mac，输入上方 6 位配对码。"
+          }
+        }
+      }
+    },
+    "Typed into the practice box—pull the string on your iPhone to try Return, Delete, or Cursor, or click any app's input field next.": {
+      "extractionState": "manual",
+      "localizations": {
+        "en": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Typed into the practice box—pull the string on your iPhone to try Return, Delete, or Cursor, or click any app's input field next."
+          }
+        },
+        "zh-Hans": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "已输入到上方试说框——现在可在 iPhone 上拉弦体验发送、回删或移光标，也可点任意应用的输入框继续说。"
+          }
+        }
+      }
+    },
+    "Hold on your iPhone to try right in this window—or click any app's text field and speak.": {
+      "extractionState": "manual",
+      "localizations": {
+        "en": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Hold on your iPhone to try right in this window—or click any app's text field and speak."
+          }
+        },
+        "zh-Hans": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "现在即可按住 iPhone 说话，直接在本窗口试说；也可先点任意应用的输入框。"
+          }
+        }
+      }
+    },
+    "VoxChord practice box": {
+      "extractionState": "manual",
+      "localizations": {
+        "en": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "VoxChord practice box"
+          }
+        },
+        "zh-Hans": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "VoxChord 试说框"
+          }
+        }
+      }
+    },
+    "Connect Mac": {
+      "comment": "ios-only",
+      "localizations": {
+        "en": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Connect Mac"
+          }
+        },
+        "zh-Hans": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "连接 Mac"
+          }
+        }
+      }
+    },
+    "30-sec offline feel test · No mic or Mac needed": {
+      "comment": "ios-only",
+      "localizations": {
+        "en": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "30-sec offline feel test · No mic or Mac needed"
+          }
+        },
+        "zh-Hans": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "30 秒离线手感练习 · 无需麦克风或 Mac"
+          }
+        }
+      }
+    },
+    "Simulated practice · Mic stays off": {
+      "comment": "ios-only",
+      "localizations": {
+        "en": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Simulated practice · Mic stays off"
+          }
+        },
+        "zh-Hans": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "离线模拟练习 · 不会开启麦克风"
+          }
+        }
+      }
+    },
+    "Lift your finger to finish speaking": {
+      "comment": "ios-only",
+      "localizations": {
+        "en": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Lift your finger to finish speaking"
+          }
+        },
+        "zh-Hans": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "松开手指即结束说话"
+          }
+        }
+      }
+    },
+    "Drag the center string down, then release": {
+      "comment": "ios-only",
+      "localizations": {
+        "en": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Drag the center string down, then release"
+          }
+        },
+        "zh-Hans": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "向下拉动屏幕中央的弦再松开"
+          }
+        }
+      }
+    },
+    "Pull the center string up · Hold to repeat": {
+      "comment": "ios-only",
+      "localizations": {
+        "en": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Pull the center string up · Hold to repeat"
+          }
+        },
+        "zh-Hans": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "向上拉动中央的弦 · 按住可连删"
+          }
+        }
+      }
+    },
+    "Slide left or right across the center string": {
+      "comment": "ios-only",
+      "localizations": {
+        "en": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Slide left or right across the center string"
+          }
+        },
+        "zh-Hans": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "在中央弦上左右滑动"
+          }
+        }
+      }
+    },
+    "Drag the string all the way to the top edge": {
+      "comment": "ios-only",
+      "localizations": {
+        "en": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Drag the string all the way to the top edge"
+          }
+        },
+        "zh-Hans": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "把弦一直拉到屏幕顶部边缘"
+          }
+        }
+      }
+    },
+    "Keep holding the bottom bar, then slide up": {
+      "comment": "ios-only",
+      "localizations": {
+        "en": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Keep holding the bottom bar, then slide up"
+          }
+        },
+        "zh-Hans": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "按住底部按键不放，再向上滑"
+          }
+        }
+      }
+    },
+    "Click any Mac input (or keep VoxChord open), then hold to speak": {
+      "comment": "ios-only",
+      "localizations": {
+        "en": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Click any Mac input (or keep VoxChord open), then hold to speak"
+          }
+        },
+        "zh-Hans": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "点一下 Mac 输入框（或留在 VoxChord 窗口），按住说话"
+          }
+        }
+      }
+    },
+    "Opened VoxChord on your Mac, still not found?": {
+      "comment": "ios-only",
+      "localizations": {
+        "en": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Opened VoxChord on your Mac, still not found?"
+          }
+        },
+        "zh-Hans": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Mac 已打开 VoxChord，仍未搜到？"
+          }
+        }
+      }
+    },
+    "· Connect both devices to the same Wi-Fi (avoid guest AP isolation)\n· Allow Local Network in iPhone Settings → VoxChord\n· Pause global VPN/proxy, or turn on Bluetooth on both devices": {
+      "comment": "ios-only",
+      "localizations": {
+        "en": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "· Connect both devices to the same Wi-Fi (avoid guest AP isolation)\n· Allow Local Network in iPhone Settings → VoxChord\n· Pause global VPN/proxy, or turn on Bluetooth on both devices"
+          }
+        },
+        "zh-Hans": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "· 确认两台设备连在同一 Wi‑Fi（避开访客网络隔离）\n· 在 iPhone“设置 → VoxChord”中开启“本地网络”\n· 暂停全局 VPN / 代理，或在两端同时开启蓝牙"
+          }
+        }
+      }
+    },
+    "Tap your Mac below to pair": {
+      "comment": "ios-only",
+      "localizations": {
+        "en": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Tap your Mac below to pair"
+          }
+        },
+        "zh-Hans": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "点选下方的 Mac 开始配对"
+          }
+        }
+      }
+    },
+    "Find the 6-digit code in the VoxChord window or menu bar": {
+      "comment": "ios-only",
+      "localizations": {
+        "en": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Find the 6-digit code in the VoxChord window or menu bar"
+          }
+        },
+        "zh-Hans": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "6 位配对码显示在 Mac 的 VoxChord 窗口或菜单栏中"
+          }
+        }
+      }
+    },
+    "Allow Local Network on the same Wi-Fi to find your Mac": {
+      "comment": "ios-only",
+      "localizations": {
+        "en": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Allow Local Network on the same Wi-Fi to find your Mac"
+          }
+        },
+        "zh-Hans": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "请保持同一 Wi‑Fi 并允许“本地网络”权限"
+          }
+        }
+      }
+    },
+    "You will enter the 6-digit pairing code once": {
+      "comment": "ios-only",
+      "localizations": {
+        "en": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "You will enter the 6-digit pairing code once"
+          }
+        },
+        "zh-Hans": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "首次连接只需输入一次 6 位配对码"
+          }
+        }
+      }
+    },
+    "Send the download link to your Mac, then return here to pair.": {
+      "comment": "ios-only",
+      "localizations": {
+        "en": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Send the download link to your Mac, then return here to pair."
+          }
+        },
+        "zh-Hans": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "把下载链接发到你的 Mac，安装完成后回到这里配对。"
+          }
+        }
+      }
+    },
+    "Open the link (or Safari Handoff icon) and drag VoxChord to Applications": {
+      "comment": "ios-only",
+      "localizations": {
+        "en": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Open the link (or Safari Handoff icon) and drag VoxChord to Applications"
+          }
+        },
+        "zh-Hans": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "在 Mac 打开链接（或点程序坞 Safari 接力图标），将 VoxChord 拖入“应用程序”"
+          }
+        }
+      }
+    },
+    "Follow setup for your Alibaba Cloud Bailian Key and Accessibility": {
+      "comment": "ios-only",
+      "localizations": {
+        "en": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Follow setup for your Alibaba Cloud Bailian Key and Accessibility"
+          }
+        },
+        "zh-Hans": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "按向导配置阿里云百炼 Key 并开启辅助功能权限"
+          }
+        }
+      }
+    },
+    "Return here on the same Wi-Fi and enter the 6-digit code": {
+      "comment": "ios-only",
+      "localizations": {
+        "en": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Return here on the same Wi-Fi and enter the 6-digit code"
+          }
+        },
+        "zh-Hans": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "保持同一 Wi‑Fi 回到这里，输入 Mac 上的 6 位配对码"
+          }
+        }
+      }
+    },
+    "Done practicing": {
+      "comment": "ios-only",
+      "localizations": {
+        "en": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Done practicing"
+          }
+        },
+        "zh-Hans": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "完成练习"
+          }
+        }
+      }
+    },
+    "Continue · Connect Mac": {
+      "comment": "ios-only",
+      "localizations": {
+        "en": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Continue · Connect Mac"
+          }
+        },
+        "zh-Hans": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "继续 · 连接 Mac"
+          }
+        }
+      }
+    },
+    "? Gestures": {
+      "comment": "ios-only",
+      "localizations": {
+        "en": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "? Gestures"
+          }
+        },
+        "zh-Hans": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "? 手势指南"
+          }
+        }
+      }
+    },
+    "Open VoxChord on your Mac (in Applications)": {
+      "comment": "ios-only",
+      "localizations": {
+        "en": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Open VoxChord on your Mac (in Applications)"
+          }
+        },
+        "zh-Hans": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "在 Mac 打开 VoxChord（拖入“应用程序”运行）"
+          }
+        }
+      }
+    },
+    "Select your Mac below on the same Wi-Fi": {
+      "comment": "ios-only",
+      "localizations": {
+        "en": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Select your Mac below on the same Wi-Fi"
+          }
+        },
+        "zh-Hans": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "保持同一 Wi‑Fi，点选下方搜到的 Mac"
+          }
+        }
+      }
+    },
+    "Enter the 6-digit pairing code once": {
+      "comment": "ios-only",
+      "localizations": {
+        "en": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Enter the 6-digit pairing code once"
+          }
+        },
+        "zh-Hans": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "输入 Mac 窗口上的 6 位配对码（仅首次需要）"
+          }
+        }
+      }
+    },
+    "Send the download link via AirDrop, WeChat, or Handoff": {
+      "comment": "ios-only",
+      "localizations": {
+        "en": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Send the download link via AirDrop, WeChat, or Handoff"
+          }
+        },
+        "zh-Hans": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "支持通过隔空投送、微信或 Safari 接力发到电脑"
+          }
+        }
+      }
+    },
+    "Waiting for Mac install? Try 30-sec gesture practice": {
+      "comment": "ios-only",
+      "localizations": {
+        "en": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Waiting for Mac install? Try 30-sec gesture practice"
+          }
+        },
+        "zh-Hans": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "正在下载安装 Mac 端？先体验 30 秒离线拨弦练习"
+          }
+        }
+      }
+    },
+    "Too brief — hold the orange bar for half a second, then release": {
+      "comment": "ios-only",
+      "localizations": {
+        "en": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Too brief — hold the orange bar for half a second, then release"
+          }
+        },
+        "zh-Hans": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "按得太短啦——请按住橙色按键满半秒再松手"
+          }
+        }
+      }
+    },
+    "Keep holding the bar, slide your finger up, then release": {
+      "comment": "ios-only",
+      "localizations": {
+        "en": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Keep holding the bar, slide your finger up, then release"
+          }
+        },
+        "zh-Hans": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "请按住底部横条不松手，直接向上滑再松开以取消"
+          }
+        }
+      }
+    },
+    "Center string · Pull to send, delete, or move cursor": {
+      "comment": "ios-only",
+      "localizations": {
+        "en": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Center string · Pull to send, delete, or move cursor"
+          }
+        },
+        "zh-Hans": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "中央琴弦 · 下拉发送 / 上拉回删 / 左右移光标"
+          }
+        }
+      }
+    },
+    "Speak on iPhone → Types at your Mac cursor": {
+      "comment": "ios-only",
+      "localizations": {
+        "en": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Speak on iPhone → Types at your Mac cursor"
+          }
+        },
+        "zh-Hans": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "iPhone 按住说话 → 文字自动打进 Mac 光标处"
+          }
+        }
+      }
+    },
+    "VoxChord already open on Mac? Pair directly": {
+      "comment": "ios-only",
+      "localizations": {
+        "en": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "VoxChord already open on Mac? Pair directly"
+          }
+        },
+        "zh-Hans": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Mac 已打开 VoxChord？跳过练习直接配对"
+          }
+        }
+      }
+    },
+    "Cancel zone reached — release now to discard": {
+      "comment": "ios-only",
+      "localizations": {
+        "en": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Cancel zone reached — release now to discard"
+          }
+        },
+        "zh-Hans": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "✓ 已进入取消区 · 现在松手即可放弃本轮语音"
+          }
+        }
+      }
+    },
+    "Simulated Mac input cleared": {
+      "comment": "ios-only",
+      "localizations": {
+        "en": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Simulated Mac input cleared"
+          }
+        },
+        "zh-Hans": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "✓ 模拟 Mac 输入框已整段清空"
+          }
+        }
+      }
+    },
+    "Hold the orange bar below, then slide up to cancel": {
+      "comment": "ios-only",
+      "localizations": {
+        "en": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Hold the orange bar below, then slide up to cancel"
+          }
+        },
+        "zh-Hans": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "按住下方橙色横条说话，中途向上滑即可取消"
+          }
+        }
+      }
+    },
+    "Hold the orange bar below to watch live typing here…": {
+      "comment": "ios-only",
+      "localizations": {
+        "en": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Hold the orange bar below to watch live typing here…"
+          }
+        },
+        "zh-Hans": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "按住下方橙色按键，看文字实时打进这里…"
+          }
+        }
+      }
+    },
+    "Open VoxChord on Mac, then tap below to pair": {
+      "comment": "ios-only",
+      "localizations": {
+        "en": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Open VoxChord on Mac, then tap below to pair"
+          }
+        },
+        "zh-Hans": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "未连电脑 · 打开 Mac 端后点下方配对"
+          }
+        }
+      }
+    },
+    "Gesture guide ›": {
+      "comment": "ios-only",
+      "localizations": {
+        "en": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Gesture guide ›"
+          }
+        },
+        "zh-Hans": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "手势指南 ›"
+          }
+        }
+      }
+    },
+    "Your iPhone acts as a wireless push-to-talk mic and tactile string controller for your Mac. Spoken words type straight into whichever Mac input field has focus—or into VoxChord's own window when trying it out.": {
+      "comment": "ios-only",
+      "localizations": {
+        "en": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Your iPhone acts as a wireless push-to-talk mic and tactile string controller for your Mac. Spoken words type straight into whichever Mac input field has focus—or into VoxChord's own window when trying it out."
+          }
+        },
+        "zh-Hans": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "VoxChord 把你的 iPhone 变成 Mac 的无线对讲麦克风与物理拨弦控制器。说出的话会直接打进 Mac 当前激活的任意输入框；刚配对完留在 VoxChord 窗口内也能直接试说。"
+          }
+        }
+      }
+    },
+    "Bottom orange bar · Hold": {
+      "comment": "ios-only",
+      "localizations": {
+        "en": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Bottom orange bar · Hold"
+          }
+        },
+        "zh-Hans": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "底部橙色按键 · 按住不放"
+          }
+        }
+      }
+    },
+    "Hold to speak, release to transcribe and type on Mac": {
+      "comment": "ios-only",
+      "localizations": {
+        "en": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Hold to speak, release to transcribe and type on Mac"
+          }
+        },
+        "zh-Hans": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "按住开口说话，松开手指自动转写并打进 Mac 光标处"
+          }
+        }
+      }
+    },
+    "Bottom orange bar · Hold + Slide up": {
+      "comment": "ios-only",
+      "localizations": {
+        "en": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Bottom orange bar · Hold + Slide up"
+          }
+        },
+        "zh-Hans": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "底部橙色按键 · 按住并向上滑"
+          }
+        }
+      }
+    },
+    "Cancel the current recording before sending": {
+      "comment": "ios-only",
+      "localizations": {
+        "en": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Cancel the current recording before sending"
+          }
+        },
+        "zh-Hans": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "说错了中途反悔，直接上滑松手即可放弃本轮录音"
+          }
+        }
+      }
+    },
+    "Center string · Pull down + Release": {
+      "comment": "ios-only",
+      "localizations": {
+        "en": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Center string · Pull down + Release"
+          }
+        },
+        "zh-Hans": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "中央琴弦 · 向下拉再松手"
+          }
+        }
+      }
+    },
+    "Press Return (↵) on Mac to send your message": {
+      "comment": "ios-only",
+      "localizations": {
+        "en": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Press Return (↵) on Mac to send your message"
+          }
+        },
+        "zh-Hans": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "相当于在 Mac 按下回车键（Return ↵），直接发送消息"
+          }
+        }
+      }
+    },
+    "Center string · Pull up / Hold": {
+      "comment": "ios-only",
+      "localizations": {
+        "en": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Center string · Pull up / Hold"
+          }
+        },
+        "zh-Hans": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "中央琴弦 · 向上拨 / 拉住不放"
+          }
+        }
+      }
+    },
+    "Backspace on Mac · Hold up for ratchet repeat-delete": {
+      "comment": "ios-only",
+      "localizations": {
+        "en": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Backspace on Mac · Hold up for ratchet repeat-delete"
+          }
+        },
+        "zh-Hans": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "退格删字（⌫）；拉住不放可触发棘轮连续回删"
+          }
+        }
+      }
+    },
+    "Center string · Slide left / right": {
+      "comment": "ios-only",
+      "localizations": {
+        "en": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Center string · Slide left / right"
+          }
+        },
+        "zh-Hans": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "中央琴弦 · 左右横向滑动"
+          }
+        }
+      }
+    },
+    "Move the Mac text cursor character by character": {
+      "comment": "ios-only",
+      "localizations": {
+        "en": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Move the Mac text cursor character by character"
+          }
+        },
+        "zh-Hans": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "在 Mac 输入框内逐字移动光标位置（← / →）"
+          }
+        }
+      }
+    },
+    "Center string · Drag to top edge": {
+      "comment": "ios-only",
+      "localizations": {
+        "en": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Center string · Drag to top edge"
+          }
+        },
+        "zh-Hans": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "中央琴弦 · 一口气拉到屏幕最顶"
+          }
+        }
+      }
+    },
+    "Clear the current voice-typed text in the field": {
+      "comment": "ios-only",
+      "localizations": {
+        "en": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Clear the current voice-typed text in the field"
+          }
+        },
+        "zh-Hans": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "触发顶部 CLEAR 区，整段清空本轮输入内容"
+          }
+        }
+      }
+    },
+    "Start 30-sec interactive gesture practice": {
+      "comment": "ios-only",
+      "localizations": {
+        "en": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Start 30-sec interactive gesture practice"
+          }
+        },
+        "zh-Hans": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "进入 30 秒离线手势实操练习"
+          }
+        }
+      }
+    },
+    "Get VoxChord for Mac / Send download link": {
+      "comment": "ios-only",
+      "localizations": {
+        "en": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Get VoxChord for Mac / Send download link"
+          }
+        },
+        "zh-Hans": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "获取 Mac 端 / 发送下载链接到电脑"
+          }
+        }
+      }
+    },
+    "↓ Pull string down & release = Return": {
+      "comment": "ios-only",
+      "localizations": {
+        "en": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "↓ Pull string down & release = Return"
+          }
+        },
+        "zh-Hans": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "↓ 按住琴弦向下拉再松手 = 回车发送"
+          }
+        }
+      }
+    },
+    "↑ Pull string up = Delete (hold to repeat)": {
+      "comment": "ios-only",
+      "localizations": {
+        "en": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "↑ Pull string up = Delete (hold to repeat)"
+          }
+        },
+        "zh-Hans": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "↑ 向上拨弦 = 退格删字（拉住连删）"
+          }
+        }
+      }
+    },
+    "← Slide string sideways = Move cursor →": {
+      "comment": "ios-only",
+      "localizations": {
+        "en": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "← Slide string sideways = Move cursor →"
+          }
+        },
+        "zh-Hans": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "← 在琴弦上左右滑 = 移动光标 →"
+          }
+        }
+      }
+    },
+    "⇈ Drag all the way to top = Clear all": {
+      "comment": "ios-only",
+      "localizations": {
+        "en": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "⇈ Drag all the way to top = Clear all"
+          }
+        },
+        "zh-Hans": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "⇈ 一口气拉到最顶部边缘 = 清空整框"
+          }
+        }
+      }
+    },
+    "Open gesture cheat sheet": {
+      "comment": "ios-only",
+      "localizations": {
+        "en": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Open gesture cheat sheet"
+          }
+        },
+        "zh-Hans": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "查看手势图解速查"
+          }
+        }
+      }
+    },
+    "Try an optional editing gesture, or connect your Mac": {
+      "comment": "ios-only",
+      "localizations": {
+        "en": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Try an optional editing gesture, or connect your Mac"
+          }
+        },
+        "zh-Hans": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "挑一个进阶手势试试，或直接连接电脑"
+          }
+        }
+      }
+    },
+    "↑ Hold bar & slide up = Cancel": {
+      "comment": "ios-only",
+      "localizations": {
+        "en": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "↑ Hold bar & slide up = Cancel"
+          }
+        },
+        "zh-Hans": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "↑ 按住不放向上滑 = 取消本条语音"
+          }
+        }
+      }
     }
   },
   "version": "1.0"

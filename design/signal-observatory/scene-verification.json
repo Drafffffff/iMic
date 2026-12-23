@@ -1,0 +1,29 @@
+{
+  "objects": 116,
+  "collections": [
+    "01 / SIGNAL TOPOGRAPHY",
+    "02 / LISTENING CORE",
+    "03 / SIGNAL TRAJECTORIES",
+    "04 / INSTRUMENT BODY",
+    "05 / VECTOR ANNOTATIONS",
+    "06 / DISTANT SIGNALS",
+    "07 / CAMERAS AND LIGHT"
+  ],
+  "cameras": [
+    "Camera / atlas overview",
+    "Camera / listening core close-up"
+  ],
+  "active_camera": "Camera / atlas overview",
+  "resolution": [
+    2400,
+    1800,
+    100
+  ],
+  "frame_range": [
+    1,
+    180
+  ],
+  "font_packed": true,
+  "images_packed": true,
+  "compositor": "FINISH / restrained phosphor"
+}

@@ -1,0 +1,21 @@
+<!doctype html>
+<html lang="zh-CN">
+<head>
+<meta charset="utf-8"><meta name="viewport" content="width=device-width,initial-scale=1">
+<title>The Listening Field · Blender concept</title>
+<style>
+*{box-sizing:border-box}body{margin:0;font-family:var(--font-sans,sans-serif);color:var(--foreground)}
+nav{display:flex;gap:8px;align-items:center;margin-bottom:12px;flex-wrap:wrap}button{font:inherit;font-size:13px;color:inherit;background:transparent;border:1px solid var(--border);border-radius:4px;min-height:44px;padding:8px 14px;cursor:pointer}button[aria-pressed=true]{background:var(--secondary);border-color:var(--foreground)}button:focus-visible{outline:2px solid var(--ring);outline-offset:3px}
+figure{margin:0}.frame{aspect-ratio:4/3;position:relative;border-radius:var(--radius,10px);overflow:hidden;background:#03070c}.frame img{display:block;width:100%;height:100%;object-fit:contain}.frame img[hidden]{display:none}figcaption{font-size:11px;line-height:1.7;color:var(--muted-foreground);margin-top:9px}
+</style>
+</head>
+<body>
+<nav aria-label="渲染视角 / Render views"><button type="button" id="wide" aria-pressed="true">全景 / Field</button><button type="button" id="detail" aria-pressed="false">讯核 / Core</button></nav>
+<figure>
+ <div class="frame"><img id="wide-image" src="/Users/drafff/Desktop/iMic/design/signal-observatory/listening-field.png" alt="黑暗中的信号观测站：线框地形、悬浮讯核、轨道与橙色信号路径 / A signal observatory with wire terrain, an orbital core and an ember signal path" width="2400" height="1800"><img id="detail-image" src="/Users/drafff/Desktop/iMic/design/signal-observatory/listening-core.png" alt="讯核近景：经纬线、轨道刻度和输入信号 / Core close-up with meridians, orbital indices and an incoming signal" width="1800" height="1800" hidden></div>
+ <figcaption>THE LISTENING FIELD · 本机 Blender 场景渲染 / Rendered locally in Blender</figcaption>
+</figure>
+<script>
+for(const id of ['wide','detail'])document.getElementById(id).addEventListener('click',()=>{for(const key of ['wide','detail']){document.getElementById(key).setAttribute('aria-pressed',String(key===id));document.getElementById(key+'-image').hidden=key!==id}});
+</script>
+</body></html>

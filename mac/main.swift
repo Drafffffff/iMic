@@ -17,7 +17,7 @@ enum SingleInstance {
     }
 }
 
-final class AppDelegate: NSObject, NSApplicationDelegate {
+final class AppDelegate: NSObject, NSApplicationDelegate, NSTextViewDelegate {
     let store = PairingStore(directory: previewMode == nil ? PairingStore.defaultDirectory : FileManager.default.temporaryDirectory.appendingPathComponent("iMic-preview-\(UUID().uuidString)"))
     lazy var link = LinkServer(store: store, port: portArgument)
 
@@ -40,6 +40,7 @@ final class AppDelegate: NSObject, NSApplicationDelegate {
     let waitingPanel = NSStackView()
     let pairedNames = NSTextField(wrappingLabelWithString: "")
     let firstPairSteps = NSTextField(wrappingLabelWithString: "")
+    var pairQRRow: NSStackView!
     var menuStatusItem: NSMenuItem!
     var menuPolishItem: NSMenuItem!
     var menuModeItems: [NSMenuItem] = []
@@ -139,6 +140,8 @@ final class AppDelegate: NSObject, NSApplicationDelegate {
     var targetIsTerminal = false
     var transcriptText = ""
     var lastInsertSucceeded = false
+    var sandboxTarget = false
+    var lastTargetWasSandbox = false
     var inserting = false
     var connectedName: String?
     var pairingRequested = false
@@ -439,8 +442,34 @@ final class AppDelegate: NSObject, NSApplicationDelegate {
         if link.isConnected { link.send(.inputState(revision: gestureLease.revision, ready: gestureLease.ready)) }
     }
 
+    var canUseSandboxTarget: Bool {
+        !headless && preview == nil && !disableInput
+            && NSWorkspace.shared.frontmostApplication?.processIdentifier == getpid()
+            && window?.isVisible == true
+            && settingsWindow?.isVisible != true
+            && setupWizard?.window?.isVisible != true
+    }
+
+    func textDidChange(_ notification: Notification) {
+        guard notification.object as? NSTextView === transcript else { return }
+        transcriptText = transcript.string
+        copyButton?.isEnabled = !transcriptText.isEmpty
+        controlsRow?.isHidden = transcriptText.isEmpty
+    }
+
     private func clearInput(_ message: LinkMessage) {
         guard let revision = message.seq else { return }
+        if pullDeleteEnabled, gestureLease.permits(revision), currentSession == nil, !inserting,
+           !clearingInput, !polishEffect.blocksGestures, canUseSandboxTarget {
+            transcriptText = ""
+            transcript.string = ""
+            lastTargetWasSandbox = false
+            link.send(.inputResult(revision: revision, applied: true))
+            sendGestureState()
+            setStatus(L10n.text("Text field cleared##0c8ec41f"), transient: true)
+            refreshUI()
+            return
+        }
         guard pullDeleteEnabled, gestureLease.permits(revision), currentSession == nil, !inserting,
               !clearingInput, !polishEffect.blocksGestures, inputAllowed(), !disableInput,
               let app = NSWorkspace.shared.frontmostApplication, app.processIdentifier != getpid() else {
@@ -459,12 +488,76 @@ final class AppDelegate: NSObject, NSApplicationDelegate {
         }
     }
 
+    private func performSandboxInput(_ action: String) {
+        let content = transcript.string
+        guard !content.isEmpty || action == "return" else { return }
+        window.makeFirstResponder(transcript)
+        let nsRange = transcript.selectedRange()
+        let currentRange = Range(nsRange, in: content) ?? (content.endIndex..<content.endIndex)
+        switch action {
+        case "left":
+            guard swipeCursorEnabled else { return }
+            let target = currentRange.isEmpty
+                ? (currentRange.lowerBound > content.startIndex ? content.index(before: currentRange.lowerBound) : content.startIndex)
+                : currentRange.lowerBound
+            transcript.setSelectedRange(NSRange(target..<target, in: content))
+            setStatus(L10n.text("Cursor ←"), transient: true)
+        case "right":
+            guard swipeCursorEnabled else { return }
+            let target = currentRange.isEmpty
+                ? (currentRange.upperBound < content.endIndex ? content.index(after: currentRange.upperBound) : content.endIndex)
+                : currentRange.upperBound
+            transcript.setSelectedRange(NSRange(target..<target, in: content))
+            setStatus(L10n.text("Cursor →"), transient: true)
+        case "delete":
+            guard pullDeleteEnabled, !content.isEmpty else { return }
+            var updated = content
+            let removeRange: Range<String.Index>
+            if !currentRange.isEmpty {
+                removeRange = currentRange
+            } else if currentRange.lowerBound > updated.startIndex {
+                removeRange = updated.index(before: currentRange.lowerBound)..<currentRange.lowerBound
+            } else {
+                return
+            }
+            let nextCaret = removeRange.lowerBound
+            updated.removeSubrange(removeRange)
+            transcript.string = updated
+            transcriptText = updated
+            let utf16Offset = NSRange(nextCaret..<nextCaret, in: updated)
+            transcript.setSelectedRange(utf16Offset)
+            copyButton?.isEnabled = !updated.isEmpty
+            controlsRow?.isHidden = updated.isEmpty
+            if updated.isEmpty { refreshUI() }
+            setStatus(L10n.text("Delete"), transient: true)
+        case "return":
+            guard snapReturnEnabled else { return }
+            var updated = content
+            updated.replaceSubrange(currentRange, with: "\n")
+            let nextIndex = updated.index(currentRange.lowerBound, offsetBy: 1)
+            transcript.string = updated
+            transcriptText = updated
+            transcript.setSelectedRange(NSRange(nextIndex..<nextIndex, in: updated))
+            resultScroll.layer?.borderColor = NSColor.imicOrange.withAlphaComponent(0.75).cgColor
+            DispatchQueue.main.asyncAfter(deadline: .now() + 0.35) { [weak self] in
+                self?.resultScroll.layer?.borderColor = NSColor.imicHairline.cgColor
+            }
+            setStatus(L10n.text("Return"), transient: true)
+        default:
+            break
+        }
+    }
+
     /// 中心弦手势映射到当前前台应用的按键。设置关闭时完全不投递。
     private func handleInput(_ message: LinkMessage) {
         let action = message.action ?? ""
         if action == "clear" { clearInput(message); return }
         guard !disableInput, currentSession == nil, !inserting, !clearingInput, !polishEffect.blocksGestures,
               message.seq == nil || gestureLease.permits(message.seq) else { return }
+        if canUseSandboxTarget {
+            performSandboxInput(action)
+            return
+        }
         guard inputAllowed() else {
             IMicLog.write("mac.input", "ignored action=\(action) permission=false")
             refreshInputPermission()
@@ -675,12 +768,17 @@ final class AppDelegate: NSObject, NSApplicationDelegate {
         transcriptText = ""
         lastLatencyMS = 0
         lastInsertSucceeded = false
+        sandboxTarget = false
+        lastTargetWasSandbox = false
         targetPID = nil
         targetAppName = nil
         inputTarget = nil
         if let app = NSWorkspace.shared.frontmostApplication, app.processIdentifier != getpid() {
             targetPID = app.processIdentifier
             targetAppName = app.localizedName
+        } else if canUseSandboxTarget {
+            sandboxTarget = true
+            targetAppName = L10n.text("VoxChord practice box")
         }
         if let targetPID { inputTarget = InputTarget.capture(pid: targetPID) }
         targetIsTerminal = targetPID.map { InputTarget.looksLikeTerminal(pid: $0, element: inputTarget?.visualElement) } ?? false
@@ -961,7 +1059,15 @@ final class AppDelegate: NSObject, NSApplicationDelegate {
         let clean = text.trimmingCharacters(in: .whitespacesAndNewlines)
         let target = targetAppName
         var pasted = false
-        if !clean.isEmpty, automatic.state == .on, !disableInput {
+        if !clean.isEmpty, sandboxTarget {
+            if canUseSandboxTarget {
+                pasted = true
+                lastTargetWasSandbox = true
+                setStatus(L10n.text("%@ · %@", L10n.argument(L10n.text("Typed")), L10n.argument(L10n.text("VoxChord practice box"))))
+            } else {
+                setStatus(L10n.text("Active app changed · Text kept"))
+            }
+        } else if !clean.isEmpty, automatic.state == .on, !disableInput {
             if !inserting {
                 // Final delivery owns a fresh confirmation window; time spent
                 // waiting for raw ASR/polish is not evidence of user takeover.
@@ -982,12 +1088,13 @@ final class AppDelegate: NSObject, NSApplicationDelegate {
         }
         IMicLog.write("mac.session", "finish session=\(session) chars=\(clean.count) latency_ms=\(Int(latency)) pasted=\(pasted) frames=\(frames) samples=\(samples)")
         inserting = false
-        polishEffect.finishDelivery(succeeded: pasted, finalText: clean,
+        polishEffect.finishDelivery(succeeded: pasted && !sandboxTarget, finalText: clean,
                                     verified: inputTarget?.requiresConfirmation == true)
         currentSession = nil
         polishDeadlineWork?.cancel(); polishDeadlineWork = nil
         polishTask?.cancel(); polishTask = nil
         inputTarget = nil
+        sandboxTarget = false
         asr = nil
         gate.reset()
         stopAt = nil
@@ -1012,6 +1119,10 @@ final class AppDelegate: NSObject, NSApplicationDelegate {
             emit("RESULT_END latency_ms=\(Int(latency)) pasted=\(pasted)")
         }
         refreshUI()
+        if lastTargetWasSandbox, !clean.isEmpty {
+            window.makeFirstResponder(transcript)
+            transcript.setSelectedRange(NSRange(location: (clean as NSString).length, length: 0))
+        }
         updateStatusBar()
     }
 
@@ -1023,6 +1134,7 @@ final class AppDelegate: NSObject, NSApplicationDelegate {
             cancelInputWork()
             inserting = false
             inputTarget = nil
+            sandboxTarget = false
             asr?.cancel()
             asr = nil
             gate.reset()
@@ -1043,6 +1155,7 @@ final class AppDelegate: NSObject, NSApplicationDelegate {
         if !recognitionFinalReceived { transcriptText = notifyPhone ? retainedPreview : confirmedTranscript }
         currentSession = nil
         inputTarget = nil
+        sandboxTarget = false
         inserting = false
         broken = true
         asr?.cancel()

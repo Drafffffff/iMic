@@ -1,0 +1,90 @@
+<!doctype html><html><head><meta charset="utf-8"><style>html,body{margin:0;background:#000}canvas{display:block}</style></head><body>
+<canvas id="c" width="1024" height="1024"></canvas>
+<script>
+const C=new URLSearchParams(location.search).get('c'),S=1024,cv=document.getElementById('c'),g=cv.getContext('2d');
+const OR='#ff4a00',HOT='#ffb489',IV='#f2f0e6';
+function bg(gx=512,gy=560,a=.26,top='#15110f'){const l=g.createLinearGradient(0,0,0,S);l.addColorStop(0,top);l.addColorStop(1,'#050505');g.fillStyle=l;g.fillRect(0,0,S,S);
+ const r=g.createRadialGradient(gx,gy,0,gx,gy,520);r.addColorStop(0,`rgba(255,74,0,${a})`);r.addColorStop(.5,`rgba(255,60,0,${a*.25})`);r.addColorStop(1,'rgba(255,60,0,0)');g.fillStyle=r;g.fillRect(0,0,S,S);}
+function finish(sc=.10){g.fillStyle=`rgba(0,0,0,${sc})`;for(let y=0;y<S;y+=6)g.fillRect(0,y,S,2);
+ const v=g.createRadialGradient(512,500,330,512,512,780);v.addColorStop(0,'rgba(0,0,0,0)');v.addColorStop(1,'rgba(0,0,0,.55)');g.fillStyle=v;g.fillRect(0,0,S,S);}
+function layer(){const c=document.createElement('canvas');c.width=c.height=S;return c;}
+function bloom(L,passes=[[50,.6],[16,.5],[4,.4]]){for(const [b,a] of passes){g.save();g.globalCompositeOperation='lighter';g.globalAlpha=a;g.filter=`blur(${b}px)`;g.drawImage(L,0,0);g.restore();}g.save();g.globalCompositeOperation='lighter';g.drawImage(L,0,0);g.restore();}
+
+if(C==='sling'){ // 弹射：琴弦刚松开，文字光标被弹射出去
+  bg(512,560,.24);
+  const L=layer(),c=L.getContext('2d');c.lineCap='round';c.lineJoin='round';
+  const A=[196,640],B=[828,640];
+  // vibrating string: main + ghosts
+  for(const [amp,al,w] of [[150,.18,8],[-95,.28,8],[55,.5,9],[0,1,12]]){
+    c.strokeStyle=amp===0?HOT:OR;c.globalAlpha=al;c.lineWidth=w;c.beginPath();c.moveTo(...A);c.quadraticCurveTo(512,640+amp*2,...B);c.stroke();}
+  // posts
+  c.globalAlpha=1;c.fillStyle=OR;for(const [x,y] of [A,B]){c.fillRect(x-26,y-26,52,52);c.fillStyle='#ffd9c4';c.fillRect(x-10,y-10,20,20);c.fillStyle=OR;}
+  // speed trail of caret
+  const tg=c.createLinearGradient(0,600,0,330);tg.addColorStop(0,'rgba(255,74,0,0)');tg.addColorStop(1,'rgba(255,90,20,.9)');
+  c.fillStyle=tg;c.beginPath();c.moveTo(512-10,600);c.lineTo(512+10,600);c.lineTo(512+34,330);c.lineTo(512-34,330);c.closePath();c.fill();
+  for(const [dx,y0,y1] of [[-80,560,420],[84,590,440],[-130,520,470],[136,540,480]]){c.strokeStyle='rgba(255,74,0,.55)';c.lineWidth=7;c.beginPath();c.moveTo(512+dx,y0);c.lineTo(512+dx*.8,y1);c.stroke();}
+  bloom(L);
+  // caret (ivory I-beam) launching
+  g.save();g.shadowColor=OR;g.shadowBlur=70;g.fillStyle=IV;
+  g.fillRect(512-17,150,34,200);g.fillRect(512-58,150,116,24);g.fillRect(512-58,326,116,24);g.restore();
+  finish();
+}
+if(C==='can'){ // 传声筒：一根弦把声音送到远方
+  bg(420,560,.22);
+  // string as decaying sound wave from can to upper-right
+  const L=layer(),c=L.getContext('2d');c.lineCap='round';
+  const x0=470,y0=600,x1=930,y1=330;
+  for(const [al,w,col] of [[.35,22,OR],[1,9,HOT]]){c.strokeStyle=col;c.globalAlpha=al;c.lineWidth=w;c.beginPath();
+   for(let i=0;i<=240;i++){const t=i/240,x=x0+(x1-x0)*t,y=y0+(y1-y0)*t;const nx=.506,ny=.862;const a=90*Math.pow(1-t,1.4)*Math.sin(t*Math.PI*7);i?c.lineTo(x+nx*a,y+ny*a):c.moveTo(x,y);}c.stroke();}
+  bloom(L,[[40,.6],[12,.5]]);
+  // can (cylinder) mouth facing up-left
+  g.save();g.translate(330,690);g.rotate(-0.52);
+  const bw=300,bh=360;
+  const body=g.createLinearGradient(-bw/2,0,bw/2,0);body.addColorStop(0,'#7a1e00');body.addColorStop(.35,'#ff5a12');body.addColorStop(.6,'#ff4a00');body.addColorStop(1,'#5a1400');
+  g.fillStyle=body;g.fillRect(-bw/2,-bh/2,bw,bh);
+  g.beginPath();g.ellipse(0,bh/2,bw/2,46,0,0,Math.PI);g.fill();
+  // ridges (pixel bands)
+  g.fillStyle='rgba(0,0,0,.22)';for(const y of [-60,0,60,120])g.fillRect(-bw/2,y,bw,10);
+  // mouth
+  g.beginPath();g.ellipse(0,-bh/2,bw/2,46,0,0,Math.PI*2);g.fillStyle='#ffd0b4';g.fill();
+  g.beginPath();g.ellipse(0,-bh/2+4,bw/2-18,34,0,0,Math.PI*2);const inn=g.createLinearGradient(0,-bh/2-34,0,-bh/2+34);inn.addColorStop(0,'#160806');inn.addColorStop(1,'#3a0f00');g.fillStyle=inn;g.fill();
+  g.restore();
+  // pixel sound bits leaving the mouth
+  g.fillStyle=IV;for(const [x,y,s] of [[150,330,22],[110,250,16],[205,240,14],[150,170,12]]){g.save();g.shadowColor=OR;g.shadowBlur=24;g.fillRect(x,y,s,s);g.restore();}
+  finish();
+}
+if(C==='caret'){ // 声音变成光标：波形收束成正在闪烁的输入光标
+  bg(620,512,.26);
+  const L=layer(),c=L.getContext('2d');
+  const bars=[40,90,150,230,310,250,180,120,72,36];
+  const x0=150,gap=44,bw=26;
+  bars.forEach((h,i)=>{const x=x0+i*gap;const k=i/(bars.length-1);
+    const gr=c.createLinearGradient(0,512-h,0,512+h);gr.addColorStop(0,'#ff6a1a');gr.addColorStop(.5,HOT);gr.addColorStop(1,'#ff6a1a');
+    c.fillStyle=gr;c.globalAlpha=.55+.45*Math.sin(Math.PI*k);
+    // pixel stepped bar
+    for(let y=-h;y<h;y+=28)c.fillRect(x,512+y+3,bw,22);});
+  bloom(L,[[40,.55],[12,.45]]);
+  // caret
+  g.save();g.shadowColor=OR;g.shadowBlur=60;g.fillStyle=IV;g.fillRect(668,250,52,524);g.restore();
+  g.fillStyle='rgba(242,240,230,.25)';g.fillRect(740,250,6,524);
+  finish();
+}
+if(C==='key'){ // 一颗键帽，上面横着一根正被拨动的弦
+  bg(512,600,.20,'#1a1714');
+  // keycap
+  const x=212,y=232,w=600,h=600,r=110;
+  function rr(x,y,w,h,r){g.beginPath();g.roundRect(x,y,w,h,r);}
+  g.save();g.shadowColor='rgba(0,0,0,.8)';g.shadowBlur=80;g.shadowOffsetY=40;rr(x,y+40,w,h,r);g.fillStyle='#0c0b0a';g.fill();g.restore();
+  rr(x,y+40,w,h,r);const sd=g.createLinearGradient(0,y,0,y+h+40);sd.addColorStop(0,'#2a2622');sd.addColorStop(1,'#100f0e');g.fillStyle=sd;g.fill();
+  rr(x+48,y+20,w-96,h-110,80);const tp=g.createLinearGradient(0,y,0,y+h);tp.addColorStop(0,'#3a3530');tp.addColorStop(1,'#1d1a18');g.fillStyle=tp;g.fill();
+  g.strokeStyle='rgba(255,255,255,.08)';g.lineWidth=3;g.stroke();
+  // string plucked across keycap
+  const L=layer(),c=L.getContext('2d');c.lineCap='round';
+  for(const [d,al,w,col] of [[-70,.25,8,OR],[44,.4,8,OR],[0,1,12,HOT]]){c.strokeStyle=col;c.globalAlpha=al;c.lineWidth=w;c.beginPath();c.moveTo(150,470);c.quadraticCurveTo(512,470+d*2+ (d===0?120:0),874,470);c.stroke();}
+  c.globalAlpha=1;c.fillStyle=OR;c.fillRect(126,446,48,48);c.fillRect(850,446,48,48);
+  bloom(L);
+  // pull point
+  g.save();g.shadowColor=OR;g.shadowBlur=50;g.fillStyle=IV;g.fillRect(512-26,530+0-26+5,52,52);g.restore();
+  finish(.08);
+}
+</script></body></html>

@@ -27,7 +27,9 @@ final class OnboardingVisualUITests: XCTestCase {
                 let panel = app.otherElements["onboarding.morePanel"]
                 XCTAssertTrue(panel.exists)
                 XCTAssertFalse(panel.frame.intersects(bar.frame))
-                XCTAssertFalse(panel.frame.intersects(app.otherElements["home.string"].frame))
+                XCTAssertFalse(app.otherElements["home.string"].exists)
+                let prompt = app.staticTexts["onboarding.prompt"]
+                if prompt.exists { XCTAssertFalse(panel.frame.intersects(prompt.frame)) }
                 for id in ["onboarding.more", "onboarding.try.cursor", "onboarding.try.clear", "onboarding.try.cancel", "onboarding.later"] {
                     XCTAssertTrue(app.buttons[id].isHittable, id)
                     XCTAssertGreaterThanOrEqual(app.buttons[id].frame.height + 0.001, 44, id)

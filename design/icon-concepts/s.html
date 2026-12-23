@@ -1,0 +1,25 @@
+<!doctype html><html><head><meta charset="utf-8"><style>html,body{margin:0}canvas{display:block}</style></head><body>
+<canvas id="c" width="1024" height="1024"></canvas>
+<script>
+const C=new URLSearchParams(location.search).get('c'),S=1024,g=document.getElementById('c').getContext('2d');
+const OR='#ff4a00',INK='#0b0b0b',IV='#f2f0e6';
+g.fillStyle=INK;g.fillRect(0,0,S,S);g.lineCap='round';g.lineJoin='round';
+function dot(x,y,r,c=OR){g.fillStyle=c;g.beginPath();g.arc(x,y,r,0,Math.PI*2);g.fill();}
+function line(w,c=IV){g.strokeStyle=c;g.lineWidth=w;}
+if(C==='a'){ // 边到边，紧绷的 V，点在拉点
+  line(26);g.beginPath();g.moveTo(-20,430);g.lineTo(512,640);g.lineTo(1044,430);g.stroke();dot(512,640,64);}
+if(C==='b'){ // 边到边，柔和下垂
+  line(26);g.beginPath();g.moveTo(-20,440);g.quadraticCurveTo(512,820,1044,440);g.stroke();dot(512,630,64);}
+if(C==='c'){ // 直弦，点悬在弦下方（即将拉下）
+  line(26);g.beginPath();g.moveTo(-20,470);g.lineTo(1044,470);g.stroke();dot(512,600,70);}
+if(C==='d'){ // 直弦，点在弦上
+  line(28);g.beginPath();g.moveTo(-20,512);g.lineTo(1044,512);g.stroke();dot(512,512,96);}
+if(C==='e'){ // 竖弦，点向右拉
+  line(26);g.beginPath();g.moveTo(470,-20);g.lineTo(640,512);g.lineTo(470,1044);g.stroke();dot(640,512,64);}
+if(C==='f'){ // 弦被拉下，点已弹到上方（发射瞬间）
+  line(26);g.beginPath();g.moveTo(-20,600);g.quadraticCurveTo(512,700,1044,600);g.stroke();dot(512,360,64);}
+if(C==='g'){ // 橙底版 b：黑弦白点
+  g.fillStyle=OR;g.fillRect(0,0,S,S);line(26,INK);g.beginPath();g.moveTo(-20,440);g.quadraticCurveTo(512,820,1044,440);g.stroke();dot(512,630,64,IV);}
+if(C==='h'){ // 橙底版 a：黑色紧绷 V，黑点
+  g.fillStyle=OR;g.fillRect(0,0,S,S);line(30,INK);g.beginPath();g.moveTo(-20,410);g.lineTo(512,650);g.lineTo(1044,410);g.stroke();dot(512,650,70,INK);}
+</script></body></html>

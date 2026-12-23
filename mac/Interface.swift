@@ -214,7 +214,7 @@ extension AppDelegate {
         buildStatusMenu()
 
         window = NSWindow(
-            contentRect: NSRect(x: 0, y: 0, width: 480, height: 580),
+            contentRect: NSRect(x: 0, y: 0, width: 480, height: 630),
             styleMask: [.titled, .closable, .miniaturizable, .resizable, .fullSizeContentView],
             backing: .buffered,
             defer: false
@@ -226,7 +226,7 @@ extension AppDelegate {
         window.isMovableByWindowBackground = true
         window.backgroundColor = .imicInk
         window.appearance = NSAppearance(named: .darkAqua)
-        window.minSize = NSSize(width: 440, height: 560)
+        window.minSize = NSSize(width: 440, height: 590)
         window.center()
         let content = InkView()
         window.contentView = content
@@ -295,10 +295,30 @@ extension AppDelegate {
         pairCollapseButton = linkButton(L10n.text("Collapse"), #selector(hidePairCode))
         pairActions.addArrangedSubview(pairCollapseButton)
         pairPanel.addArrangedSubview(pairActions)
-        firstPairSteps.stringValue = L10n.text("01   Install and open VoxChord on your iPhone\n\n02   Connect your iPhone and Mac to the same Wi-Fi\n\n03   Tap the computer name at the top of your iPhone and enter the pairing code")
+        firstPairSteps.stringValue = L10n.text("01   Scan the QR code below or install VoxChord via TestFlight on your iPhone\n\n02   Keep your iPhone and this Mac on the same Wi-Fi (or nearby Bluetooth)\n\n03   Select this Mac on your iPhone (or tap LINK TO MAC) and enter the 6-digit code")
         firstPairSteps.font = .systemFont(ofSize: 13)
         firstPairSteps.textColor = .imicMuted
         firstPairSteps.preferredMaxLayoutWidth = 388
+
+        let qrImage = NSImageView(image: SetupLinks.qrCodeImage(for: SetupLinks.testFlight, size: 68) ?? NSImage())
+        qrImage.imageScaling = .scaleNone
+        qrImage.translatesAutoresizingMaskIntoConstraints = false
+        NSLayoutConstraint.activate([
+            qrImage.widthAnchor.constraint(equalToConstant: 68),
+            qrImage.heightAnchor.constraint(equalToConstant: 68)
+        ])
+        qrImage.setAccessibilityLabel(L10n.text("QR code to install VoxChord on iPhone via TestFlight"))
+        let qrTitle = label(L10n.text("Get VoxChord for iPhone"), size: 13, color: .imicIvory, weight: .semibold)
+        let qrDetail = label(L10n.text("Scan with your iPhone camera to open TestFlight. You can try gestures offline right away."), size: 11)
+        let qrText = column([qrTitle, qrDetail], spacing: 4)
+        qrDetail.preferredMaxLayoutWidth = 300
+        pairQRRow = row([qrImage, qrText], spacing: 14)
+        pairQRRow.edgeInsets = NSEdgeInsets(top: 12, left: 14, bottom: 12, right: 14)
+        pairQRRow.wantsLayer = true
+        pairQRRow.layer?.backgroundColor = NSColor.imicCard.cgColor
+        pairQRRow.layer?.cornerRadius = 10
+        pairQRRow.layer?.borderWidth = 1
+        pairQRRow.layer?.borderColor = NSColor.imicHairline.cgColor
         waitingPanel.orientation = .vertical; waitingPanel.alignment = .leading; waitingPanel.spacing = 18
         let waitingTitle = label(L10n.text("Waiting for your iPhone"), size: 22, color: .imicIvory, weight: .semibold)
         pairedNames.font = .systemFont(ofSize: 14, weight: .medium)
@@ -326,12 +346,19 @@ extension AppDelegate {
         stageHint.maximumNumberOfLines = 2
         stageHint.lineBreakMode = .byWordWrapping
 
-        transcript.isEditable = false
+        transcript.isEditable = true
         transcript.isSelectable = true
-        transcript.font = .systemFont(ofSize: 19, weight: .regular)
+        transcript.isRichText = false
+        transcript.importsGraphics = false
+        transcript.allowsUndo = true
+        transcript.isAutomaticQuoteSubstitutionEnabled = false
+        transcript.isAutomaticDashSubstitutionEnabled = false
+        transcript.insertionPointColor = .imicOrange
+        transcript.delegate = self
+        transcript.font = .systemFont(ofSize: 18, weight: .regular)
         transcript.textColor = .imicIvory
         transcript.drawsBackground = false
-        transcript.textContainerInset = NSSize(width: 0, height: 10)
+        transcript.textContainerInset = NSSize(width: 14, height: 12)
         transcript.isVerticallyResizable = true
         transcript.textContainer?.widthTracksTextView = true
         transcript.textContainer?.lineFragmentPadding = 0
@@ -344,8 +371,13 @@ extension AppDelegate {
         resultScroll.autohidesScrollers = true
         resultScroll.drawsBackground = false
         resultScroll.borderType = .noBorder
+        resultScroll.wantsLayer = true
+        resultScroll.layer?.backgroundColor = NSColor.imicCard.cgColor
+        resultScroll.layer?.cornerRadius = 10
+        resultScroll.layer?.borderWidth = 1
+        resultScroll.layer?.borderColor = NSColor.imicHairline.cgColor
         resultScroll.translatesAutoresizingMaskIntoConstraints = false
-        resultScroll.heightAnchor.constraint(greaterThanOrEqualToConstant: 168).isActive = true
+        resultScroll.heightAnchor.constraint(greaterThanOrEqualToConstant: 156).isActive = true
 
         meter.translatesAutoresizingMaskIntoConstraints = false
         meter.setContentHuggingPriority(.init(1), for: .horizontal)
@@ -407,11 +439,11 @@ extension AppDelegate {
         flexible.setContentHuggingPriority(.init(1), for: .vertical)
         flexible.heightAnchor.constraint(greaterThanOrEqualToConstant: 0).isActive = true
         let stack = column([
-            header, cueView!, waitingPanel, pairPanel, firstPairSteps, stageStack, flexible, issueRow!, controlsRow!, permissionRow!
+            header, cueView!, waitingPanel, pairPanel, firstPairSteps, pairQRRow, stageStack, flexible, issueRow!, controlsRow!, permissionRow!
         ], spacing: 16)
         stack.detachesHiddenViews = true
         attach(stack, to: content, inset: 26, top: 46)
-        for view in [header, cueView!, waitingPanel, pairPanel, firstPairSteps, stageStack, issueRow!, controlsRow!, permissionRow!] as [NSView] {
+        for view in [header, cueView!, waitingPanel, pairPanel, firstPairSteps, pairQRRow, stageStack, issueRow!, controlsRow!, permissionRow!] as [NSView] {
             fullWidth(view, in: stack)
         }
         flexible.widthAnchor.constraint(equalTo: stack.widthAnchor).isActive = true
@@ -438,6 +470,7 @@ extension AppDelegate {
         pairCollapseButton.isHidden = !store.isPaired && !connected && transcriptText.isEmpty
         pairPanel.isHidden = showStage || (pairedWaiting && !pairPanelVisible && !pairingRequested)
         firstPairSteps.isHidden = showStage || store.isPaired || connected
+        pairQRRow.isHidden = firstPairSteps.isHidden
         stageStack.isHidden = !showStage
 
         let code = PairingCode.formatted(store.currentCode())
@@ -453,12 +486,14 @@ extension AppDelegate {
             ? L10n.text("Enter this pairing code on your iPhone to establish an encrypted connection.")
             : store.isPaired
                 ? L10n.text("Open VoxChord on your iPhone to connect automatically. New devices use the pairing code above.")
-                : L10n.text("Open VoxChord on your iPhone, tap the computer name at the top, and enter this pairing code.")
+                : L10n.text("Open VoxChord on your iPhone, select this Mac, and enter the 6-digit code above.")
 
         copyButton.title = L10n.text("Copy text")
         copyButton.isEnabled = !transcriptText.isEmpty
         controlsRow?.isHidden = transcriptText.isEmpty
-        transcript.string = transcriptText
+        if transcript.string != transcriptText {
+            transcript.string = transcriptText
+        }
 
         let listening = currentSession != nil && stopAt == nil
         let processing = currentSession != nil && stopAt != nil
@@ -469,6 +504,7 @@ extension AppDelegate {
         resultScroll.isHidden = !hasText
         stageTitle.isHidden = false
         stageHint.isHidden = false
+        stageHint.maximumNumberOfLines = 3
         activityRow.isHidden = !(listening || processing)
         spinner.isHidden = !processing
         meter.isHidden = !listening
@@ -487,7 +523,9 @@ extension AppDelegate {
             stageTitle.font = .systemFont(ofSize: 17, weight: .semibold)
             stageTitle.stringValue = lastInsertSucceeded ? L10n.text("Typed") : L10n.text("Recognition complete")
             if lastInsertSucceeded {
-                stageHint.stringValue = L10n.text("Text typed into %@. You can also copy it to the clipboard.", L10n.argument(targetAppName ?? L10n.text("the active app")))
+                stageHint.stringValue = lastTargetWasSandbox
+                    ? L10n.text("Typed into the practice box—pull the string on your iPhone to try Return, Delete, or Cursor, or click any app's input field next.")
+                    : L10n.text("Text typed into %@. You can also copy it to the clipboard.", L10n.argument(targetAppName ?? L10n.text("the active app")))
             } else {
                 stageHint.stringValue = L10n.text("Your text is kept here. Click Copy to use it.")
             }
@@ -499,7 +537,7 @@ extension AppDelegate {
                 stageHint.stringValue = L10n.text("Open setup and paste your Model Studio Key to get started.")
             } else {
                 stageTitle.stringValue = L10n.text("Hold to speak on your iPhone")
-                stageHint.stringValue = L10n.text("Release to type into the active app automatically.")
+                stageHint.stringValue = L10n.text("Hold on your iPhone to try right in this window—or click any app's text field and speak.")
             }
         }
         if !processing { spinner.stopAnimation(nil) }

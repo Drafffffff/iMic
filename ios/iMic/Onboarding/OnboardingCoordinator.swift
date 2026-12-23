@@ -41,6 +41,9 @@ final class OnboardingCoordinator: ObservableObject {
     @Published private(set) var action: Action = .hold
     @Published private(set) var replay = false
     @Published private(set) var celebrating = false
+    @Published private(set) var hintBanner: String?
+    @Published private(set) var triedOptional: Set<Action> = []
+    @Published private(set) var resetPracticeGeneration = 0
     @Published private(set) var connectionDeferred = UserDefaults.standard.bool(forKey: deferredKey)
     private let defaults = UserDefaults.standard
     private(set) var preview: String?
@@ -90,15 +93,19 @@ final class OnboardingCoordinator: ObservableObject {
     }
     func go(_ step: OnboardingStep) {
         if step == .link || step == .ready { connectNow() }
+        hintBanner = nil
         self.step = step; presented = true
         if preview == nil { defaults.set(step.rawValue, forKey: Self.stepKey) }
     }
     func startPractice(replay: Bool = false) {
         self.replay = replay
+        triedOptional.removeAll()
+        hintBanner = nil
         if preview == nil { defaults.set(replay, forKey: Self.replayKey) }
         setAction(.hold); go(.practice)
     }
     func setAction(_ action: Action) {
+        hintBanner = nil
         self.action = action
         if preview == nil { defaults.set(action.rawValue, forKey: Self.actionKey) }
     }
@@ -107,12 +114,26 @@ final class OnboardingCoordinator: ObservableObject {
         switch (action, event) {
         case (.hold, "hold"): setAction(.release)
         case (.release, "release"): setAction(.send)
-        case (.hold, "short"), (.release, "cancel"), (.release, "short"), (.release, "interrupt"): setAction(.hold)
+        case (.hold, "short"), (.release, "short"):
+            setAction(.hold)
+            hintBanner = L10n.text("Too brief — hold the orange bar for half a second, then release")
+        case (.release, "cancel"), (.release, "interrupt"): setAction(.hold)
         case (.send, "return"): setAction(.more)
-        case (.delete, "delete"): setAction(.cursor)
-        case (.cursor, "left"), (.cursor, "right"): setAction(.clear)
-        case (.clear, "clear"): setAction(.cancel)
-        case (.cancel, "cancel"): finishPractice()
+        case (.delete, "delete"):
+            triedOptional.insert(.delete)
+            setAction(.cursor)
+        case (.cursor, "left"), (.cursor, "right"):
+            triedOptional.insert(.cursor)
+            setAction(.clear)
+        case (.clear, "clear"):
+            triedOptional.insert(.clear)
+            setAction(.cancel)
+        case (.cancel, "cancel"):
+            triedOptional.insert(.cancel)
+            finishPractice()
+        case (.cancel, "release"), (.cancel, "short"), (.cancel, "interrupt"):
+            hintBanner = L10n.text("Keep holding the bar, slide your finger up, then release")
+            resetPracticeGeneration += 1
         default: break
         }
     }

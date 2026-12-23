@@ -10,6 +10,7 @@ final class PracticeSession {
         var text = ""
         var live = ""
         var cursor = 0
+        var sentCount = 0
     }
     private(set) var state = Snapshot()
     var changed: ((Snapshot) -> Void)?
@@ -100,7 +101,7 @@ final class PracticeSession {
     func input(_ action: String) -> Bool {
         guard state.phase != .listening, state.phase != .transcribing else { return false }
         switch action {
-        case "return": break // The real receiver fires; the result stays available, as in normal use.
+        case "return": state.sentCount += 1 // The real receiver fires; the result stays available, as in normal use.
         case "delete":
             if state.cursor > 0 {
                 state.text.remove(at: state.text.index(state.text.startIndex, offsetBy: state.cursor - 1))

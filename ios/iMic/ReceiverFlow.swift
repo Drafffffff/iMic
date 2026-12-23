@@ -412,14 +412,16 @@ final class ReceiverFlowSurface: UIView, StringMotionRendering {
         } else {
             for index in rings.indices { rings[index] = layout.ring(at: index) }
         }
-        if artworkState != nil {
-            scene.clearProgress=Float(motion.clearPreview(distance:torus.midY-84,enabled:clearEnabled))
-            scene.update(spectrum:spectrum,torus:torus,size:bounds.size,reduced:reduced,
-                         dimmed:dimmed,scale:window?.screen.scale ?? traitCollection.displayScale)
-            if let artworkState {
-                scene.headerSignal(content:artworkState.content,connected:!dimmed,
-                    ambient:spectrum.frame.ambientIntensity,reduced:reduced)
+        if let artworkState {
+            if artworkState.hideTorus {
+                scene.clearTorus()
+            } else {
+                scene.clearProgress=Float(motion.clearPreview(distance:torus.midY-84,enabled:clearEnabled))
+                scene.update(spectrum:spectrum,torus:torus,size:bounds.size,reduced:reduced,
+                             dimmed:dimmed,scale:window?.screen.scale ?? traitCollection.displayScale)
             }
+            scene.headerSignal(content:artworkState.content,connected:!dimmed,
+                ambient:spectrum.frame.ambientIntensity,reduced:reduced)
         }
     }
 
