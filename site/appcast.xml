@@ -2,6 +2,28 @@
 <rss xmlns:sparkle="http://www.andymatuschak.org/xml-namespaces/sparkle" version="2.0">
   <channel>
     <item>
+      <title>VoxChord 1.7.0 (20)</title>
+      <pubDate>Sat, 26 Dec 2026 18:11:54 GMT</pubDate>
+      <sparkle:version>20</sparkle:version>
+      <sparkle:shortVersionString>1.7.0</sparkle:shortVersionString>
+      <sparkle:minimumSystemVersion>13.0</sparkle:minimumSystemVersion>
+      <description>&lt;style&gt;:root{color-scheme:light dark;}body{font-family:-apple-system,BlinkMacSystemFont,"SF Pro Text",sans-serif;font-size:13px;line-height:1.6;margin:14px 16px;}h1{font-size:17px;margin:0 0 10px;}h2{font-size:14px;margin:14px 0 6px;}h3{font-size:13px;margin:10px 0 4px;}p{margin:6px 0;}ul{margin:6px 0;padding-left:18px;}li{margin:4px 0;}code{font-family:ui-monospace,SFMono-Regular,Menlo,monospace;font-size:12px;padding:1px 4px;border-radius:4px;background:rgba(128,128,128,.16);}a{color:#ff6a00;text-decoration:none;}&lt;/style&gt;&lt;h1&gt;VoxChord 1.7.0&lt;/h1&gt;
+&lt;h2&gt;主要更新&lt;/h2&gt;
+&lt;h3&gt;三大音源一等公民架构（Mac &amp;amp; iPhone）&lt;/h3&gt;
+&lt;ul&gt;&lt;li&gt;&lt;strong&gt;Mac 本机直录（默认长按右 Option）&lt;/strong&gt;：无需连接手机或外部硬件，即可直接用 Mac 内置或外接麦克风进行全局语音听写与 AI 润色输入；支持「长按说话」与「单击开关」双模式及自定义快捷键/输入设备，按住期间不抢占前台编辑器焦点。&lt;/li&gt;&lt;li&gt;&lt;strong&gt;统一语音调度与多设备防抢线（&lt;code&gt;source_busy&lt;/code&gt;）&lt;/strong&gt;：Mac 端构建统一的三大音源语音引擎（VoxChord Key 硬件、iPhone、Mac 本机麦克风），多台已配对设备可并发在线，会话按先发先得独占；活跃录音期间若其他设备触发录音，Mac 明确返回 &lt;code&gt;source_busy&lt;/code&gt; 保护当前输入不被打断，iPhone 端同步给出清晰提示。&lt;/li&gt;&lt;li&gt;&lt;strong&gt;全新「设置 → 设备与音源」与极简主面板&lt;/strong&gt;：统一整合 VoxChord Key、iPhone 与 Mac 麦克风管理入口；主面板保持极简波形与转写舞台，不再被单设备等待页阻塞，菜单栏实时展示三音源在线状态。&lt;/li&gt;&lt;/ul&gt;
+&lt;h3&gt;VoxChord Key 硬件完整接入与 Rev B 0.3.0 固件（Mac &amp;amp; 硬件）&lt;/h3&gt;
+&lt;ul&gt;&lt;li&gt;&lt;strong&gt;实时电量、充电状态与多主机槽位遥测&lt;/strong&gt;：完整支持 3 个主机配对槽位（S1 / S2 / S3），通过加密 &lt;code&gt;hello&lt;/code&gt; / &lt;code&gt;pong&lt;/code&gt; 链路与 Mac 实时同步电量百分比、充电/USB 供电状态与固件版本，在设置页、菜单栏、主面板过标与 USB 向导同步展示。&lt;/li&gt;&lt;li&gt;&lt;strong&gt;图形化 USB 一键配对与 UF2 固件升级向导&lt;/strong&gt;：Mac 客户端内置 Rev B 0.3.0 固件，提供零命令行图形化向导完成槽位配对与 UF2 一键升级；采用纯被动 IOKit 串口检测兼容旧版固件，支持自动检测 &lt;code&gt;VOXKEYBOOT&lt;/code&gt; 引导盘与重启确认。&lt;/li&gt;&lt;li&gt;&lt;strong&gt;IMA-ADPCM 4:1 低延迟加密音频与 2 分钟热保活&lt;/strong&gt;：硬件端支持 4:1 IMA-ADPCM 实时压缩传输与 2 分钟活跃连接热保活，显著降低按键首帧延迟并支持双击按键发送回车。&lt;/li&gt;&lt;/ul&gt;
+&lt;h3&gt;可选底部悬浮语音提示条（Mac）&lt;/h3&gt;
+&lt;ul&gt;&lt;li&gt;&lt;strong&gt;轻量非抢焦点悬浮 HUD（默认关闭）&lt;/strong&gt;：在「设置 → 通用」新增中英双语开关「屏幕底部悬浮录音提示条」，按需开启后在屏幕底部居中显示当前音源、实时声波与右对齐完成状态，切换关闭时立即隐藏。&lt;/li&gt;&lt;/ul&gt;
+&lt;h2&gt;下载与安装&lt;/h2&gt;
+&lt;ul&gt;&lt;li&gt;&lt;strong&gt;macOS 13+&lt;/strong&gt;：&lt;code&gt;VoxChord-1.7.0-macOS-universal.dmg&lt;/code&gt;，支持 Apple Silicon 与 Intel，使用 Developer ID 签名并通过 Apple 公证。已安装的 Mac 客户端会通过自动更新收到本版本。&lt;/li&gt;&lt;li&gt;&lt;strong&gt;iPhone / iOS 17+&lt;/strong&gt;：&lt;a href="https://apps.apple.com/app/id6829771739"&gt;App Store&lt;/a&gt;（TestFlight 同步推送 1.7.0 build 17）。&lt;/li&gt;&lt;li&gt;&lt;strong&gt;自行签名安装&lt;/strong&gt;：&lt;code&gt;iMic-1.7.0-iOS-unsigned.ipa&lt;/code&gt; 是未签名真机包，需使用自己的 Apple ID 或开发团队重新签名，不能直接点击安装。&lt;/li&gt;&lt;li&gt;&lt;strong&gt;校验&lt;/strong&gt;：安装包与 &lt;code&gt;SHA256SUMS.txt&lt;/code&gt; 放在同一目录，执行 &lt;code&gt;shasum -a 256 -c SHA256SUMS.txt&lt;/code&gt;。&lt;/li&gt;&lt;li&gt;完整源码对应本 Release 的 &lt;code&gt;v1.7.0&lt;/code&gt; 标签。&lt;/li&gt;&lt;/ul&gt;
+&lt;h2&gt;构建&lt;/h2&gt;
+&lt;ul&gt;&lt;li&gt;Mac：1.7.0（20）。&lt;/li&gt;&lt;li&gt;iOS：1.7.0（17）。&lt;/li&gt;&lt;/ul&gt;
+&lt;h2&gt;验证&lt;/h2&gt;
+&lt;ul&gt;&lt;li&gt;&lt;code&gt;DEVELOPER_DIR=/Applications/Xcode.app/Contents/Developer swift test&lt;/code&gt;：全套协议与核心单测全部通过。&lt;/li&gt;&lt;li&gt;&lt;code&gt;./scripts/test-voice-engine.sh&lt;/code&gt;（98/98）、&lt;code&gt;./scripts/test-mac-settings.sh&lt;/code&gt;（中英双语）、&lt;code&gt;./scripts/test-pairing-popup.sh&lt;/code&gt;、&lt;code&gt;./scripts/test-l10n.sh&lt;/code&gt;、&lt;code&gt;./scripts/build-ios.sh&lt;/code&gt;、&lt;code&gt;test-ios-*&lt;/code&gt;、&lt;code&gt;python3 tools/check-site.py&lt;/code&gt;、&lt;code&gt;./scripts/package-release.sh --check-only&lt;/code&gt;：全部通过。&lt;/li&gt;&lt;/ul&gt;</description>
+      <enclosure url="https://github.com/Drafffffff/iMic/releases/download/v1.7.0/VoxChord-1.7.0-macOS-universal.dmg" length="4357906" type="application/octet-stream" sparkle:edSignature="2TP9KVJV+LdLPdM5yPqdlg9mC/xUOzvcRwcO8wdzQ54V6CRrtjE17FywCn598F7AOi/DXPXG9esAc4AhJLvOAg==" />
+    </item>
+    <item>
       <title>VoxChord 1.6.1 (19)</title>
       <pubDate>Fri, 18 Dec 2026 05:39:10 GMT</pubDate>
       <sparkle:version>19</sparkle:version>
