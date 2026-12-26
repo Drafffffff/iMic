@@ -1,5 +1,19 @@
 [
   {
+    "version": "1.7.0",
+    "date": "2026-12-27",
+    "zh": [
+      "三大音源一等公民：新增 Mac 本机直录（默认长按右 Option，支持长按/单击切换与自定义输入设备），与 iPhone、VoxChord Key 硬件并发在线并在录音时通过 source_busy 自动防抢线。",
+      "VoxChord Key 硬件完整支持：支持 3 槽位配对、实时电量/充电状态与固件版本遥测、IMA-ADPCM 4:1 低延迟加密音频与 2 分钟热保活，内置图形化 USB 一键配对与 UF2 固件升级向导。",
+      "体验与设置精修：全新「设备与音源」设置页与极简主面板，新增「设置 → 通用」可选底部悬浮语音提示条开关（默认关闭）。"
+    ],
+    "en": [
+      "Three first-class voice sources: added Mac direct recording (Right Option hold-to-talk by default, with tap-to-toggle and mic picker) alongside iPhone and VoxChord Key hardware, with concurrent online standby and source_busy conflict protection.",
+      "Full VoxChord Key hardware support: 3 host pairing slots, live battery/charging and firmware telemetry, 4:1 IMA-ADPCM encrypted low-latency audio with 2-minute hot keepalive, and a built-in graphical USB pairing & UF2 firmware upgrade wizard.",
+      "Refined Mac experience: unified Devices & Inputs settings, streamlined main window, and an opt-in floating voice HUD toggle in General settings (off by default)."
+    ]
+  },
+  {
     "version": "1.6.1",
     "date": "2026-12-18",
     "zh": [
