@@ -18,6 +18,7 @@
 "%@%% · USB" = "%@%% · USB";
 "%@, %@, %@" = "%@, %@, %@";
 "%@: %@. Original text kept." = "%@: %@. Original text kept.";
+"(Double-press on older firmware)" = "(Double-press on older firmware)";
 "01   Install and open VoxChord on your iPhone\n\n02   Connect your iPhone and Mac to the same Wi-Fi\n\n03   Tap the computer name at the top of your iPhone and enter the pairing code" = "01   Install and open VoxChord on your iPhone\n\n02   Connect your iPhone and Mac to the same Wi-Fi\n\n03   Tap the computer name at the top of your iPhone and enter the pairing code";
 "1. Download and open VoxChord on your Mac (macOS 13 or later)\n\n2. Follow the Mac setup guide to enter your Model Studio (Bailian) API Key\n\n3. Return here to continue" = "1. Download and open VoxChord on your Mac (macOS 13 or later)\n\n2. Follow the Mac setup guide to enter your Model Studio (Bailian) API Key\n\n3. Return here to continue";
 "1. Is VoxChord open on your Mac? Look for the microphone icon in the menu bar." = "1. Is VoxChord open on your Mac? Look for the microphone icon in the menu bar.";
@@ -35,6 +36,7 @@
 "Accessibility enabled · Typing permission has not taken effect" = "Accessibility enabled · Typing permission has not taken effect";
 "Accessibility permission is required for gestures" = "Accessibility permission is required for gestures";
 "Accessibility permission required" = "Accessibility permission required";
+"Action needed" = "Action needed";
 "Active app changed · Text kept" = "Active app changed · Text kept";
 "Active · QwenNote A2 messages route directly into VoxChord without system notifications." = "Active · QwenNote A2 messages route directly into VoxChord without system notifications.";
 "Add" = "Add";
@@ -80,15 +82,19 @@
 "Below are your Mac's saved preferences. Wait for a new confirmation after each change." = "Below are your Mac's saved preferences. Wait for a new confirmation after each change.";
 "Bluetooth" = "Bluetooth";
 "Bluetooth Mac" = "Bluetooth Mac";
+"Bluetooth connected" = "Bluetooth connected";
 "Bluetooth disconnected" = "Bluetooth disconnected";
 "Bluetooth foreground connection expired" = "Bluetooth foreground connection expired";
 "Bluetooth has limited bandwidth. Long recordings may keep uploading after release. Use the local network on the same Wi-Fi for faster transfers." = "Bluetooth has limited bandwidth. Long recordings may keep uploading after release. Use the local network on the same Wi-Fi for faster transfers.";
 "Bluetooth has lower bandwidth. Long recordings may keep uploading." = "Bluetooth has lower bandwidth. Long recordings may keep uploading.";
+"Bluetooth standby" = "Bluetooth standby";
 "Bluetooth · Encrypted" = "Bluetooth · Encrypted";
 "Bootloader drive mounted (%@). Ready for one-click UF2 firmware flash." = "Bootloader drive mounted (%@). Ready for one-click UF2 firmware flash.";
+"Brand-new unpaired keys enter purple mode with 1 press." = "Brand-new unpaired keys enter purple mode with 1 press.";
 "Built-in QwenNote helper is missing from this VoxChord build." = "Built-in QwenNote helper is missing from this VoxChord build.";
 "Built-in application.uf2 firmware was not found. Choose a local .uf2 file." = "Built-in application.uf2 firmware was not found. Choose a local .uf2 file.";
 "Built-in application.uf2 not found · Choose a .uf2 file" = "Built-in application.uf2 not found · Choose a .uf2 file";
+"Built-in v%@" = "Built-in v%@";
 "Cancel" = "Cancel";
 "Cancel session and forget" = "Cancel session and forget";
 "Cancel session and switch" = "Cancel session and switch";
@@ -123,6 +129,8 @@
 "Chinese" = "Chinese";
 "Choose .uf2…" = "Choose .uf2…";
 "Choose a host slot (1–3). VoxChord automatically sends this Mac's identity and 6-digit pairing code over USB." = "Choose a host slot (1–3). VoxChord automatically sends this Mac's identity and 6-digit pairing code over USB.";
+"Choose a slot and start pairing" = "Choose a slot and start pairing";
+"Choose file…" = "Choose file…";
 "Choose the Mac that receives your voice" = "Choose the Mac that receives your voice";
 "Choose the Mac to pair with" = "Choose the Mac to pair with";
 "Classical Chinese" = "Classical Chinese";
@@ -294,6 +302,7 @@
 "Enter this pairing code on your iPhone to establish an encrypted connection." = "Enter this pairing code on your iPhone to establish an encrypted connection.";
 "Enter this pairing code on your iPhone##preview" = "Enter this pairing code on your iPhone";
 "Enter your Model Studio API Key" = "Enter your Model Studio API Key";
+"Entering upgrade mode…" = "Entering upgrade mode…";
 "Error" = "Error";
 "Example: %@" = "Example: %@";
 "Explore how it works" = "Explore how it works";
@@ -340,6 +349,7 @@
 "Get a Model Studio Key ↗" = "Get a Model Studio Key ↗";
 "Get started" = "Get started";
 "Get the Mac app" = "Get the Mac app";
+"HOLD KEY · DO NOT RELEASE" = "HOLD KEY · DO NOT RELEASE";
 "Handshake required" = "Handshake required";
 "Having trouble on your Mac?" = "Having trouble on your Mac?";
 "Held on string · Reconnect to your Mac to resend" = "Held on string · Reconnect to your Mac to resend";
@@ -399,6 +409,7 @@
 "It's installed on my Mac. Continue" = "It's installed on my Mac. Continue";
 "Japan (Tokyo)" = "Japan (Tokyo)";
 "Japanese" = "Japanese";
+"Keep holding the physical key without letting go, then click Start Writing. Do not release until writing progress appears." = "Keep holding the physical key without letting go, then click Start Writing. Do not release until writing progress appears.";
 "Keep original language" = "Keep original language";
 "Keep the meaning and sentence order in concise classical prose." = "Keep the meaning and sentence order in concise classical prose.";
 "Keep the original sentence with a touch of vintage movie-dub wording." = "Keep the original sentence with a touch of vintage movie-dub wording.";
@@ -498,6 +509,7 @@
 "No editable text field was focused. The full text was copied to your clipboard and kept on your iPhone string for resending." = "No editable text field was focused. The full text was copied to your clipboard and kept on your iPhone string for resending.";
 "No editable text field was focused. Your clipboard was left untouched, and the full text is kept here." = "No editable text field was focused. Your clipboard was left untouched, and the full text is kept here.";
 "No editable text field was focused. Your clipboard was left untouched, and the full text stays on your iPhone string for resending." = "No editable text field was focused. Your clipboard was left untouched, and the full text stays on your iPhone string for resending.";
+"No firmware file" = "No firmware file";
 "No history yet. Text from each recording is saved here, on this Mac only." = "No history yet. Text from each recording is saved here, on this Mac only.";
 "No iPhone paired yet" = "No iPhone paired yet";
 "No input route" = "No input route";
@@ -568,6 +580,7 @@
 "Pairing has expired" = "Pairing has expired";
 "Pairing required" = "Pairing required";
 "Pairing sent to Slot %@. The key will flash green once BLE pairing completes." = "Pairing sent to Slot %@. The key will flash green once BLE pairing completes.";
+"Pairing to Slot %@…" = "Pairing to Slot %@…";
 "Part of the text was already typed before focus changed. Full text is kept for copying." = "Part of the text was already typed before focus changed. Full text is kept for copying.";
 "Paste" = "Paste";
 "Paste any address from the console's API Quick Access dialog: API Host (hostname only), OpenAI-compatible URL (/compatible-mode/v1), or DashScope URL (/api/v1). URLs must use HTTPS. Leave blank to detect automatically." = "Paste any address from the console's API Quick Access dialog: API Host (hostname only), OpenAI-compatible URL (/compatible-mode/v1), or DashScope URL (/api/v1). URLs must use HTTPS. Leave blank to detect automatically.";
@@ -586,6 +599,8 @@
 "Play short sounds for submit, launch, connection, and errors. Follows the Silent switch and Ringtone and Alerts volume. Silent while recording to keep sounds out of recognition." = "Play short sounds for submit, launch, connection, and errors. Follows the Silent switch and Ringtone and Alerts volume. Silent while recording to keep sounds out of recognition.";
 "Playful repetition" = "Playful repetition";
 "Please try again" = "Please try again";
+"Plug in USB-C and press the key 4 times until it turns purple" = "Plug in USB-C and press the key 4 times until it turns purple";
+"Plug in USB-C, press the key 4 times, and wait for the purple light" = "Plug in USB-C, press the key 4 times, and wait for the purple light";
 "Plug in VoxChord Key via USB-C first, or enter VOXKEYBOOT mode." = "Plug in VoxChord Key via USB-C first, or enter VOXKEYBOOT mode.";
 "Polish complete" = "Polish complete";
 "Polish failed. Kept as a safe comment." = "Polish failed. Kept as a safe comment.";
@@ -629,10 +644,12 @@
 "Quad-tap (4 quick taps) VoxChord Key on USB-C to enter purple light mode, or connect in VOXKEYBOOT mode." = "Quad-tap (4 quick taps) VoxChord Key on USB-C to enter purple light mode, or connect in VOXKEYBOOT mode.";
 "Quit VoxChord" = "Quit VoxChord";
 "QwenNote A2 input" = "QwenNote A2 input";
+"READY TO WRITE" = "READY TO WRITE";
 "Read Slots" = "Read Slots";
 "Reading Mac preferences" = "Reading Mac preferences";
 "Ready standby" = "Ready standby";
 "Ready to speak" = "Ready to speak";
+"Ready to write firmware" = "Ready to write firmware";
 "Ready · %@/3 sources" = "Ready · %@/3 sources";
 "Ready: %@ (%@ KB)" = "Ready: %@ (%@ KB)";
 "Real microphone" = "Real microphone";
@@ -784,6 +801,8 @@
 "Source: %@ · VoxChord configuration takes priority over environment variables and shell files." = "Source: %@ · VoxChord configuration takes priority over environment variables and shell files.";
 "Speak normally and watch the level. Audio stays on this device and is not saved or sent." = "Speak normally and watch the level. Audio stays on this device and is not saved or sent.";
 "Standby" = "Standby";
+"Start Pairing" = "Start Pairing";
+"Start Writing" = "Start Writing";
 "Start microphone test" = "Start microphone test";
 "Start using VoxChord" = "Start using VoxChord";
 "Starting connection…" = "Starting connection…";
@@ -888,6 +907,7 @@
 "USB Pairing & Firmware Upgrade" = "USB Pairing & Firmware Upgrade";
 "USB Power" = "USB Power";
 "USB connected" = "USB connected";
+"USB on this Mac" = "USB on this Mac";
 "USB ready" = "USB ready";
 "USB-C setup" = "USB-C setup";
 "Unable to read qwnotecli configuration." = "Unable to read qwnotecli configuration.";
@@ -903,6 +923,7 @@
 "Update VoxChord on your Mac to resend held text." = "Update VoxChord on your Mac to resend held text.";
 "Update VoxChord on your Mac to set mode, tone, and output language from your phone." = "Update VoxChord on your Mac to set mode, tone, and output language from your phone.";
 "Upgrade Firmware (UF2)…" = "Upgrade Firmware (UF2)…";
+"Upgrade mode is ready. You can release the key and click Start Writing." = "Upgrade mode is ready. You can release the key and click Start Writing.";
 "Uploading audio…" = "Uploading audio…";
 "Use Bluetooth when the local network is unavailable" = "Use Bluetooth when the local network is unavailable";
 "Use local network" = "Use local network";
@@ -926,6 +947,7 @@
 "Voice and keystrokes go to this Mac over the local network" = "Voice and keystrokes go to this Mac over the local network";
 "Voice send command" = "Voice command: Send";
 "VoxChord Debug Playground" = "VoxChord Debug Playground";
+"VoxChord Key" = "VoxChord Key";
 "VoxChord Key rejected pairing (%@). Re-enter purple mode and try again." = "VoxChord Key rejected pairing (%@). Re-enter purple mode and try again.";
 "VoxChord Key · USB Setup & Firmware" = "VoxChord Key · USB Setup & Firmware";
 "VoxChord Settings" = "VoxChord Settings";
@@ -947,6 +969,7 @@
 "VoxChord will look for your Mac on the same Wi-Fi. Choose Allow when asked for Local Network access." = "VoxChord will look for your Mac on the same Wi-Fi. Choose Allow when asked for Local Network access.";
 "VoxChord · No active source" = "VoxChord · No active source";
 "Wait for your Mac to finish before pulling the string" = "Wait for your Mac to finish before pulling the string";
+"Waiting for USB connection" = "Waiting for USB connection";
 "Waiting for Wi-Fi / Bluetooth" = "Waiting for Wi-Fi / Bluetooth";
 "Waiting for polishing, animation, and typing on your Mac" = "Waiting for polishing, animation, and typing on your Mac";
 "Waiting for this input session and setup to finish before checking for updates." = "Waiting for this input session and setup to finish before checking for updates.";
@@ -961,6 +984,7 @@
 "Wi-Fi online" = "Wi-Fi online";
 "Will not start automatically when you log in to your Mac." = "Will not start automatically when you log in to your Mac.";
 "Writing %@ to VOXKEYBOOT…" = "Writing %@ to VOXKEYBOOT…";
+"Writing firmware · %@%%" = "Writing firmware · %@%%";
 "You'll need to enter the pairing code again next time." = "You'll need to enter the pairing code again next time.";
 "Your Mac confirmed different values. Showing the preferences actually saved on your Mac." = "Your Mac confirmed different values. Showing the preferences actually saved on your Mac.";
 "Your Mac is still processing. Please retry shortly." = "Your Mac is still processing. Please retry shortly.";

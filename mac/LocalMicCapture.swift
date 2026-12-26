@@ -149,6 +149,94 @@ enum LocalMicPreferences {
     }
 }
 
+struct LocalMicAudioFormatDescriptor: Equatable {
+    let sampleRate: Double
+    let channelCount: UInt32
+
+    var isValid: Bool { sampleRate > 0 && channelCount > 0 }
+
+    init(sampleRate: Double, channelCount: UInt32) {
+        self.sampleRate = sampleRate
+        self.channelCount = channelCount
+    }
+
+    init(_ format: AVAudioFormat) {
+        self.sampleRate = format.sampleRate
+        self.channelCount = format.channelCount
+    }
+}
+
+enum LocalMicConfigChangeAction: Equatable {
+    /// Spurious or no-op CoreAudio notification while capture is still running on the same device & format.
+    case ignore
+    /// Smoothly rebind tap / converter (and restart engine if CoreAudio paused it) on the resolved device.
+    case recoverInPlace(deviceID: AudioDeviceID, deviceUID: String)
+    /// Input device is unplugged / unavailable or recovery attempts are exhausted.
+    case abort
+}
+
+/// Deterministic decision policy for `AVAudioEngineConfigurationChange` during live capture.
+enum LocalMicConfigChangePolicy {
+    static let maxRecoveryAttempts = 3
+    static let startupGraceSeconds: TimeInterval = 1.5
+
+    static func decide(
+        pinnedDeviceUID: String?,
+        activeDeviceUID: String?,
+        activeDeviceID: AudioDeviceID,
+        activeFormat: LocalMicAudioFormatDescriptor,
+        availableDevices: [MacAudioInputDevice],
+        defaultDeviceID: AudioDeviceID?,
+        engineRunning: Bool,
+        currentFormat: LocalMicAudioFormatDescriptor?,
+        elapsedSinceStart: TimeInterval,
+        recoveryAttempts: Int
+    ) -> LocalMicConfigChangeAction {
+        let resolvedDevice: MacAudioInputDevice?
+        if let pinned = pinnedDeviceUID, !pinned.isEmpty {
+            resolvedDevice = availableDevices.first { $0.id == pinned }
+        } else if let defID = defaultDeviceID,
+                  let defDev = availableDevices.first(where: { $0.deviceID == defID }) {
+            resolvedDevice = defDev
+        } else if let activeUID = activeDeviceUID,
+                  let sameDev = availableDevices.first(where: { $0.id == activeUID }) {
+            resolvedDevice = sameDev
+        } else {
+            resolvedDevice = nil
+        }
+
+        guard let target = resolvedDevice else {
+            return .abort
+        }
+
+        let sameUID = (activeDeviceUID != nil && target.id == activeDeviceUID)
+            || (activeDeviceUID == nil && target.deviceID == activeDeviceID)
+        let formatUnchanged = (currentFormat == activeFormat)
+
+        // Spurious notification (e.g. startup HAL negotiation or unrelated output route change)
+        // when the input device, format, and running state did not actually break.
+        if sameUID && engineRunning && formatUnchanged {
+            return .ignore
+        }
+
+        guard recoveryAttempts < maxRecoveryAttempts else {
+            return .abort
+        }
+
+        // Same device UID (sample rate negotiation / buffer size adjustment / CoreAudio auto-pause)
+        // OR startup grace window (e.g. Bluetooth HFP / Continuity mic activating on start):
+        // smoothly re-install the tap and keep recording.
+        if sameUID || elapsedSinceStart <= startupGraceSeconds {
+            return .recoverInPlace(deviceID: target.deviceID, deviceUID: target.id)
+        }
+
+        // System Default switched after startup: if the previously active device is gone and
+        // no replacement exists we already aborted above; if a valid default device is available,
+        // recover onto it unless the previous device was explicitly pinned (handled above).
+        return .recoverInPlace(deviceID: target.deviceID, deviceUID: target.id)
+    }
+}
+
 /// Captures 16kHz Mono PCM16 audio directly from a Mac input device using `AVAudioEngine`.
 /// Conforms to `VoiceAudioInputAdapter` so `VoiceSessionCoordinator` can stop it immediately
 /// on conflict (`source_busy`) or abort.
@@ -176,6 +264,15 @@ final class LocalMicCapture: VoiceAudioInputAdapter {
     private var defaultDeviceListenerBlock: AudioObjectPropertyListenerBlock?
     private var activeToken: VoiceSessionToken?
     private var generation: UInt64 = 0
+    private var tapVersion: UInt64 = 0
+    private var pinnedDeviceUID: String?
+    private var activeDeviceUID: String?
+    private var activeDeviceID: AudioDeviceID = kAudioObjectUnknown
+    private var activeFormat = LocalMicAudioFormatDescriptor(sampleRate: 0, channelCount: 0)
+    private var captureStartedAt: Date = .distantPast
+    private var recoveryAttempts = 0
+    private var isRecovering = false
+    private var pendingRecoveryWork: DispatchWorkItem?
     private(set) var isCapturing = false
 
     /// Delivered on the main queue for every 20ms (320-sample) 16kHz Mono PCM16 frame.
@@ -291,11 +388,33 @@ final class LocalMicCapture: VoiceAudioInputAdapter {
 
     /// Resolves a persisted device UID to a live `AudioDeviceID`, falling back to the system default.
     static func resolveInputDeviceID(forUID uid: String?) -> AudioDeviceID? {
+        resolveInputDevice(forUID: uid)?.deviceID
+    }
+
+    static func resolveInputDevice(forUID uid: String?) -> (deviceID: AudioDeviceID, uid: String?)? {
+        let devices = availableInputDevices()
         if let uid, !uid.isEmpty,
-           let matched = availableInputDevices().first(where: { $0.id == uid }) {
-            return matched.deviceID
+           let matched = devices.first(where: { $0.id == uid }) {
+            return (matched.deviceID, matched.id)
         }
-        return defaultInputDeviceID()
+        guard let defaultID = defaultInputDeviceID() else { return nil }
+        let defaultUID = devices.first(where: { $0.deviceID == defaultID })?.id
+            ?? stringProperty(kAudioDevicePropertyDeviceUID, deviceID: defaultID)
+        return (defaultID, defaultUID)
+    }
+
+    private static func currentInputAudioUnitDeviceID(_ audioUnit: AudioUnit) -> AudioDeviceID? {
+        var deviceID: AudioDeviceID = kAudioObjectUnknown
+        var size = UInt32(MemoryLayout<AudioDeviceID>.size)
+        let status = AudioUnitGetProperty(
+            audioUnit,
+            kAudioOutputUnitProperty_CurrentDevice,
+            kAudioUnitScope_Global,
+            0,
+            &deviceID,
+            &size
+        )
+        return status == noErr && deviceID != kAudioObjectUnknown ? deviceID : nil
     }
 
     private static func inputChannelCount(for deviceID: AudioDeviceID) -> Int {
@@ -358,26 +477,32 @@ final class LocalMicCapture: VoiceAudioInputAdapter {
             stop(flushTail: false)
         }
 
-        guard let targetDeviceID = Self.resolveInputDeviceID(forUID: deviceUID) else {
+        guard let resolved = Self.resolveInputDevice(forUID: deviceUID) else {
             return .failure(.noInputDevice)
         }
+        let targetDeviceID = resolved.deviceID
 
         let newEngine = AVAudioEngine()
         let inputNode = newEngine.inputNode
 
-        // Apply selected CoreAudio input device before inspecting hardware format or installing tap.
-        if let audioUnit = inputNode.audioUnit {
-            var mutableDeviceID = targetDeviceID
-            let setStatus = AudioUnitSetProperty(
-                audioUnit,
-                kAudioOutputUnitProperty_CurrentDevice,
-                kAudioUnitScope_Global,
-                0,
-                &mutableDeviceID,
-                UInt32(MemoryLayout<AudioDeviceID>.size)
-            )
-            if setStatus != noErr {
-                IMicLog.write("mac.localmic", "set current device failed status=\(setStatus) deviceID=\(targetDeviceID)")
+        // Only set kAudioOutputUnitProperty_CurrentDevice when targeting an explicit non-default device
+        // that differs from the AudioUnit's current device; calling AudioUnitSetProperty unnecessarily on
+        // the default device triggers spurious AVAudioEngineConfigurationChange notifications right at start.
+        if let uid = deviceUID, !uid.isEmpty, let audioUnit = inputNode.audioUnit {
+            let currentID = Self.currentInputAudioUnitDeviceID(audioUnit)
+            if currentID != targetDeviceID {
+                var mutableDeviceID = targetDeviceID
+                let setStatus = AudioUnitSetProperty(
+                    audioUnit,
+                    kAudioOutputUnitProperty_CurrentDevice,
+                    kAudioUnitScope_Global,
+                    0,
+                    &mutableDeviceID,
+                    UInt32(MemoryLayout<AudioDeviceID>.size)
+                )
+                if setStatus != noErr {
+                    IMicLog.write("mac.localmic", "set current device failed status=\(setStatus) deviceID=\(targetDeviceID)")
+                }
             }
         }
 
@@ -392,8 +517,17 @@ final class LocalMicCapture: VoiceAudioInputAdapter {
         audioConverter.sampleRateConverterQuality = AVAudioQuality.high.rawValue
 
         generation &+= 1
+        tapVersion &+= 1
         let currentGeneration = generation
+        let currentTapVersion = tapVersion
         activeToken = token
+        pinnedDeviceUID = (deviceUID?.isEmpty == false) ? deviceUID : nil
+        activeDeviceUID = resolved.uid
+        activeDeviceID = targetDeviceID
+        activeFormat = LocalMicAudioFormatDescriptor(inputFormat)
+        captureStartedAt = Date()
+        recoveryAttempts = 0
+        isRecovering = false
         engine = newEngine
         converter = audioConverter
         audioQueue.sync {
@@ -407,29 +541,19 @@ final class LocalMicCapture: VoiceAudioInputAdapter {
                 inputFormat: inputFormat,
                 converter: audioConverter,
                 token: token,
-                generation: currentGeneration
+                generation: currentGeneration,
+                tapVersion: currentTapVersion
             )
-        }
-
-        configChangeObserver = NotificationCenter.default.addObserver(
-            forName: .AVAudioEngineConfigurationChange,
-            object: newEngine,
-            queue: .main
-        ) { [weak self] _ in
-            guard let self, self.isCapturing, self.generation == currentGeneration,
-                  let active = self.activeToken else { return }
-            IMicLog.write("mac.localmic", "configuration changed mid-capture; aborting")
-            self.stop(flushTail: false)
-            self.onCaptureError?(active, .configurationChanged)
         }
 
         do {
             newEngine.prepare()
             try newEngine.start()
             isCapturing = true
+            installConfigChangeObserver(for: newEngine, generation: currentGeneration)
             IMicLog.write(
                 "mac.localmic",
-                "started deviceID=\(targetDeviceID) rate=\(Int(inputFormat.sampleRate)) ch=\(inputFormat.channelCount)"
+                "started deviceID=\(targetDeviceID) uid=\(resolved.uid ?? "-") rate=\(Int(inputFormat.sampleRate)) ch=\(inputFormat.channelCount)"
             )
             return .success(())
         } catch {
@@ -437,6 +561,179 @@ final class LocalMicCapture: VoiceAudioInputAdapter {
             activeToken = nil
             IMicLog.write("mac.localmic", "engine start failed error=\(error.localizedDescription)")
             return .failure(.engineStartFailed(error.localizedDescription))
+        }
+    }
+
+    private func installConfigChangeObserver(for targetEngine: AVAudioEngine, generation currentGeneration: UInt64) {
+        if let observer = configChangeObserver {
+            NotificationCenter.default.removeObserver(observer)
+            configChangeObserver = nil
+        }
+        configChangeObserver = NotificationCenter.default.addObserver(
+            forName: .AVAudioEngineConfigurationChange,
+            object: targetEngine,
+            queue: .main
+        ) { [weak self] _ in
+            self?.handleConfigurationChange(generation: currentGeneration)
+        }
+    }
+
+    private func handleConfigurationChange(generation currentGeneration: UInt64) {
+        guard isCapturing, generation == currentGeneration, !isRecovering,
+              let active = activeToken, let currentEngine = engine else { return }
+
+        let available = Self.availableInputDevices()
+        let defaultID = Self.defaultInputDeviceID()
+        let liveFormat = LocalMicAudioFormatDescriptor(currentEngine.inputNode.outputFormat(forBus: 0))
+        let elapsed = Date().timeIntervalSince(captureStartedAt)
+
+        let decision = LocalMicConfigChangePolicy.decide(
+            pinnedDeviceUID: pinnedDeviceUID,
+            activeDeviceUID: activeDeviceUID,
+            activeDeviceID: activeDeviceID,
+            activeFormat: activeFormat,
+            availableDevices: available,
+            defaultDeviceID: defaultID,
+            engineRunning: currentEngine.isRunning,
+            currentFormat: liveFormat.isValid ? liveFormat : nil,
+            elapsedSinceStart: elapsed,
+            recoveryAttempts: recoveryAttempts
+        )
+
+        switch decision {
+        case .ignore:
+            IMicLog.write(
+                "mac.localmic",
+                "config change ignored (same device & format) deviceID=\(activeDeviceID) rate=\(Int(liveFormat.sampleRate)) ch=\(liveFormat.channelCount) elapsed=\(String(format: "%.2fs", elapsed))"
+            )
+        case .recoverInPlace(let targetID, let targetUID):
+            recoveryAttempts += 1
+            let attempt = recoveryAttempts
+            IMicLog.write(
+                "mac.localmic",
+                "config change recovering in-place attempt=\(attempt) deviceID=\(targetID) uid=\(targetUID) running=\(currentEngine.isRunning) rate=\(Int(liveFormat.sampleRate)) ch=\(liveFormat.channelCount)"
+            )
+            recoverEngineInPlace(
+                token: active,
+                generation: currentGeneration,
+                targetDeviceID: targetID,
+                targetDeviceUID: targetUID,
+                allowDelayedRetry: true
+            )
+        case .abort:
+            IMicLog.write(
+                "mac.localmic",
+                "config change unrecoverable (device unavailable or retries exhausted); aborting attempts=\(recoveryAttempts) available=\(available.count)"
+            )
+            stop(flushTail: false)
+            onCaptureError?(active, .configurationChanged)
+        }
+    }
+
+    private func recoverEngineInPlace(
+        token: VoiceSessionToken,
+        generation currentGeneration: UInt64,
+        targetDeviceID: AudioDeviceID,
+        targetDeviceUID: String,
+        allowDelayedRetry: Bool
+    ) {
+        guard isCapturing, generation == currentGeneration else { return }
+        isRecovering = true
+        pendingRecoveryWork?.cancel()
+        pendingRecoveryWork = nil
+
+        let needsNewEngine = (engine == nil) || (targetDeviceID != activeDeviceID)
+        let activeEngine: AVAudioEngine
+        if needsNewEngine {
+            cleanupEngine()
+            let freshEngine = AVAudioEngine()
+            if let pinned = pinnedDeviceUID, !pinned.isEmpty, let audioUnit = freshEngine.inputNode.audioUnit {
+                let currentID = Self.currentInputAudioUnitDeviceID(audioUnit)
+                if currentID != targetDeviceID {
+                    var mutableID = targetDeviceID
+                    _ = AudioUnitSetProperty(
+                        audioUnit,
+                        kAudioOutputUnitProperty_CurrentDevice,
+                        kAudioUnitScope_Global,
+                        0,
+                        &mutableID,
+                        UInt32(MemoryLayout<AudioDeviceID>.size)
+                    )
+                }
+            }
+            engine = freshEngine
+            activeEngine = freshEngine
+        } else {
+            activeEngine = engine!
+            activeEngine.inputNode.removeTap(onBus: 0)
+            if activeEngine.isRunning {
+                activeEngine.stop()
+            }
+        }
+
+        let inputNode = activeEngine.inputNode
+        let freshFormat = inputNode.outputFormat(forBus: 0)
+        guard freshFormat.sampleRate > 0, freshFormat.channelCount > 0,
+              let freshConverter = AVAudioConverter(from: freshFormat, to: Self.targetFormat) else {
+            isRecovering = false
+            if allowDelayedRetry {
+                // Hardware format (e.g. Bluetooth HFP sample rate negotiation) may transiently report 0 Hz;
+                // retry once after 120 ms before aborting.
+                let work = DispatchWorkItem { [weak self] in
+                    guard let self, self.isCapturing, self.generation == currentGeneration,
+                          let stillActive = self.activeToken else { return }
+                    self.recoverEngineInPlace(
+                        token: stillActive,
+                        generation: currentGeneration,
+                        targetDeviceID: targetDeviceID,
+                        targetDeviceUID: targetDeviceUID,
+                        allowDelayedRetry: false
+                    )
+                }
+                pendingRecoveryWork = work
+                DispatchQueue.main.asyncAfter(deadline: .now() + 0.12, execute: work)
+                return
+            }
+            IMicLog.write("mac.localmic", "in-place recovery failed: invalid format rate=\(freshFormat.sampleRate) ch=\(freshFormat.channelCount)")
+            stop(flushTail: false)
+            onCaptureError?(token, .configurationChanged)
+            return
+        }
+
+        freshConverter.sampleRateConverterQuality = AVAudioQuality.high.rawValue
+        tapVersion &+= 1
+        let currentTapVersion = tapVersion
+        converter = freshConverter
+        activeDeviceID = targetDeviceID
+        activeDeviceUID = targetDeviceUID
+        activeFormat = LocalMicAudioFormatDescriptor(freshFormat)
+
+        inputNode.installTap(onBus: 0, bufferSize: 1024, format: freshFormat) { [weak self] buffer, _ in
+            guard let self else { return }
+            self.processCapturedBuffer(
+                buffer,
+                inputFormat: freshFormat,
+                converter: freshConverter,
+                token: token,
+                generation: currentGeneration,
+                tapVersion: currentTapVersion
+            )
+        }
+
+        do {
+            activeEngine.prepare()
+            try activeEngine.start()
+            installConfigChangeObserver(for: activeEngine, generation: currentGeneration)
+            isRecovering = false
+            IMicLog.write(
+                "mac.localmic",
+                "recovered in-place deviceID=\(targetDeviceID) uid=\(targetDeviceUID) rate=\(Int(freshFormat.sampleRate)) ch=\(freshFormat.channelCount)"
+            )
+        } catch {
+            isRecovering = false
+            IMicLog.write("mac.localmic", "in-place recovery restart failed error=\(error.localizedDescription)")
+            stop(flushTail: false)
+            onCaptureError?(token, .configurationChanged)
         }
     }
 
@@ -479,6 +776,9 @@ final class LocalMicCapture: VoiceAudioInputAdapter {
     }
 
     private func cleanupEngine() {
+        pendingRecoveryWork?.cancel()
+        pendingRecoveryWork = nil
+        isRecovering = false
         if let observer = configChangeObserver {
             NotificationCenter.default.removeObserver(observer)
             configChangeObserver = nil
@@ -497,9 +797,12 @@ final class LocalMicCapture: VoiceAudioInputAdapter {
         inputFormat: AVAudioFormat,
         converter: AVAudioConverter,
         token: VoiceSessionToken,
-        generation: UInt64
+        generation: UInt64,
+        tapVersion: UInt64
     ) {
-        guard buffer.frameLength > 0 else { return }
+        guard buffer.frameLength > 0,
+              buffer.format.sampleRate == inputFormat.sampleRate,
+              buffer.format.channelCount == inputFormat.channelCount else { return }
         audioQueue.async { [weak self] in
             guard let self else { return }
             let ratio = Self.targetFormat.sampleRate / inputFormat.sampleRate
@@ -536,9 +839,9 @@ final class LocalMicCapture: VoiceAudioInputAdapter {
             guard !frames.isEmpty else { return }
 
             DispatchQueue.main.async { [weak self] in
-                guard let self, self.isCapturing, self.generation == generation else { return }
+                guard let self, self.isCapturing, self.generation == generation, self.tapVersion == tapVersion else { return }
                 for frame in frames {
-                    guard self.isCapturing, self.generation == generation else { break }
+                    guard self.isCapturing, self.generation == generation, self.tapVersion == tapVersion else { break }
                     self.onPCMFrame?(token, frame)
                 }
             }

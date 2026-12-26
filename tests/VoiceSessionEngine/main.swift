@@ -528,6 +528,105 @@ do {
     // Verify CoreAudio enumeration runs safely in test environment
     _ = LocalMicCapture.availableInputDevices()
     expect(true, "CoreAudio input device enumeration completed without error")
+
+    // Verify LocalMicConfigChangePolicy handles startup / format negotiation smoothly
+    // and only aborts when the input device is genuinely gone or recovery retries are exhausted.
+    let builtInMic = MacAudioInputDevice(id: "BuiltInMic-UID", deviceID: 42, name: "MacBook Pro Mic", isSystemDefault: true, inputChannels: 1)
+    let airPodsMic = MacAudioInputDevice(id: "AirPods-HFP-UID", deviceID: 77, name: "AirPods Pro", isSystemDefault: true, inputChannels: 1)
+    let fmt48k = LocalMicAudioFormatDescriptor(sampleRate: 48_000, channelCount: 1)
+    let fmt16k = LocalMicAudioFormatDescriptor(sampleRate: 16_000, channelCount: 1)
+
+    // 1. Spurious startup notification: same UID, engine still running, format unchanged -> ignore!
+    let spurious = LocalMicConfigChangePolicy.decide(
+        pinnedDeviceUID: nil,
+        activeDeviceUID: builtInMic.id,
+        activeDeviceID: builtInMic.deviceID,
+        activeFormat: fmt48k,
+        availableDevices: [builtInMic],
+        defaultDeviceID: builtInMic.deviceID,
+        engineRunning: true,
+        currentFormat: fmt48k,
+        elapsedSinceStart: 0.05,
+        recoveryAttempts: 0
+    )
+    expect(spurious == .ignore, "spurious AVAudioEngineConfigurationChange on same device & format is ignored")
+
+    // 2. Sample-rate negotiation (48kHz -> 16kHz HFP) on same device -> recoverInPlace!
+    let rateShift = LocalMicConfigChangePolicy.decide(
+        pinnedDeviceUID: airPodsMic.id,
+        activeDeviceUID: airPodsMic.id,
+        activeDeviceID: airPodsMic.deviceID,
+        activeFormat: fmt48k,
+        availableDevices: [airPodsMic],
+        defaultDeviceID: airPodsMic.deviceID,
+        engineRunning: false,
+        currentFormat: fmt16k,
+        elapsedSinceStart: 0.25,
+        recoveryAttempts: 0
+    )
+    expect(rateShift == .recoverInPlace(deviceID: airPodsMic.deviceID, deviceUID: airPodsMic.id),
+           "same-device sample rate negotiation recovers in place without canceling recording")
+
+    // 3. Startup grace window default-device activation (e.g. Bluetooth HFP route settling) -> recoverInPlace!
+    let startupRoute = LocalMicConfigChangePolicy.decide(
+        pinnedDeviceUID: nil,
+        activeDeviceUID: builtInMic.id,
+        activeDeviceID: builtInMic.deviceID,
+        activeFormat: fmt48k,
+        availableDevices: [builtInMic, airPodsMic],
+        defaultDeviceID: airPodsMic.deviceID,
+        engineRunning: false,
+        currentFormat: fmt16k,
+        elapsedSinceStart: 0.4,
+        recoveryAttempts: 0
+    )
+    expect(startupRoute == .recoverInPlace(deviceID: airPodsMic.deviceID, deviceUID: airPodsMic.id),
+           "startup grace route settling recovers in place onto active default input")
+
+    // 4. Pinned external microphone physically unplugged -> abort!
+    let pinnedUnplugged = LocalMicConfigChangePolicy.decide(
+        pinnedDeviceUID: airPodsMic.id,
+        activeDeviceUID: airPodsMic.id,
+        activeDeviceID: airPodsMic.deviceID,
+        activeFormat: fmt48k,
+        availableDevices: [builtInMic],
+        defaultDeviceID: builtInMic.deviceID,
+        engineRunning: false,
+        currentFormat: nil,
+        elapsedSinceStart: 3.0,
+        recoveryAttempts: 0
+    )
+    expect(pinnedUnplugged == .abort, "unplugging pinned microphone aborts capture cleanly")
+
+    // 5. All input devices unavailable -> abort!
+    let noDevicesLeft = LocalMicConfigChangePolicy.decide(
+        pinnedDeviceUID: nil,
+        activeDeviceUID: builtInMic.id,
+        activeDeviceID: builtInMic.deviceID,
+        activeFormat: fmt48k,
+        availableDevices: [],
+        defaultDeviceID: nil,
+        engineRunning: false,
+        currentFormat: nil,
+        elapsedSinceStart: 2.0,
+        recoveryAttempts: 0
+    )
+    expect(noDevicesLeft == .abort, "no available input devices aborts capture cleanly")
+
+    // 6. Recovery retries exhausted -> abort!
+    let retriesExhausted = LocalMicConfigChangePolicy.decide(
+        pinnedDeviceUID: builtInMic.id,
+        activeDeviceUID: builtInMic.id,
+        activeDeviceID: builtInMic.deviceID,
+        activeFormat: fmt48k,
+        availableDevices: [builtInMic],
+        defaultDeviceID: builtInMic.deviceID,
+        engineRunning: false,
+        currentFormat: fmt16k,
+        elapsedSinceStart: 2.0,
+        recoveryAttempts: LocalMicConfigChangePolicy.maxRecoveryAttempts
+    )
+    expect(retriesExhausted == .abort, "exhausted recovery retries abort instead of looping forever")
 }
 
 // MARK: - 4. GlobalHotkeyStateMachine & Config Persistence Tests

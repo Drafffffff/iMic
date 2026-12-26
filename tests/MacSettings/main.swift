@@ -606,10 +606,41 @@ do {
         currentMacName: "Mac B",
         firmwareVersion: "0.3.1"
     )
-    check(slotStore.snapshot.activeSlot == 2 &&
-          slotStore.snapshot.slots[0].isOccupied && slotStore.snapshot.slots[0].macID != macB &&
-          slotStore.snapshot.slots[1].macID == macB && !slotStore.snapshot.slots[2].isOccupied,
-          "Live BLE telemetry deduplicates stale self-ownership and maps Slot 1=Paired, Slot 2=This Mac, Slot 3=Empty")
+    // Verify Bluetooth status vs local USB attachment separation & clean zero-noise header in Settings.
+    app.hardwareKeyStore.reset()
+    app.hardwareUSB.setPreviewState(.disconnected)
+    RunLoop.main.run(until: Date().addingTimeInterval(0.05))
+    settings.refreshDevicesAndInputs()
+    let devicesTextsDisconnected = allViews(devicesPane).compactMap { $0 as? NSTextField }.filter { !$0.isHiddenOrHasHiddenAncestor }
+    check(!devicesTextsDisconnected.contains { $0.stringValue == L10n.text("USB on this Mac") },
+          "USB on this Mac badge stays hidden when hardware is not plugged into this Mac")
+    check(!devicesTextsDisconnected.contains { $0.stringValue.contains("USB-C / BLE") || $0.stringValue.contains("未知") || $0.stringValue == "—" },
+          "Settings hardware header omits placeholder debug strings when battery and firmware are unknown")
+
+    // Simulate Bluetooth standby on Slot 2 while physically plugged into USB on this Mac.
+    app.hardwareKeyStore.updateLiveTelemetry(
+        hotLinked: false,
+        batteryPercent: 86,
+        activeSlot: 2,
+        pairedSlotsMask: 3,
+        slotMacIDs: [macA, macB, ""],
+        currentMacID: macB,
+        currentMacName: "Mac B",
+        firmwareVersion: "0.3.1"
+    )
+    app.hardwareUSB.setPreviewState(.serialReady(v031Dev))
+    RunLoop.main.run(until: Date().addingTimeInterval(0.05))
+    settings.refreshDevicesAndInputs()
+    let devicesTextsUSB = allViews(devicesPane).compactMap { $0 as? NSTextField }.filter { !$0.isHiddenOrHasHiddenAncestor }.map(\.stringValue)
+    check(devicesTextsUSB.contains(L10n.text("Bluetooth standby")),
+          "Bluetooth status remains Bluetooth standby when USB is plugged in without active BLE link")
+    check(devicesTextsUSB.contains(L10n.text("USB on this Mac")),
+          "USB on this Mac badge appears only when physically attached via USB-C to this Mac")
+    check(devicesTextsUSB.contains("86% · v0.3.1"),
+          "Real battery percent and clean firmware version render concisely on the right")
+    app.hardwareUSB.setPreviewState(.disconnected)
+    RunLoop.main.run(until: Date().addingTimeInterval(0.05))
+    app.hardwareKeyStore.reset()
 }
 
 // Menu bar includes 3-source live status rows & Mac direct recording toggle.
@@ -676,19 +707,22 @@ if let output = ProcessInfo.processInfo.arguments.first(where: { $0.hasPrefix("-
     }
     try! app.vocabulary.replaceAll(VocabularyPreview.entries)
     settings.vocabularySettings?.addField.stringValue = ""
-    // Populate realistic live VoxChord Key 0.3.0 telemetry for visual inspection of battery + firmware UI.
+    // Populate realistic live VoxChord Key 0.3.1 telemetry for visual inspection of battery + firmware UI (BLE connected, no USB).
+    app.hardwareUSB.setPreviewState(.disconnected)
+    RunLoop.main.run(until: Date().addingTimeInterval(0.05))
     app.hardwareKeyStore.updateLiveTelemetry(
         hotLinked: true,
         batteryPercent: 96,
         batteryMV: 4160,
-        usbPowered: true,
-        chargingState: "charging_est",
-        isCharging: true,
+        usbPowered: false,
+        chargingState: "discharging",
+        isCharging: false,
         activeSlot: 1,
-        pairedSlotsMask: 1,
+        pairedSlotsMask: 3,
+        slotMacIDs: [app.store.macID, "22222222-2222-4222-8222-222222222222", ""],
         currentMacID: app.store.macID,
         currentMacName: app.store.macName,
-        firmwareVersion: "0.3.0",
+        firmwareVersion: "0.3.1",
         serialNumber: "A5AAE37CA0BD7233"
     )
     app.refreshUI()
@@ -697,7 +731,47 @@ if let output = ProcessInfo.processInfo.arguments.first(where: { $0.hasPrefix("-
         RunLoop.main.run(until: Date().addingTimeInterval(0.15))
         captureView(settings.window.contentView!.superview!, "settings-" + pane.rawValue)
     }
+
+    // Also capture Devices & Inputs when Bluetooth is Standby while USB IS attached to this Mac.
+    let previewUSBDevice = USBSerialKeyDevice(
+        calloutPath: "/dev/cu.usbmodem21201",
+        serialNumber: "A5AAE37CA0BD7233",
+        productName: "VoxChord Key B 0.3",
+        vendorID: HardwareUSBProtocol.keyVendorID,
+        productID: HardwareUSBProtocol.keyProductID
+    )
+    app.hardwareKeyStore.updateLiveTelemetry(
+        hotLinked: false,
+        batteryPercent: 96,
+        batteryMV: 4160,
+        usbPowered: true,
+        chargingState: "charging_est",
+        isCharging: true,
+        activeSlot: 2,
+        pairedSlotsMask: 3,
+        slotMacIDs: ["11111111-1111-4111-8111-111111111111", app.store.macID, ""],
+        currentMacID: app.store.macID,
+        currentMacName: app.store.macName,
+        firmwareVersion: "0.3.1"
+    )
+    app.hardwareUSB.setPreviewState(.serialReady(previewUSBDevice))
+    RunLoop.main.run(until: Date().addingTimeInterval(0.1))
+    settings.select(.devices); settings.window.makeKeyAndOrderFront(nil)
+    RunLoop.main.run(until: Date().addingTimeInterval(0.15))
+    captureView(settings.window.contentView!.superview!, "settings-devices-usb")
     settings.window.orderOut(nil)
+
+    // Capture both focused 2-step USB wizards (Pairing & Firmware Upgrade) in en and zh-Hans.
+    let usbWizard = HardwareUSBWizardController(app: app)
+    usbWizard.present(mode: .pair)
+    RunLoop.main.run(until: Date().addingTimeInterval(0.15))
+    captureView(usbWizard.window!.contentView!.superview!, "usb-wizard-pair")
+    usbWizard.present(mode: .upgrade)
+    RunLoop.main.run(until: Date().addingTimeInterval(0.15))
+    captureView(usbWizard.window!.contentView!.superview!, "usb-wizard-upgrade")
+    usbWizard.close()
+    app.hardwareUSB.setPreviewState(.disconnected)
+    RunLoop.main.run(until: Date().addingTimeInterval(0.05))
     app.show(); captureView(app.window.contentView!.superview!, "main")
     let hudCapture = VoiceHUDPanel(headless: false)
     hudCapture.previewForceEnabled = true

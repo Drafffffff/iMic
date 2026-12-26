@@ -2003,11 +2003,15 @@ final class AppDelegate: NSObject, NSApplicationDelegate, NSWindowDelegate {
     }
 
     @objc func showHardwareUSBWizard() {
+        openHardwareUSBWizard(mode: .pair)
+    }
+
+    func openHardwareUSBWizard(mode: HardwareUSBWizardController.Mode) {
         guard !headless else { return }
         if hardwareUSBWizard == nil {
             hardwareUSBWizard = HardwareUSBWizardController(app: self)
         }
-        hardwareUSBWizard?.present()
+        hardwareUSBWizard?.present(mode: mode)
     }
 
     @objc func showDebugPlayground() {
@@ -2118,12 +2122,20 @@ final class AppDelegate: NSObject, NSApplicationDelegate, NSWindowDelegate {
     /// Unified snapshot of all three first-class sources (VoxChord Key, iPhone, Mac Mic).
     func currentThreeSourceSnapshot() -> ThreeSourceSnapshot {
         var keySnap = hardwareKeyStore.snapshot
-        if hardwareUSB.detectedSerialDevice != nil || hardwareUSB.detectedBootloaderVolume != nil {
-            if keySnap.linkState == .unpaired {
-                keySnap.linkState = .usbConnected
-            }
+        let usbAttachedHere = hardwareUSB.detectedSerialDevice != nil || hardwareUSB.detectedBootloaderVolume != nil
+        keySnap.isUSBAttachedToThisMac = usbAttachedHere
+        if usbAttachedHere {
             keySnap.usbPowered = true
             keySnap.isCharging = true
+        }
+        let pairedToThisMac = keySnap.slots.contains {
+            $0.macID?.caseInsensitiveCompare(store.macID) == .orderedSame
+        }
+        // Keep linkState strictly for Bluetooth voice link state — never mix with USB attachment.
+        if keySnap.linkState == .usbConnected {
+            keySnap.linkState = pairedToThisMac ? .standby : .unpaired
+        } else if keySnap.linkState == .standby && !pairedToThisMac && keySnap.slots.contains(where: \.isOccupied) {
+            keySnap.linkState = .unpaired
         }
         if activeRecordingSource == .voxchordKey && currentSession != nil {
             keySnap.linkState = .recording

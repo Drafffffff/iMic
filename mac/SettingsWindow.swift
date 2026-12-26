@@ -74,6 +74,7 @@ final class SettingsWindowCoordinator: NSObject, NSWindowDelegate {
     }
     private var keyStatusDot: NSView?
     private var keyStateLabel: NSTextField?
+    private var keyUSBBadge: NSView?
     private var keyBatteryIcon: NSImageView?
     private var keyMetaLabel: NSTextField?
     private var keyHeaderRow: NSView?
@@ -384,7 +385,29 @@ final class SettingsWindowCoordinator: NSObject, NSWindowDelegate {
 
         let stateText = app.label("", size: 11, color: .imicMuted, weight: .medium)
         stateText.setContentHuggingPriority(.required, for: .horizontal)
+        stateText.setContentCompressionResistancePriority(.required, for: .horizontal)
         keyStateLabel = stateText
+
+        let usbBadge = NSView()
+        usbBadge.translatesAutoresizingMaskIntoConstraints = false
+        usbBadge.wantsLayer = true
+        usbBadge.layer?.cornerRadius = 9
+        usbBadge.layer?.backgroundColor = NSColor.imicOrange.withAlphaComponent(0.14).cgColor
+        usbBadge.layer?.borderWidth = 1
+        usbBadge.layer?.borderColor = NSColor.imicOrange.withAlphaComponent(0.5).cgColor
+        let usbBadgeLabel = app.label(L10n.text("USB on this Mac"), size: 10, color: .imicOrange, weight: .semibold)
+        usbBadgeLabel.translatesAutoresizingMaskIntoConstraints = false
+        usbBadgeLabel.setContentHuggingPriority(.required, for: .horizontal)
+        usbBadgeLabel.setContentCompressionResistancePriority(.required, for: .horizontal)
+        usbBadge.addSubview(usbBadgeLabel)
+        NSLayoutConstraint.activate([
+            usbBadge.heightAnchor.constraint(equalToConstant: 18),
+            usbBadgeLabel.leadingAnchor.constraint(equalTo: usbBadge.leadingAnchor, constant: 7),
+            usbBadgeLabel.trailingAnchor.constraint(equalTo: usbBadge.trailingAnchor, constant: -7),
+            usbBadgeLabel.centerYAnchor.constraint(equalTo: usbBadge.centerYAnchor)
+        ])
+        usbBadge.isHidden = true
+        keyUSBBadge = usbBadge
 
         let headerSpacer = NSView()
         headerSpacer.setContentHuggingPriority(.init(1), for: .horizontal)
@@ -400,17 +423,19 @@ final class SettingsWindowCoordinator: NSObject, NSWindowDelegate {
         ])
         keyBatteryIcon = batteryIcon
 
-        let metaField = app.label("USB-C / BLE", size: 11, color: .imicMuted, mono: true, weight: .medium)
+        let metaField = app.label("", size: 11, color: .imicMuted, mono: true, weight: .medium)
         metaField.alignment = .right
         metaField.lineBreakMode = .byTruncatingMiddle
         metaField.setContentHuggingPriority(.required, for: .horizontal)
         metaField.setContentCompressionResistancePriority(.defaultHigh, for: .horizontal)
+        metaField.isHidden = true
         keyMetaLabel = metaField
 
-        let headerRow = NSStackView(views: [statusDot, nameLabel, stateText, headerSpacer, batteryIcon, metaField])
+        let headerRow = NSStackView(views: [statusDot, nameLabel, stateText, usbBadge, headerSpacer, batteryIcon, metaField])
         headerRow.orientation = .horizontal
         headerRow.alignment = .centerY
         headerRow.spacing = 7
+        headerRow.detachesHiddenViews = true
         headerRow.translatesAutoresizingMaskIntoConstraints = false
         keyHeaderRow = headerRow
 
@@ -478,8 +503,8 @@ final class SettingsWindowCoordinator: NSObject, NSWindowDelegate {
             b.setContentCompressionResistancePriority(.required, for: .horizontal)
             return b
         }
-        let usbPairBtn = cardButton(L10n.text("USB Pair"), #selector(openHardwareUSBWizard))
-        let uf2Btn = cardButton(L10n.text("Firmware Upgrade"), #selector(openHardwareUSBWizard))
+        let usbPairBtn = cardButton(L10n.text("USB Pair"), #selector(openHardwareUSBPairing))
+        let uf2Btn = cardButton(L10n.text("Firmware Upgrade"), #selector(openHardwareFirmwareUpgrade))
         let actionSpacer = NSView()
         actionSpacer.setContentHuggingPriority(.init(1), for: .horizontal)
         let keyActions = NSStackView(views: [usbPairBtn, uf2Btn, actionSpacer])
@@ -599,7 +624,8 @@ final class SettingsWindowCoordinator: NSObject, NSWindowDelegate {
         pairedDevicesHeight?.constant = max(38, min(150, CGFloat(max(1, app.store.devices.count)) * 44))
         let sources = app.currentThreeSourceSnapshot()
 
-        // Update VoxChord Hardware metadata card (clean, restrained header — no raw debug log noise)
+        // Update VoxChord Hardware metadata card:
+        // Bluetooth link state and local USB attachment are strictly separate.
         let key = sources.key
         switch key.linkState {
         case .recording:
@@ -608,31 +634,31 @@ final class SettingsWindowCoordinator: NSObject, NSWindowDelegate {
             keyStateLabel?.textColor = .imicOrange
         case .hotLinked:
             keyStatusDot?.layer?.backgroundColor = NSColor.imicOrange.cgColor
-            keyStateLabel?.stringValue = L10n.text("Hot-linked")
-            keyStateLabel?.textColor = .imicOrange
-        case .usbConnected:
-            keyStatusDot?.layer?.backgroundColor = NSColor.imicOrange.cgColor
-            keyStateLabel?.stringValue = L10n.text("USB connected")
+            keyStateLabel?.stringValue = L10n.text("Bluetooth connected")
             keyStateLabel?.textColor = .imicOrange
         case .standby:
             keyStatusDot?.layer?.backgroundColor = NSColor.imicIvory.withAlphaComponent(0.75).cgColor
-            keyStateLabel?.stringValue = L10n.text("Standby")
+            keyStateLabel?.stringValue = L10n.text("Bluetooth standby")
             keyStateLabel?.textColor = .imicMuted
-        case .unpaired:
+        case .unpaired, .usbConnected:
             keyStatusDot?.layer?.backgroundColor = NSColor.imicMuted.withAlphaComponent(0.55).cgColor
-            keyStateLabel?.stringValue = L10n.text("Unpaired")
+            keyStateLabel?.stringValue = L10n.text("Not paired")
             keyStateLabel?.textColor = .imicMuted
         }
 
+        // Only display USB pill when hardware is physically plugged into THIS Mac over USB-C.
+        keyUSBBadge?.isHidden = !key.isUSBAttachedToThisMac
+
+        // Right-side telemetry: only show real readings (battery %, firmware version); hide completely when unknown.
         if let keyMetaLabel {
             var metaParts: [String] = []
-            if let bat = key.batteryBadgeText {
-                metaParts.append(bat)
+            if let pct = key.batteryShortPercentText {
+                metaParts.append(pct)
             }
-            if let fw = key.firmwareVersion, !fw.isEmpty {
-                metaParts.append(fw.hasPrefix("v") || fw.hasPrefix("Rev") ? fw : "v\(fw)")
+            if let fw = key.cleanFirmwareVersion {
+                metaParts.append(fw)
             }
-            let showBatteryIcon = key.batteryPercent != nil || key.isExternalPower
+            let showBatteryIcon = key.batteryPercent != nil
             keyBatteryIcon?.isHidden = !showBatteryIcon
             if showBatteryIcon {
                 keyBatteryIcon?.image = NSImage(
@@ -645,11 +671,12 @@ final class SettingsWindowCoordinator: NSObject, NSWindowDelegate {
                     : NSColor.imicIvory.withAlphaComponent(0.85)
             }
             if metaParts.isEmpty {
-                keyMetaLabel.stringValue = "USB-C / BLE"
-                keyMetaLabel.textColor = .imicMuted
+                keyMetaLabel.stringValue = ""
+                keyMetaLabel.isHidden = true
             } else {
                 keyMetaLabel.stringValue = metaParts.joined(separator: " · ")
-                keyMetaLabel.textColor = .imicIvory.withAlphaComponent(0.9)
+                keyMetaLabel.textColor = .imicIvory.withAlphaComponent(0.88)
+                keyMetaLabel.isHidden = false
             }
             keyHeaderRow?.toolTip = key.telemetryTooltip
         }
@@ -722,8 +749,12 @@ final class SettingsWindowCoordinator: NSObject, NSWindowDelegate {
         }
     }
 
-    @objc private func openHardwareUSBWizard() {
-        app?.showHardwareUSBWizard()
+    @objc private func openHardwareUSBPairing() {
+        app?.openHardwareUSBWizard(mode: .pair)
+    }
+
+    @objc private func openHardwareFirmwareUpgrade() {
+        app?.openHardwareUSBWizard(mode: .upgrade)
     }
 
     @objc private func changeMacMicrophone(_ sender: NSPopUpButton) {

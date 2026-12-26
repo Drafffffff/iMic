@@ -18,6 +18,7 @@
 "%@%% · USB" = "%@%% · USB 供电";
 "%@, %@, %@" = "%@，%@，%@";
 "%@: %@. Original text kept." = "%@：%@，已保留原文。";
+"(Double-press on older firmware)" = "（旧版固件为双击）";
 "01   Install and open VoxChord on your iPhone\n\n02   Connect your iPhone and Mac to the same Wi-Fi\n\n03   Tap the computer name at the top of your iPhone and enter the pairing code" = "01   在 iPhone 上安装并打开 VoxChord\n\n02   让 iPhone 与 Mac 连接同一 Wi-Fi\n\n03   点 iPhone 顶部的电脑名称，输入配对码";
 "1. Download and open VoxChord on your Mac (macOS 13 or later)\n\n2. Follow the Mac setup guide to enter your Model Studio (Bailian) API Key\n\n3. Return here to continue" = "1. 在 Mac 上下载并打开 VoxChord（macOS 13 及以上）\n\n2. 按 Mac 上的设置向导填入百炼 API Key\n\n3. 回到这里继续";
 "1. Is VoxChord open on your Mac? Look for the microphone icon in the menu bar." = "1. Mac 上的 VoxChord 是否已打开？菜单栏能看到麦克风图标。";
@@ -35,6 +36,7 @@
 "Accessibility enabled · Typing permission has not taken effect" = "辅助功能已开启 · 输入授权尚未生效";
 "Accessibility permission is required for gestures" = "需要辅助功能权限才能执行手势";
 "Accessibility permission required" = "需要辅助功能权限";
+"Action needed" = "请检查操作";
 "Active app changed · Text kept" = "前台应用已变化 · 文字已保留";
 "Active · QwenNote A2 messages route directly into VoxChord without system notifications." = "已接管 · QwenNote A2 语音消息直接进入 VoxChord，并关闭系统通知。";
 "Add" = "添加";
@@ -80,15 +82,19 @@
 "Below are your Mac's saved preferences. Wait for a new confirmation after each change." = "下方为当前 Mac 已保存的偏好。每次调整后，请等待新的确认。";
 "Bluetooth" = "蓝牙";
 "Bluetooth Mac" = "蓝牙 Mac";
+"Bluetooth connected" = "蓝牙已连本机";
 "Bluetooth disconnected" = "蓝牙断开";
 "Bluetooth foreground connection expired" = "蓝牙前台连接失效";
 "Bluetooth has limited bandwidth. Long recordings may keep uploading after release. Use the local network on the same Wi-Fi for faster transfers." = "蓝牙带宽有限，长录音松手后仍需补传。建议在同一 Wi-Fi 下改用局域网。";
 "Bluetooth has lower bandwidth. Long recordings may keep uploading." = "蓝牙带宽较低，长录音可能需要补传。";
+"Bluetooth standby" = "蓝牙待命";
 "Bluetooth · Encrypted" = "蓝牙 · 加密";
 "Bootloader drive mounted (%@). Ready for one-click UF2 firmware flash." = "已挂载引导盘（%@），可直接一键刷入 UF2 固件。";
+"Brand-new unpaired keys enter purple mode with 1 press." = "全新未配对设备按 1 下即可亮紫灯";
 "Built-in QwenNote helper is missing from this VoxChord build." = "当前 VoxChord 构建缺少内置 QwenNote 桥接程序。";
 "Built-in application.uf2 firmware was not found. Choose a local .uf2 file." = "未找到内置 application.uf2 固件，请手动选择本地 .uf2 文件。";
 "Built-in application.uf2 not found · Choose a .uf2 file" = "未找到内置 application.uf2 · 请选择 .uf2 文件";
+"Built-in v%@" = "内置 v%@";
 "Cancel" = "取消";
 "Cancel session and forget" = "取消语音并删除";
 "Cancel session and switch" = "取消语音并切换";
@@ -123,6 +129,8 @@
 "Chinese" = "中文";
 "Choose .uf2…" = "选择 .uf2…";
 "Choose a host slot (1–3). VoxChord automatically sends this Mac's identity and 6-digit pairing code over USB." = "选择主机槽位（1–3），VoxChord 将通过 USB 自动下发本机身份与六位配对码。";
+"Choose a slot and start pairing" = "选择槽位并开始配对";
+"Choose file…" = "本地文件…";
 "Choose the Mac that receives your voice" = "选择接收语音的 Mac";
 "Choose the Mac to pair with" = "选择你要配对的 Mac";
 "Classical Chinese" = "文言文";
@@ -294,6 +302,7 @@
 "Enter this pairing code on your iPhone to establish an encrypted connection." = "在 iPhone 输入这个配对码，即可建立加密连接。";
 "Enter this pairing code on your iPhone##preview" = "在 iPhone 输入这个配对码";
 "Enter your Model Studio API Key" = "填入百炼 API Key";
+"Entering upgrade mode…" = "正在进入写入模式…";
 "Error" = "出错";
 "Example: %@" = "例如：%@";
 "Explore how it works" = "先看看怎么用";
@@ -340,6 +349,7 @@
 "Get a Model Studio Key ↗" = "获取百炼 Key ↗";
 "Get started" = "开始";
 "Get the Mac app" = "获取 Mac 版";
+"HOLD KEY · DO NOT RELEASE" = "按住实体键 · 不要松手";
 "Handshake required" = "请先握手";
 "Having trouble on your Mac?" = "在 Mac 上使用时遇到问题？";
 "Held on string · Reconnect to your Mac to resend" = "文字保留在弦上 · 重新连接 Mac 后即可重发";
@@ -399,6 +409,7 @@
 "It's installed on my Mac. Continue" = "Mac 上装好了，继续";
 "Japan (Tokyo)" = "日本（东京）";
 "Japanese" = "日文";
+"Keep holding the physical key without letting go, then click Start Writing. Do not release until writing progress appears." = "请一直按住实体键不要松手，再点击「开始写入」，直到开始写入并出现进度再松手。";
 "Keep original language" = "保持原语言";
 "Keep the meaning and sentence order in concise classical prose." = "沿用原意和句序，只换成凝练古文。";
 "Keep the original sentence with a touch of vintage movie-dub wording." = "保留原句，点缀老电影式的感叹与措辞。";
@@ -498,6 +509,7 @@
 "No editable text field was focused. The full text was copied to your clipboard and kept on your iPhone string for resending." = "未检测到可编辑输入框。完整文字已存入 Mac 剪贴板，同时保留在 iPhone 弦上供重发。";
 "No editable text field was focused. Your clipboard was left untouched, and the full text is kept here." = "当前未聚焦到可编辑输入框。未改动剪贴板，完整文字已保留在此处。";
 "No editable text field was focused. Your clipboard was left untouched, and the full text stays on your iPhone string for resending." = "未检测到可编辑输入框。未覆盖剪贴板，完整文字保留在 iPhone 弦上供切回输入框后重发。";
+"No firmware file" = "未找到固件文件";
 "No history yet. Text from each recording is saved here, on this Mac only." = "暂无历史。每次录音的文字都会保存在这里，仅限这台 Mac。";
 "No iPhone paired yet" = "尚未配对 iPhone";
 "No input route" = "无输入路由";
@@ -568,6 +580,7 @@
 "Pairing has expired" = "配对信息已失效";
 "Pairing required" = "需要配对";
 "Pairing sent to Slot %@. The key will flash green once BLE pairing completes." = "已向槽位 %@ 下发配对信息，蓝牙配对完成后按键将闪绿灯。";
+"Pairing to Slot %@…" = "正在配对到槽位 %@…";
 "Part of the text was already typed before focus changed. Full text is kept for copying." = "焦点变化前已有部分文字输入，完整文字已保留供复制。";
 "Paste" = "粘贴";
 "Paste any address from the console's API Quick Access dialog: API Host (hostname only), OpenAI-compatible URL (/compatible-mode/v1), or DashScope URL (/api/v1). URLs must use HTTPS. Leave blank to detect automatically." = "可直接粘贴控制台「API 快捷接入」给出的任一地址：API Host（裸主机名）、OpenAI 兼容地址（/compatible-mode/v1）或 DashScope 地址（/api/v1）。网址须使用 HTTPS；留空自动识别。";
@@ -586,6 +599,8 @@
 "Play short sounds for submit, launch, connection, and errors. Follows the Silent switch and Ringtone and Alerts volume. Silent while recording to keep sounds out of recognition." = "提交、发射、连接与出错时播放短促提示音。跟随静音开关与“铃声和提醒”音量；按住录音时不发声，避免录进识别。";
 "Playful repetition" = "废话文学";
 "Please try again" = "请再试一次";
+"Plug in USB-C and press the key 4 times until it turns purple" = "插上 USB-C，连按 4 下实体键亮紫灯";
+"Plug in USB-C, press the key 4 times, and wait for the purple light" = "插上 USB-C，连按 4 下实体键，等待亮起紫灯";
 "Plug in VoxChord Key via USB-C first, or enter VOXKEYBOOT mode." = "请先通过 USB-C 连接 VoxChord Key，或进入 VOXKEYBOOT 引导盘模式。";
 "Polish complete" = "润色完成";
 "Polish failed. Kept as a safe comment." = "润色失败，已保留为安全注释。";
@@ -629,10 +644,12 @@
 "Quad-tap (4 quick taps) VoxChord Key on USB-C to enter purple light mode, or connect in VOXKEYBOOT mode." = "请先插上 USB-C 并快速连按 4 下 VoxChord Key 进入紫灯模式，或直接挂载 VOXKEYBOOT 引导盘。";
 "Quit VoxChord" = "退出 VoxChord";
 "QwenNote A2 input" = "QwenNote A2 语音输入";
+"READY TO WRITE" = "已就绪 · 可松手";
 "Read Slots" = "读取槽位";
 "Reading Mac preferences" = "正在读取 Mac 偏好";
 "Ready standby" = "随时待命";
 "Ready to speak" = "已就绪，随时说话";
+"Ready to write firmware" = "已进入固件写入模式";
 "Ready · %@/3 sources" = "已就绪 · %@/3 音源";
 "Ready: %@ (%@ KB)" = "就绪：%@（%@ KB）";
 "Real microphone" = "真实麦克风";
@@ -784,6 +801,8 @@
 "Source: %@ · VoxChord configuration takes priority over environment variables and shell files." = "来源：%@ · VoxChord 配置优先于环境变量和 shell 文件。";
 "Speak normally and watch the level. Audio stays on this device and is not saved or sent." = "请正常说话并观察电平。音频仅在本机处理，不保存、不发送。";
 "Standby" = "待命";
+"Start Pairing" = "开始配对";
+"Start Writing" = "开始写入";
 "Start microphone test" = "开始麦克风自检";
 "Start using VoxChord" = "开始使用";
 "Starting connection…" = "正在启动链路…";
@@ -888,6 +907,7 @@
 "USB Pairing & Firmware Upgrade" = "USB 一键配对与固件升级";
 "USB Power" = "USB 供电";
 "USB connected" = "USB 已连接";
+"USB on this Mac" = "USB 已接入本机";
 "USB ready" = "USB 就绪";
 "USB-C setup" = "插线配置";
 "Unable to read qwnotecli configuration." = "无法读取 qwnotecli 配置文件。";
@@ -903,6 +923,7 @@
 "Update VoxChord on your Mac to resend held text." = "请更新 Mac 端 VoxChord 以支持重发弦上文字。";
 "Update VoxChord on your Mac to set mode, tone, and output language from your phone." = "请更新 Mac 端 VoxChord，以支持模式、语气和输出语言设置。";
 "Upgrade Firmware (UF2)…" = "一键升级固件 (UF2)…";
+"Upgrade mode is ready. You can release the key and click Start Writing." = "已进入固件写入模式，现在可以松手并点击「开始写入」。";
 "Uploading audio…" = "正在上传音频…";
 "Use Bluetooth when the local network is unavailable" = "局域网不可用时启用蓝牙兜底";
 "Use local network" = "改用局域网";
@@ -926,6 +947,7 @@
 "Voice and keystrokes go to this Mac over the local network" = "语音和按键通过局域网发送到这台 Mac";
 "Voice send command" = "说「发送」直接发送";
 "VoxChord Debug Playground" = "VoxChord 硬件与音频调试面板";
+"VoxChord Key" = "VoxChord Key";
 "VoxChord Key rejected pairing (%@). Re-enter purple mode and try again." = "VoxChord Key 拒绝了配对指令（%@），请重新进入紫灯模式后重试。";
 "VoxChord Key · USB Setup & Firmware" = "VoxChord Key · USB 配对与固件";
 "VoxChord Settings" = "VoxChord 设置";
@@ -947,6 +969,7 @@
 "VoxChord will look for your Mac on the same Wi-Fi. Choose Allow when asked for Local Network access." = "接下来 VoxChord 会在同一 Wi-Fi 中寻找你的 Mac，系统会询问是否允许访问本地网络，请选择「允许」。";
 "VoxChord · No active source" = "VoxChord · 暂无就绪音源";
 "Wait for your Mac to finish before pulling the string" = "等待电脑完成处理后再拉弦";
+"Waiting for USB connection" = "等待 USB 接入";
 "Waiting for Wi-Fi / Bluetooth" = "等待 Wi-Fi / 蓝牙";
 "Waiting for polishing, animation, and typing on your Mac" = "等待电脑完成润色、动画与输入";
 "Waiting for this input session and setup to finish before checking for updates." = "等待本轮输入和设置向导结束后检查更新。";
@@ -961,6 +984,7 @@
 "Wi-Fi online" = "Wi-Fi 在线";
 "Will not start automatically when you log in to your Mac." = "关闭时不会在登录 Mac 后自动启动。";
 "Writing %@ to VOXKEYBOOT…" = "正在将 %@ 写入 VOXKEYBOOT…";
+"Writing firmware · %@%%" = "正在写入固件 · %@%%";
 "You'll need to enter the pairing code again next time." = "下次连接需要重新输入配对码。";
 "Your Mac confirmed different values. Showing the preferences actually saved on your Mac." = "Mac 确认的值与请求不同，已显示 Mac 当前实际保存的偏好。";
 "Your Mac is still processing. Please retry shortly." = "Mac 仍在处理中，请稍后重试";

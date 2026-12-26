@@ -18,6 +18,7 @@ enum HardwareUSBProtocol {
 
     static let uf2Command = Data("UF2\n".utf8)
     static let infoCommand = Data("INFO\n".utf8)
+    static let bundledFirmwareVersion = "0.3.1"
     static let bundledFirmwareLabel = "Rev B · 0.3.1 (CRC16 5964)"
 
     /// Parses optional `slot=<1..3>` and `mask=<0..7>` tokens from firmware `OK pairing ...` reply.
@@ -663,7 +664,7 @@ final class HardwareUSBManager {
             }
             IMicLog.write("mac.usb", "UF2 flashed bytes=\(written)/\(data.count) rebootAck=\(rebootAck) dest=\(destination.path)")
             activeOperation = false
-            let versionLabel = HardwareUSBProtocol.bundledFirmwareLabel
+            let versionLabel = HardwareUSBProtocol.bundledFirmwareVersion
             DispatchQueue.main.async { [weak self] in
                 self?.onFirmwareFlashed?(versionLabel)
             }
@@ -959,40 +960,62 @@ final class HardwareUSBManager {
 
 // MARK: - Graphical USB Pairing & UF2 Upgrade Wizard
 
-/// Product-grade graphical wizard for VoxChord Key B one-click USB pairing (slots 1–3)
-/// and zero-CLI UF2 firmware upgrades.
+/// Minimal, focused 2-step graphical wizard for VoxChord Key USB pairing (slots 1–3)
+/// and one-click UF2 firmware upgrades.
 final class HardwareUSBWizardController: NSWindowController, NSWindowDelegate {
+    enum Mode: Int, CaseIterable {
+        case pair = 0
+        case upgrade = 1
+    }
+
+    private struct SlotTile {
+        let button: NSButton
+        let dot: NSView
+        let tagLabel: NSTextField
+        let statusLabel: NSTextField
+    }
+
     private weak var app: AppDelegate?
+    private(set) var mode: Mode = .pair
     private var selectedSlot = 1
     private var userPickedSlot = false
     private var customUF2URL: URL?
 
-    private let usbTagLabel = NSTextField(labelWithString: "USB · WAITING")
-    private let usbDetailLabel = NSTextField(wrappingLabelWithString: "")
-    private let usbDot = NSTextField(labelWithString: "○")
-    private let readSlotsButton = NSButton(title: "", target: nil, action: nil)
-    private let pairCodeBadge = NSTextField(labelWithString: "000 000")
-    private var slotButtons: [NSButton] = []
-    private var slotSubtitles: [NSTextField] = []
-    private let pairButton = NSButton(title: "", target: nil, action: nil)
-    private let pairHintLabel = NSTextField(wrappingLabelWithString: "")
+    private let modeSwitch = NSSegmentedControl(labels: ["", ""], trackingMode: .selectOne, target: nil, action: nil)
+    private let usbDot = NSView()
+    private let usbStatusLabel = NSTextField(labelWithString: "")
 
-    private let firmwareStatusLabel = NSTextField(wrappingLabelWithString: "")
-    private let uf2Button = NSButton(title: "", target: nil, action: nil)
+    // Pair mode views
+    private let pairContainer = NSStackView()
+    private var slotTiles: [SlotTile] = []
+    private let readSlotsButton = NSButton(title: "", target: nil, action: nil)
+    private let pairButton = NSButton(title: "", target: nil, action: nil)
+    private let pairProgressBar = NSProgressIndicator()
+    private let pairFeedbackLabel = NSTextField(wrappingLabelWithString: "")
+
+    // Upgrade mode views
+    private let upgradeContainer = NSStackView()
+    private let holdCalloutBox = NSView()
+    private let holdCalloutHeader = NSTextField(labelWithString: "")
+    private let holdCalloutBody = NSTextField(wrappingLabelWithString: "")
+    private let firmwareVersionLabel = NSTextField(labelWithString: "")
     private let chooseUF2Button = NSButton(title: "", target: nil, action: nil)
-    private let progressBar = NSProgressIndicator()
-    private let feedbackLabel = NSTextField(wrappingLabelWithString: "")
+    private let uf2Button = NSButton(title: "", target: nil, action: nil)
+    private let upgradeProgressBar = NSProgressIndicator()
+    private let upgradeFeedbackLabel = NSTextField(wrappingLabelWithString: "")
+
+    private var rootStack: NSStackView?
 
     init(app: AppDelegate) {
         self.app = app
         self.selectedSlot = max(1, min(3, app.hardwareKeyStore.snapshot.activeSlot))
         let panel = NSWindow(
-            contentRect: NSRect(x: 0, y: 0, width: 520, height: 590),
+            contentRect: NSRect(x: 0, y: 0, width: 460, height: 420),
             styleMask: [.titled, .closable],
             backing: .buffered,
             defer: false
         )
-        panel.title = L10n.text("VoxChord Key · USB Setup & Firmware")
+        panel.title = L10n.text("VoxChord Key")
         panel.titleVisibility = .hidden
         panel.titlebarAppearsTransparent = true
         panel.isReleasedWhenClosed = false
@@ -1008,7 +1031,9 @@ final class HardwareUSBWizardController: NSWindowController, NSWindowDelegate {
 
     required init?(coder: NSCoder) { fatalError() }
 
-    func present() {
+    func present(mode: Mode = .pair) {
+        self.mode = mode
+        modeSwitch.selectedSegment = mode.rawValue
         userPickedSlot = false
         app?.hardwareUSB.refresh()
         autoSelectSuggestedSlot()
@@ -1016,6 +1041,12 @@ final class HardwareUSBWizardController: NSWindowController, NSWindowDelegate {
         DockPresence.willShowWindow()
         window?.makeKeyAndOrderFront(nil)
         NSApp.activate(ignoringOtherApps: true)
+    }
+
+    func selectMode(_ newMode: Mode) {
+        mode = newMode
+        modeSwitch.selectedSegment = newMode.rawValue
+        refresh()
     }
 
     func autoSelectSuggestedSlot() {
@@ -1034,273 +1065,466 @@ final class HardwareUSBWizardController: NSWindowController, NSWindowDelegate {
         guard let app else { return }
         let usbState = app.hardwareUSB.state
         let keyMeta = app.hardwareKeyStore.snapshot
-        let formattedCode = PairingCode.formatted(app.store.currentCode())
-        pairCodeBadge.attributedStringValue = NSAttributedString(
-            string: formattedCode,
-            attributes: [
-                .font: NSFont.monospacedDigitSystemFont(ofSize: 20, weight: .semibold),
-                .foregroundColor: NSColor.imicOrange,
-                .kern: 2.5
-            ]
-        )
-
-        var telemetrySuffix = ""
-        var metaBits: [String] = []
-        if let bat = keyMeta.batteryBadgeText { metaBits.append(bat) }
-        if let fw = keyMeta.firmwareVersion, !fw.isEmpty {
-            metaBits.append(fw.hasPrefix("v") || fw.hasPrefix("Rev") ? fw : "v\(fw)")
-        }
-        if !metaBits.isEmpty {
-            telemetrySuffix = " · " + metaBits.joined(separator: " · ")
-        }
-
-        switch usbState {
-        case .disconnected:
-            usbDot.stringValue = "○"
-            usbDot.textColor = .imicMuted
-            usbTagLabel.stringValue = "USB · NOT CONNECTED\(telemetrySuffix)"
-            usbTagLabel.textColor = .imicMuted
-            usbDetailLabel.stringValue = L10n.text("Connect VoxChord Key B with a USB-C data cable. New keys wake with a press; paired keys quad-tap (4 quick taps) to enter purple pairing mode.")
-        case .serialReady(let device):
-            usbDot.stringValue = "●"
-            usbDot.textColor = .imicOrange
-            usbTagLabel.stringValue = "USB · VOXCHORD KEY B\(telemetrySuffix)"
-            usbTagLabel.textColor = .imicOrange
-            let serialPart = device.serialNumber.map { " · SN \($0)" } ?? ""
-            usbDetailLabel.stringValue = L10n.text("Detected %@%@ (%@)", L10n.argument(device.productName), L10n.argument(serialPart), L10n.argument((device.calloutPath as NSString).lastPathComponent))
-        case .bootloaderMounted(let volume):
-            usbDot.stringValue = "●"
-            usbDot.textColor = .imicOrange
-            usbTagLabel.stringValue = "USB · VOXKEYBOOT"
-            usbTagLabel.textColor = .imicOrange
-            let modelInfo = volume.model ?? volume.volumeName
-            usbDetailLabel.stringValue = L10n.text("Bootloader drive mounted (%@). Ready for one-click UF2 firmware flash.", L10n.argument(modelInfo))
-        case .pairing(let slot, let detail):
-            usbDot.stringValue = "●"
-            usbDot.textColor = .imicOrange
-            usbTagLabel.stringValue = "USB · PAIRING SLOT \(slot)"
-            usbTagLabel.textColor = .imicOrange
-            usbDetailLabel.stringValue = detail
-        case .awaitingBootloader(let detail):
-            usbDot.stringValue = "●"
-            usbDot.textColor = .imicOrange
-            usbTagLabel.stringValue = "USB · ENTERING VOXKEYBOOT"
-            usbTagLabel.textColor = .imicOrange
-            usbDetailLabel.stringValue = detail
-        case .flashing(_, let detail):
-            usbDot.stringValue = "●"
-            usbDot.textColor = .imicOrange
-            usbTagLabel.stringValue = "USB · FLASHING UF2"
-            usbTagLabel.textColor = .imicOrange
-            usbDetailLabel.stringValue = detail
-        case .completed(let detail):
-            usbDot.stringValue = "●"
-            usbDot.textColor = .imicOrange
-            usbTagLabel.stringValue = "USB · COMPLETE"
-            usbTagLabel.textColor = .imicOrange
-            usbDetailLabel.stringValue = detail
-        case .failed(let detail):
-            usbDot.stringValue = "○"
-            usbDot.textColor = .imicOrange
-            usbTagLabel.stringValue = "USB · ATTENTION"
-            usbTagLabel.textColor = .imicOrange
-            usbDetailLabel.stringValue = detail
-        }
-
-        // Update slots 1–3
-        for idx in 0..<min(slotButtons.count, keyMeta.slots.count) {
-            let slot = keyMeta.slots[idx]
-            let isSelected = (idx + 1) == selectedSlot
-            let btn = slotButtons[idx]
-            btn.wantsLayer = true
-            btn.layer?.cornerRadius = 8
-            btn.layer?.borderWidth = isSelected ? 1.5 : 1
-            btn.layer?.borderColor = isSelected
-                ? NSColor.imicOrange.cgColor
-                : NSColor.imicHairline.cgColor
-            btn.layer?.backgroundColor = NSColor.imicInk.cgColor
-
-            let subtitle: String
-            if let macID = slot.macID {
-                if macID == app.store.macID {
-                    subtitle = L10n.text("This Mac")
-                } else {
-                    subtitle = slot.macName ?? L10n.text("Paired")
-                }
-            } else {
-                subtitle = L10n.text("Empty")
-            }
-            slotSubtitles[idx].stringValue = subtitle
-            slotSubtitles[idx].textColor = isSelected ? .imicIvory : .imicMuted
-        }
-
-        let hasSerial = app.hardwareUSB.detectedSerialDevice != nil
+        let serialDevice = app.hardwareUSB.detectedSerialDevice
+        let hasSerial = serialDevice != nil
         let hasBoot = app.hardwareUSB.detectedBootloaderVolume != nil
         let busy = usbState.isBusy
 
-        readSlotsButton.isEnabled = !busy && hasSerial
-        pairButton.title = L10n.text("One-Click Pair to Slot %@", L10n.argument(selectedSlot))
-        pairButton.isEnabled = !busy && (hasSerial || app.preview != nil)
+        pairContainer.isHidden = (mode != .pair)
+        upgradeContainer.isHidden = (mode != .upgrade)
+        modeSwitch.selectedSegment = mode.rawValue
 
-        let uf2URL = customUF2URL ?? HardwareUSBProtocol.bundledUF2URL()
-        if let uf2URL, let attrs = try? FileManager.default.attributesOfItem(atPath: uf2URL.path),
-           let size = attrs[.size] as? Int {
-            let kb = max(1, size / 1024)
-            firmwareStatusLabel.stringValue = L10n.text("Ready: %@ (%@ KB)", L10n.argument(uf2URL.lastPathComponent), L10n.argument(kb))
-            firmwareStatusLabel.textColor = .imicIvory
-        } else {
-            firmwareStatusLabel.stringValue = L10n.text("Built-in application.uf2 not found · Choose a .uf2 file")
-            firmwareStatusLabel.textColor = .imicMuted
+        // Clean single-line USB connection status (no raw serial paths or debug noise)
+        let fwSuffix = keyMeta.cleanFirmwareVersion.map { " · \($0)" } ?? ""
+        switch usbState {
+        case .disconnected:
+            usbDot.layer?.backgroundColor = NSColor.imicMuted.withAlphaComponent(0.55).cgColor
+            usbStatusLabel.stringValue = L10n.text("Waiting for USB connection")
+            usbStatusLabel.textColor = .imicMuted
+        case .serialReady:
+            usbDot.layer?.backgroundColor = NSColor.imicOrange.cgColor
+            usbStatusLabel.stringValue = L10n.text("USB on this Mac") + fwSuffix
+            usbStatusLabel.textColor = .imicIvory
+        case .bootloaderMounted:
+            usbDot.layer?.backgroundColor = NSColor.imicOrange.cgColor
+            usbStatusLabel.stringValue = L10n.text("Ready to write firmware")
+            usbStatusLabel.textColor = .imicOrange
+        case .pairing(let slot, _):
+            usbDot.layer?.backgroundColor = NSColor.imicOrange.cgColor
+            usbStatusLabel.stringValue = L10n.text("Pairing to Slot %@…", L10n.argument(slot))
+            usbStatusLabel.textColor = .imicOrange
+        case .awaitingBootloader:
+            usbDot.layer?.backgroundColor = NSColor.imicOrange.cgColor
+            usbStatusLabel.stringValue = L10n.text("Entering upgrade mode…")
+            usbStatusLabel.textColor = .imicOrange
+        case .flashing(let progress, _):
+            usbDot.layer?.backgroundColor = NSColor.imicOrange.cgColor
+            usbStatusLabel.stringValue = L10n.text("Writing firmware · %@%%", L10n.argument(Int(progress * 100)))
+            usbStatusLabel.textColor = .imicOrange
+        case .completed:
+            usbDot.layer?.backgroundColor = NSColor.imicOrange.cgColor
+            usbStatusLabel.stringValue = L10n.text("Done")
+            usbStatusLabel.textColor = .imicOrange
+        case .failed:
+            usbDot.layer?.backgroundColor = NSColor.imicOrange.cgColor
+            usbStatusLabel.stringValue = L10n.text("Action needed")
+            usbStatusLabel.textColor = .imicOrange
         }
 
-        uf2Button.title = hasBoot
-            ? L10n.text("Flash Firmware to VOXKEYBOOT")
-            : L10n.text("Enter Bootloader & Upgrade Firmware")
+        // Update 3 slot tiles (S1 / S2 / S3)
+        let slotDotColors: [NSColor] = [
+            NSColor(srgbRed: 0.22, green: 0.74, blue: 0.97, alpha: 1.0), // S1 Ice Blue
+            NSColor(srgbRed: 0.20, green: 0.83, blue: 0.60, alpha: 1.0), // S2 Emerald Green
+            NSColor(srgbRed: 0.96, green: 0.62, blue: 0.04, alpha: 1.0)  // S3 Amber Yellow
+        ]
+        for idx in 0..<min(slotTiles.count, keyMeta.slots.count) {
+            let slot = keyMeta.slots[idx]
+            let tile = slotTiles[idx]
+            let isSelected = (idx + 1) == selectedSlot
+
+            let statusText: String
+            if let macID = slot.macID {
+                statusText = macID.caseInsensitiveCompare(app.store.macID) == .orderedSame
+                    ? L10n.text("This Mac")
+                    : (slot.macName ?? L10n.text("Paired"))
+            } else {
+                statusText = L10n.text("Empty")
+            }
+
+            tile.statusLabel.stringValue = statusText
+            tile.dot.layer?.backgroundColor = (slot.isOccupied || isSelected)
+                ? slotDotColors[idx].cgColor
+                : NSColor.imicMuted.withAlphaComponent(0.35).cgColor
+            tile.tagLabel.textColor = isSelected ? .imicOrange : (slot.isOccupied ? .imicIvory : .imicMuted)
+            tile.statusLabel.textColor = isSelected ? .imicIvory : (slot.isOccupied ? .imicIvory.withAlphaComponent(0.85) : .imicMuted)
+            tile.button.layer?.borderWidth = isSelected ? 1.5 : 1
+            tile.button.layer?.borderColor = isSelected
+                ? NSColor.imicOrange.cgColor
+                : NSColor.imicHairline.cgColor
+            tile.button.layer?.backgroundColor = isSelected
+                ? NSColor.imicOrange.withAlphaComponent(0.08).cgColor
+                : NSColor.imicInk.cgColor
+        }
+
+        // Only expose "Read slots" for pre-0.3.1 boards that cannot auto-report INFO on USB attach.
+        let showReadSlots = hasSerial && !(serialDevice?.supportsAutoUSBInfo ?? true)
+        readSlotsButton.isHidden = !showReadSlots
+        readSlotsButton.isEnabled = !busy && showReadSlots
+
+        pairButton.title = L10n.text("Start Pairing")
+        pairButton.isEnabled = !busy && (hasSerial || app.preview != nil)
+
+        // Upgrade mode: prominent physical key hold callout + clean version label
+        if hasBoot {
+            holdCalloutHeader.stringValue = L10n.text("READY TO WRITE")
+            holdCalloutBody.stringValue = L10n.text("Upgrade mode is ready. You can release the key and click Start Writing.")
+        } else {
+            holdCalloutHeader.stringValue = L10n.text("HOLD KEY · DO NOT RELEASE")
+            holdCalloutBody.stringValue = L10n.text("Keep holding the physical key without letting go, then click Start Writing. Do not release until writing progress appears.")
+        }
+
+        let uf2URL = customUF2URL ?? HardwareUSBProtocol.bundledUF2URL()
+        if let custom = customUF2URL {
+            firmwareVersionLabel.stringValue = custom.lastPathComponent
+            firmwareVersionLabel.textColor = .imicIvory
+        } else if uf2URL != nil {
+            firmwareVersionLabel.stringValue = L10n.text("Built-in v%@", L10n.argument(HardwareUSBProtocol.bundledFirmwareVersion))
+            firmwareVersionLabel.textColor = .imicMuted
+        } else {
+            firmwareVersionLabel.stringValue = L10n.text("No firmware file")
+            firmwareVersionLabel.textColor = .imicMuted
+        }
+
+        uf2Button.title = L10n.text("Start Writing")
         uf2Button.isEnabled = !busy && uf2URL != nil && (hasSerial || hasBoot || app.preview != nil)
         chooseUF2Button.isEnabled = !busy
 
+        // Progress & feedback routed cleanly to the active mode
+        let activeProgress = (mode == .pair) ? pairProgressBar : upgradeProgressBar
+        let inactiveProgress = (mode == .pair) ? upgradeProgressBar : pairProgressBar
+        let activeFeedback = (mode == .pair) ? pairFeedbackLabel : upgradeFeedbackLabel
+        let inactiveFeedback = (mode == .pair) ? upgradeFeedbackLabel : pairFeedbackLabel
+
+        inactiveProgress.isHidden = true
+        inactiveProgress.stopAnimation(nil)
+        inactiveFeedback.isHidden = true
+        inactiveFeedback.stringValue = ""
+
         switch usbState {
         case .flashing(let progress, let detail):
-            progressBar.isHidden = false
-            progressBar.isIndeterminate = false
-            progressBar.doubleValue = progress * 100
-            feedbackLabel.stringValue = detail
-            feedbackLabel.textColor = .imicIvory
+            activeProgress.isHidden = false
+            activeProgress.isIndeterminate = false
+            activeProgress.doubleValue = progress * 100
+            activeFeedback.isHidden = false
+            activeFeedback.stringValue = detail
+            activeFeedback.textColor = .imicIvory
         case .pairing(_, let detail), .awaitingBootloader(let detail):
-            progressBar.isHidden = false
-            progressBar.isIndeterminate = true
-            progressBar.startAnimation(nil)
-            feedbackLabel.stringValue = detail
-            feedbackLabel.textColor = .imicIvory
+            activeProgress.isHidden = false
+            activeProgress.isIndeterminate = true
+            activeProgress.startAnimation(nil)
+            activeFeedback.isHidden = false
+            activeFeedback.stringValue = detail
+            activeFeedback.textColor = .imicIvory
         case .completed(let detail):
-            progressBar.isHidden = true
-            progressBar.stopAnimation(nil)
-            feedbackLabel.stringValue = detail
-            feedbackLabel.textColor = .imicOrange
+            activeProgress.isHidden = true
+            activeProgress.stopAnimation(nil)
+            activeFeedback.isHidden = false
+            activeFeedback.stringValue = detail
+            activeFeedback.textColor = .imicOrange
         case .failed(let detail):
-            progressBar.isHidden = true
-            progressBar.stopAnimation(nil)
-            feedbackLabel.stringValue = detail
-            feedbackLabel.textColor = .systemOrange
+            activeProgress.isHidden = true
+            activeProgress.stopAnimation(nil)
+            activeFeedback.isHidden = false
+            activeFeedback.stringValue = detail
+            activeFeedback.textColor = .imicOrange
         default:
-            progressBar.isHidden = true
-            progressBar.stopAnimation(nil)
-            feedbackLabel.stringValue = ""
+            activeProgress.isHidden = true
+            activeProgress.stopAnimation(nil)
+            activeFeedback.isHidden = true
+            activeFeedback.stringValue = ""
         }
+
+        resizeToFit()
+    }
+
+    private func resizeToFit() {
+        guard let window, let rootStack else { return }
+        window.contentView?.layoutSubtreeIfNeeded()
+        let contentHeight = max(320, ceil(rootStack.fittingSize.height) + 64)
+        let targetSize = window.frameRect(forContentRect: NSRect(x: 0, y: 0, width: 460, height: contentHeight)).size
+        guard abs(window.frame.height - targetSize.height) > 2 || abs(window.frame.width - targetSize.width) > 2 else { return }
+        let top = window.frame.maxY
+        let frame = NSRect(x: window.frame.minX, y: top - targetSize.height, width: targetSize.width, height: targetSize.height)
+        window.setFrame(frame, display: true, animate: window.isVisible)
     }
 
     private func buildContent(in panel: NSWindow) {
         let content = InkView()
         panel.contentView = content
 
-        let titleOverline = makeTechLabel("VOXCHORD KEY · USB WIZARD", color: .imicOrange)
-        let titleLabel = makeLabel(L10n.text("USB Pairing & Firmware Upgrade"), size: 20, color: .imicIvory, weight: .semibold)
+        // Header: overline + clean mode switcher + single-line USB status
+        let overline = makeTechLabel("VOXCHORD KEY", color: .imicOrange)
 
-        // Connection status card
-        usbDot.font = .systemFont(ofSize: 13, weight: .bold)
-        usbTagLabel.font = .monospacedSystemFont(ofSize: 10, weight: .bold)
-        usbDetailLabel.font = .systemFont(ofSize: 12)
-        usbDetailLabel.textColor = .imicMuted
-        usbDetailLabel.preferredMaxLayoutWidth = 440
+        modeSwitch.setLabel(L10n.text("USB Pair"), forSegment: Mode.pair.rawValue)
+        modeSwitch.setLabel(L10n.text("Firmware Upgrade"), forSegment: Mode.upgrade.rawValue)
+        modeSwitch.segmentStyle = .rounded
+        modeSwitch.segmentDistribution = .fillEqually
+        modeSwitch.selectedSegmentBezelColor = .imicOrange
+        modeSwitch.font = .systemFont(ofSize: 12, weight: .medium)
+        modeSwitch.target = self
+        modeSwitch.action = #selector(modeChanged(_:))
+        modeSwitch.heightAnchor.constraint(equalToConstant: 28).isActive = true
+
+        usbDot.translatesAutoresizingMaskIntoConstraints = false
+        usbDot.wantsLayer = true
+        usbDot.layer?.cornerRadius = 3.5
+        NSLayoutConstraint.activate([
+            usbDot.widthAnchor.constraint(equalToConstant: 7),
+            usbDot.heightAnchor.constraint(equalToConstant: 7)
+        ])
+        usbStatusLabel.font = .systemFont(ofSize: 12, weight: .medium)
+        usbStatusLabel.textColor = .imicMuted
+        let statusRow = horizontal([usbDot, usbStatusLabel, flexibleSpacer()], spacing: 7)
+
+        // --- PAIR MODE (2 minimal steps) ---
+        let pairStep1Title = makeLabel(
+            L10n.text("Plug in USB-C and press the key 4 times until it turns purple"),
+            size: 13,
+            color: .imicIvory,
+            weight: .semibold
+        )
+        pairStep1Title.preferredMaxLayoutWidth = 380
+        let pairStep1Hint = makeLabel(
+            L10n.text("Brand-new unpaired keys enter purple mode with 1 press."),
+            size: 11,
+            color: .imicMuted
+        )
+        pairStep1Hint.preferredMaxLayoutWidth = 380
+        let pairStep1Card = makeCard([
+            makeTechLabel("STEP 01", color: .imicOrange),
+            pairStep1Title,
+            pairStep1Hint
+        ], borderColor: .imicHairline)
+
         readSlotsButton.title = L10n.text("Read Slots")
         readSlotsButton.target = self
         readSlotsButton.action = #selector(readHardwareSlots)
         readSlotsButton.bezelStyle = .rounded
         readSlotsButton.controlSize = .small
-        let usbHeader = horizontal([usbDot, usbTagLabel, flexibleSpacer(), readSlotsButton, makeActionButton(L10n.text("Rescan"), #selector(rescanUSB))], spacing: 8)
-        let gestureNote = makeLabel(
-            L10n.text("Key gestures: Hold = Speak · 2× Tap = Return · 2× Tap + Hold 0.8s = Switch Slot · 4× Tap (USB-C) = Purple Pair / UF2"),
-            size: 11,
-            color: .imicMuted
+        readSlotsButton.isHidden = true
+        let pairStep2Header = horizontal([makeTechLabel("STEP 02", color: .imicOrange), flexibleSpacer(), readSlotsButton], spacing: 8)
+        pairStep2Header.detachesHiddenViews = true
+
+        let pairStep2Title = makeLabel(
+            L10n.text("Choose a slot and start pairing"),
+            size: 13,
+            color: .imicIvory,
+            weight: .semibold
         )
-        gestureNote.preferredMaxLayoutWidth = 440
-        let usbCard = makeCard([usbHeader, usbDetailLabel, gestureNote], borderColor: .imicHairline)
+        pairStep2Title.preferredMaxLayoutWidth = 380
 
-        // Pairing card
-        let pairOverline = makeTechLabel("01 · ONE-CLICK USB PAIRING", color: .imicOrange)
-        pairHintLabel.stringValue = L10n.text("Choose a host slot (1–3). VoxChord automatically sends this Mac's identity and 6-digit pairing code over USB.")
-        pairHintLabel.font = .systemFont(ofSize: 12)
-        pairHintLabel.textColor = .imicMuted
-        pairHintLabel.preferredMaxLayoutWidth = 440
-
-        var slotColumns: [NSView] = []
-        slotButtons = []
-        slotSubtitles = []
+        slotTiles = []
+        var tileViews: [NSView] = []
         for idx in 1...3 {
-            let slotBtn = NSButton(title: "SLOT \(idx)", target: self, action: #selector(selectSlot(_:)))
-            slotBtn.tag = idx
-            slotBtn.isBordered = false
-            slotBtn.font = .monospacedSystemFont(ofSize: 11, weight: .bold)
-            slotBtn.contentTintColor = .imicIvory
-            slotBtn.heightAnchor.constraint(equalToConstant: 32).isActive = true
+            let btn = NSButton(title: "", target: self, action: #selector(selectSlot(_:)))
+            btn.tag = idx
+            btn.isBordered = false
+            btn.wantsLayer = true
+            btn.layer?.cornerRadius = 8
+            btn.layer?.borderWidth = 1
+            btn.layer?.borderColor = NSColor.imicHairline.cgColor
+            btn.layer?.backgroundColor = NSColor.imicInk.cgColor
+            btn.heightAnchor.constraint(equalToConstant: 50).isActive = true
+            btn.setAccessibilityLabel("S\(idx)")
 
-            let sub = makeLabel(L10n.text("Empty"), size: 10, color: .imicMuted)
-            sub.alignment = .center
-            sub.lineBreakMode = .byTruncatingTail
+            let dot = NSView()
+            dot.translatesAutoresizingMaskIntoConstraints = false
+            dot.wantsLayer = true
+            dot.layer?.cornerRadius = 3
+            NSLayoutConstraint.activate([
+                dot.widthAnchor.constraint(equalToConstant: 6),
+                dot.heightAnchor.constraint(equalToConstant: 6)
+            ])
 
-            slotButtons.append(slotBtn)
-            slotSubtitles.append(sub)
-            let col = vertical([slotBtn, sub], spacing: 4)
-            col.alignment = .centerX
-            slotBtn.widthAnchor.constraint(equalTo: col.widthAnchor).isActive = true
-            sub.widthAnchor.constraint(equalTo: col.widthAnchor).isActive = true
-            slotColumns.append(col)
+            let tag = NSTextField(labelWithString: "S\(idx)")
+            tag.font = .monospacedSystemFont(ofSize: 10, weight: .semibold)
+            tag.textColor = .imicMuted
+
+            let topLine = NSStackView(views: [dot, tag])
+            topLine.orientation = .horizontal
+            topLine.alignment = .centerY
+            topLine.spacing = 5
+
+            let status = NSTextField(labelWithString: L10n.text("Empty"))
+            status.font = .systemFont(ofSize: 11, weight: .medium)
+            status.textColor = .imicMuted
+            status.alignment = .center
+            status.lineBreakMode = .byTruncatingTail
+
+            let centered = NSStackView(views: [topLine, status])
+            centered.orientation = .vertical
+            centered.alignment = .centerX
+            centered.spacing = 2
+            centered.translatesAutoresizingMaskIntoConstraints = false
+            btn.addSubview(centered)
+            NSLayoutConstraint.activate([
+                centered.centerXAnchor.constraint(equalTo: btn.centerXAnchor),
+                centered.centerYAnchor.constraint(equalTo: btn.centerYAnchor),
+                centered.leadingAnchor.constraint(greaterThanOrEqualTo: btn.leadingAnchor, constant: 6),
+                centered.trailingAnchor.constraint(lessThanOrEqualTo: btn.trailingAnchor, constant: -6)
+            ])
+
+            slotTiles.append(SlotTile(button: btn, dot: dot, tagLabel: tag, statusLabel: status))
+            tileViews.append(btn)
         }
-        let slotsRow = NSStackView(views: slotColumns)
+        let slotsRow = NSStackView(views: tileViews)
         slotsRow.orientation = .horizontal
         slotsRow.distribution = .fillEqually
-        slotsRow.spacing = 10
+        slotsRow.spacing = 8
 
-        let codeCaption = makeTechLabel("PAIR CODE", color: .imicMuted)
+        pairButton.title = L10n.text("Start Pairing")
         pairButton.target = self
         pairButton.action = #selector(triggerPair)
         pairButton.bezelStyle = .rounded
+        pairButton.controlSize = .regular
+        pairButton.font = .systemFont(ofSize: 12, weight: .semibold)
         pairButton.contentTintColor = .imicOrange
-        let pairFooter = horizontal([codeCaption, pairCodeBadge, flexibleSpacer(), pairButton], spacing: 10)
-        let pairCard = makeCard([pairOverline, pairHintLabel, slotsRow, pairFooter], borderColor: .imicHairline)
+        pairButton.setContentHuggingPriority(.required, for: .horizontal)
+        pairButton.setContentCompressionResistancePriority(.required, for: .horizontal)
+        let pairFooter = horizontal([flexibleSpacer(), pairButton], spacing: 10)
 
-        // UF2 firmware card
-        let uf2Overline = makeTechLabel("02 · UF2 FIRMWARE UPGRADE", color: .imicOrange)
-        let uf2Hint = makeLabel(
-            L10n.text("Hold the physical key button during the purple light window, then click below. VoxChord triggers VOXKEYBOOT and copies application.uf2 automatically."),
-            size: 12,
+        configureProgress(pairProgressBar, pairFeedbackLabel)
+        let pairStep2Card = makeCard([
+            pairStep2Header,
+            pairStep2Title,
+            slotsRow,
+            pairFooter,
+            pairProgressBar,
+            pairFeedbackLabel
+        ], borderColor: .imicHairline)
+
+        pairContainer.orientation = .vertical
+        pairContainer.alignment = .leading
+        pairContainer.spacing = 12
+        pairContainer.detachesHiddenViews = true
+        pairContainer.addArrangedSubview(pairStep1Card)
+        pairContainer.addArrangedSubview(pairStep2Card)
+        pairStep1Card.widthAnchor.constraint(equalTo: pairContainer.widthAnchor).isActive = true
+        pairStep2Card.widthAnchor.constraint(equalTo: pairContainer.widthAnchor).isActive = true
+
+        // --- UPGRADE MODE (2 minimal steps + unmistakable orange hold-key callout) ---
+        let upStep1Title = makeLabel(
+            L10n.text("Plug in USB-C, press the key 4 times, and wait for the purple light"),
+            size: 13,
+            color: .imicIvory,
+            weight: .semibold
+        )
+        upStep1Title.preferredMaxLayoutWidth = 380
+        let upStep1Hint = makeLabel(
+            L10n.text("(Double-press on older firmware)"),
+            size: 11,
             color: .imicMuted
         )
-        uf2Hint.preferredMaxLayoutWidth = 440
-        firmwareStatusLabel.font = .monospacedSystemFont(ofSize: 11, weight: .regular)
-        firmwareStatusLabel.preferredMaxLayoutWidth = 440
+        upStep1Hint.preferredMaxLayoutWidth = 380
+        let upStep1Card = makeCard([
+            makeTechLabel("STEP 01", color: .imicOrange),
+            upStep1Title,
+            upStep1Hint
+        ], borderColor: .imicHairline)
 
-        uf2Button.target = self
-        uf2Button.action = #selector(triggerUF2)
-        uf2Button.bezelStyle = .rounded
-        chooseUF2Button.title = L10n.text("Choose .uf2…")
+        // Prominent orange emphasized callout box for holding the physical button
+        holdCalloutBox.translatesAutoresizingMaskIntoConstraints = false
+        holdCalloutBox.wantsLayer = true
+        holdCalloutBox.layer?.cornerRadius = 8
+        holdCalloutBox.layer?.backgroundColor = NSColor.imicOrange.withAlphaComponent(0.14).cgColor
+        holdCalloutBox.layer?.borderWidth = 1.5
+        holdCalloutBox.layer?.borderColor = NSColor.imicOrange.withAlphaComponent(0.85).cgColor
+
+        let holdIcon = NSImageView()
+        holdIcon.translatesAutoresizingMaskIntoConstraints = false
+        holdIcon.image = NSImage(systemSymbolName: "hand.raised.fill", accessibilityDescription: nil)
+        holdIcon.contentTintColor = .imicOrange
+        holdIcon.imageScaling = .scaleProportionallyDown
+        NSLayoutConstraint.activate([
+            holdIcon.widthAnchor.constraint(equalToConstant: 14),
+            holdIcon.heightAnchor.constraint(equalToConstant: 14)
+        ])
+
+        holdCalloutHeader.font = .monospacedSystemFont(ofSize: 10, weight: .bold)
+        holdCalloutHeader.textColor = .imicOrange
+        let holdHeaderRow = horizontal([holdIcon, holdCalloutHeader, flexibleSpacer()], spacing: 6)
+
+        holdCalloutBody.font = .systemFont(ofSize: 13, weight: .bold)
+        holdCalloutBody.textColor = .imicIvory
+        holdCalloutBody.maximumNumberOfLines = 0
+        holdCalloutBody.lineBreakMode = .byWordWrapping
+        holdCalloutBody.preferredMaxLayoutWidth = 352
+
+        let holdInner = vertical([holdHeaderRow, holdCalloutBody], spacing: 6)
+        holdInner.translatesAutoresizingMaskIntoConstraints = false
+        holdCalloutBox.addSubview(holdInner)
+        NSLayoutConstraint.activate([
+            holdInner.topAnchor.constraint(equalTo: holdCalloutBox.topAnchor, constant: 12),
+            holdInner.bottomAnchor.constraint(equalTo: holdCalloutBox.bottomAnchor, constant: -12),
+            holdInner.leadingAnchor.constraint(equalTo: holdCalloutBox.leadingAnchor, constant: 14),
+            holdInner.trailingAnchor.constraint(equalTo: holdCalloutBox.trailingAnchor, constant: -14),
+            holdHeaderRow.widthAnchor.constraint(equalTo: holdInner.widthAnchor),
+            holdCalloutBody.widthAnchor.constraint(equalTo: holdInner.widthAnchor)
+        ])
+
+        firmwareVersionLabel.font = .monospacedSystemFont(ofSize: 11, weight: .medium)
+        firmwareVersionLabel.textColor = .imicMuted
+        firmwareVersionLabel.setContentHuggingPriority(.required, for: .horizontal)
+
+        chooseUF2Button.title = L10n.text("Choose file…")
         chooseUF2Button.target = self
         chooseUF2Button.action = #selector(chooseUF2File)
         chooseUF2Button.bezelStyle = .rounded
         chooseUF2Button.controlSize = .small
-        let uf2Actions = horizontal([chooseUF2Button, flexibleSpacer(), uf2Button], spacing: 10)
+        chooseUF2Button.setContentHuggingPriority(.required, for: .horizontal)
+        chooseUF2Button.setContentCompressionResistancePriority(.required, for: .horizontal)
 
-        progressBar.style = .bar
-        progressBar.minValue = 0
-        progressBar.maxValue = 100
-        progressBar.isHidden = true
-        feedbackLabel.font = .systemFont(ofSize: 11)
-        feedbackLabel.preferredMaxLayoutWidth = 440
+        uf2Button.title = L10n.text("Start Writing")
+        uf2Button.target = self
+        uf2Button.action = #selector(triggerUF2)
+        uf2Button.bezelStyle = .rounded
+        uf2Button.controlSize = .regular
+        uf2Button.font = .systemFont(ofSize: 12, weight: .semibold)
+        uf2Button.contentTintColor = .imicOrange
+        uf2Button.setContentHuggingPriority(.required, for: .horizontal)
+        uf2Button.setContentCompressionResistancePriority(.required, for: .horizontal)
 
-        let uf2Card = makeCard([uf2Overline, uf2Hint, firmwareStatusLabel, uf2Actions, progressBar, feedbackLabel], borderColor: .imicHairline)
+        let upFooter = horizontal([firmwareVersionLabel, chooseUF2Button, flexibleSpacer(), uf2Button], spacing: 8)
+        configureProgress(upgradeProgressBar, upgradeFeedbackLabel)
 
-        let root = vertical([titleOverline, titleLabel, usbCard, pairCard, uf2Card], spacing: 14)
+        let upStep2Card = makeCard([
+            makeTechLabel("STEP 02", color: .imicOrange),
+            holdCalloutBox,
+            upFooter,
+            upgradeProgressBar,
+            upgradeFeedbackLabel
+        ], borderColor: .imicHairline)
+
+        upgradeContainer.orientation = .vertical
+        upgradeContainer.alignment = .leading
+        upgradeContainer.spacing = 12
+        upgradeContainer.detachesHiddenViews = true
+        upgradeContainer.addArrangedSubview(upStep1Card)
+        upgradeContainer.addArrangedSubview(upStep2Card)
+        upStep1Card.widthAnchor.constraint(equalTo: upgradeContainer.widthAnchor).isActive = true
+        upStep2Card.widthAnchor.constraint(equalTo: upgradeContainer.widthAnchor).isActive = true
+
+        let root = vertical([overline, modeSwitch, statusRow, pairContainer, upgradeContainer], spacing: 12)
+        root.detachesHiddenViews = true
         root.translatesAutoresizingMaskIntoConstraints = false
         content.addSubview(root)
-        for view in [usbCard, pairCard, uf2Card] {
+        rootStack = root
+        for view in [modeSwitch, statusRow, pairContainer, upgradeContainer] {
             view.widthAnchor.constraint(equalTo: root.widthAnchor).isActive = true
         }
         NSLayoutConstraint.activate([
-            root.topAnchor.constraint(equalTo: content.topAnchor, constant: 42),
+            root.topAnchor.constraint(equalTo: content.topAnchor, constant: 40),
             root.leadingAnchor.constraint(equalTo: content.leadingAnchor, constant: 24),
             root.trailingAnchor.constraint(equalTo: content.trailingAnchor, constant: -24),
-            root.bottomAnchor.constraint(lessThanOrEqualTo: content.bottomAnchor, constant: -20)
+            root.bottomAnchor.constraint(lessThanOrEqualTo: content.bottomAnchor, constant: -24)
         ])
+    }
+
+    private func configureProgress(_ bar: NSProgressIndicator, _ feedback: NSTextField) {
+        bar.style = .bar
+        bar.minValue = 0
+        bar.maxValue = 100
+        bar.isHidden = true
+        feedback.font = .systemFont(ofSize: 11, weight: .medium)
+        feedback.preferredMaxLayoutWidth = 380
+        feedback.isHidden = true
+    }
+
+    @objc private func modeChanged(_ sender: NSSegmentedControl) {
+        if let next = Mode(rawValue: sender.selectedSegment) {
+            mode = next
+            refresh()
+        }
     }
 
     @objc private func selectSlot(_ sender: NSButton) {
@@ -1311,11 +1535,6 @@ final class HardwareUSBWizardController: NSWindowController, NSWindowDelegate {
 
     @objc private func readHardwareSlots() {
         app?.hardwareUSB.queryDeviceInfoNow()
-    }
-
-    @objc private func rescanUSB() {
-        app?.hardwareUSB.refresh()
-        refresh()
     }
 
     @objc private func triggerPair() {
@@ -1356,7 +1575,7 @@ final class HardwareUSBWizardController: NSWindowController, NSWindowDelegate {
             attributes: [
                 .font: NSFont.monospacedSystemFont(ofSize: 10, weight: .bold),
                 .foregroundColor: color,
-                .kern: 1.8
+                .kern: 1.6
             ]
         )
         return field
@@ -1371,16 +1590,10 @@ final class HardwareUSBWizardController: NSWindowController, NSWindowDelegate {
         return field
     }
 
-    private func makeActionButton(_ title: String, _ action: Selector) -> NSButton {
-        let button = NSButton(title: title, target: self, action: action)
-        button.bezelStyle = .rounded
-        button.controlSize = .small
-        return button
-    }
-
     private func flexibleSpacer() -> NSView {
         let spacer = NSView()
-        spacer.setContentHuggingPriority(.defaultLow, for: .horizontal)
+        spacer.setContentHuggingPriority(.init(1), for: .horizontal)
+        spacer.setContentCompressionResistancePriority(.init(1), for: .horizontal)
         return spacer
     }
 

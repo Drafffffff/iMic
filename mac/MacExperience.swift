@@ -117,27 +117,29 @@ extension AppDelegate: NSMenuDelegate {
             menuStatusItem.title = L10n.text("○ No input source ready")
         }
 
-        // VoxChord Key live row
+        // VoxChord Key live row (Bluetooth state strictly separate from local USB attachment)
         let key = sources.key
-        let usbConnected = hardwareUSB.detectedSerialDevice != nil || hardwareUSB.detectedBootloaderVolume != nil
+        let usbConnected = key.isUSBAttachedToThisMac
         let keyPrefix = (key.isReady || usbConnected) ? "●" : "○"
         let keyStateText: String
         switch key.linkState {
         case .recording: keyStateText = L10n.text("Recording")
-        case .hotLinked: keyStateText = L10n.text("Hot-linked")
-        case .standby: keyStateText = L10n.text("Ready standby")
-        case .usbConnected: keyStateText = L10n.text("USB connected")
-        case .unpaired: keyStateText = usbConnected ? L10n.text("USB ready") : L10n.text("Not paired")
+        case .hotLinked: keyStateText = L10n.text("Bluetooth connected")
+        case .standby: keyStateText = L10n.text("Bluetooth standby")
+        case .unpaired, .usbConnected: keyStateText = L10n.text("Not paired")
         }
         var keyParts = ["\(keyPrefix) VoxChord Key", keyStateText]
-        if key.isReady {
-            keyParts.append(L10n.text("Slot %@", L10n.argument(key.activeSlot)))
+        if usbConnected {
+            keyParts.append(L10n.text("USB on this Mac"))
         }
-        if let battery = key.batteryBadgeText {
+        if key.isReady {
+            keyParts.append("S\(key.activeSlot)")
+        }
+        if let battery = key.batteryShortPercentText {
             keyParts.append(battery)
         }
-        if let fw = key.firmwareVersion, !fw.isEmpty {
-            keyParts.append(fw.hasPrefix("v") || fw.hasPrefix("Rev") ? fw : "v\(fw)")
+        if let fw = key.cleanFirmwareVersion {
+            keyParts.append(fw)
         }
         menuKeyStatusItem?.title = keyParts.joined(separator: " · ")
 

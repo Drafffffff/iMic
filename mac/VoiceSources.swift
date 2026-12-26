@@ -273,6 +273,15 @@ struct VoxChordKeySnapshot: Codable, Equatable {
     var activeSlot: Int
     var slots: [VoxChordKeySlot]
     var lastSeenAt: Date?
+    /// True ONLY when this Mac's IOKit USB stack currently sees the physical VoxChord Key
+    /// (CDC serial or VOXKEYBOOT) attached over USB-C. Never persisted to disk and completely
+    /// independent from Bluetooth link state or remote BLE `usbPowered` telemetry.
+    var isUSBAttachedToThisMac: Bool = false
+
+    private enum CodingKeys: String, CodingKey {
+        case linkState, serialNumber, firmwareVersion, batteryPercent, batteryMV
+        case usbPowered, chargingState, isCharging, activeSlot, slots, lastSeenAt
+    }
 
     var isReady: Bool {
         switch linkState {
@@ -299,12 +308,30 @@ struct VoxChordKeySnapshot: Codable, Equatable {
                 VoxChordKeySlot(index: 2, macID: nil, macName: nil, pairedAt: nil),
                 VoxChordKeySlot(index: 3, macID: nil, macName: nil, pairedAt: nil)
             ],
-            lastSeenAt: nil
+            lastSeenAt: nil,
+            isUSBAttachedToThisMac: false
         )
     }
 
     var isExternalPower: Bool {
         isCharging || usbPowered == true || chargingState == "charging_est" || chargingState == "full_est"
+    }
+
+    /// Concise battery percentage text (e.g. "96%"), or nil when no real reading is available.
+    var batteryShortPercentText: String? {
+        guard let batteryPercent else { return nil }
+        return "\(max(0, min(100, batteryPercent)))%"
+    }
+
+    /// Clean product-facing firmware version (e.g. "v0.3.1"), stripping internal build/CRC labels.
+    var cleanFirmwareVersion: String? {
+        guard let raw = firmwareVersion?.trimmingCharacters(in: .whitespacesAndNewlines), !raw.isEmpty else {
+            return nil
+        }
+        if let range = raw.range(of: #"\b\d+\.\d+(?:\.\d+)?\b"#, options: .regularExpression) {
+            return "v\(raw[range])"
+        }
+        return raw.hasPrefix("v") ? raw : "v\(raw)"
     }
 
     var batteryCompactText: String? {
