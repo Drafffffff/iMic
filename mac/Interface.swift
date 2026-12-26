@@ -459,7 +459,7 @@ extension AppDelegate {
         window.delegate = self
         window.backgroundColor = .imicInk
         window.appearance = NSAppearance(named: .darkAqua)
-        window.minSize = NSSize(width: 470, height: 570)
+        window.minSize = NSSize(width: 440, height: 470)
         window.center()
         let content = InkView()
         window.contentView = content
@@ -499,29 +499,6 @@ extension AppDelegate {
         cueView.layer?.backgroundColor = NSColor.imicOrange.cgColor
         cueView.alphaValue = 0
         cueView.heightAnchor.constraint(equalToConstant: 3).isActive = true
-
-        // Three-source status bar (VoxChord Key · iPhone · Mac Mic)
-        sourceBarView = ThreeSourceStatusBar()
-        sourceBarView.translatesAutoresizingMaskIntoConstraints = false
-        sourceBarView.keyCard.onClick = { [weak self] in self?.showHardwareUSBWizard() }
-        sourceBarView.iphoneCard.onClick = { [weak self] in
-            guard let self else { return }
-            if self.store.isPaired {
-                self.settingsCoordinator?.select(.devices)
-                self.showSettings()
-            } else {
-                self.pairNewPhone()
-            }
-        }
-        sourceBarView.macCard.onClick = { [weak self] in
-            guard let self else { return }
-            if self.currentThreeSourceSnapshot().macMic.permission != .authorized {
-                self.settingsCoordinator?.select(.permissions)
-            } else {
-                self.settingsCoordinator?.select(.devices)
-            }
-            self.showSettings()
-        }
 
         // On-demand iPhone pairing card (never blocks ready sources unless explicitly opened or requested)
         pairPanel.orientation = .vertical
@@ -671,7 +648,6 @@ extension AppDelegate {
 
         content.addSubview(header)
         content.addSubview(cueView)
-        content.addSubview(sourceBarView)
         content.addSubview(bodyContainer)
         content.addSubview(footerStack)
         bodyContainer.addSubview(pairingStack)
@@ -687,15 +663,11 @@ extension AppDelegate {
             cueView.leadingAnchor.constraint(equalTo: content.leadingAnchor, constant: 24),
             cueView.trailingAnchor.constraint(equalTo: content.trailingAnchor, constant: -24),
 
-            sourceBarView.topAnchor.constraint(equalTo: cueView.bottomAnchor, constant: 10),
-            sourceBarView.leadingAnchor.constraint(equalTo: content.leadingAnchor, constant: 24),
-            sourceBarView.trailingAnchor.constraint(equalTo: content.trailingAnchor, constant: -24),
-
             footerStack.leadingAnchor.constraint(equalTo: content.leadingAnchor, constant: 24),
             footerStack.trailingAnchor.constraint(equalTo: content.trailingAnchor, constant: -24),
             footerStack.bottomAnchor.constraint(equalTo: content.bottomAnchor, constant: -20),
 
-            bodyContainer.topAnchor.constraint(equalTo: sourceBarView.bottomAnchor, constant: 16),
+            bodyContainer.topAnchor.constraint(equalTo: cueView.bottomAnchor, constant: 18),
             bodyContainer.leadingAnchor.constraint(equalTo: content.leadingAnchor, constant: 24),
             bodyContainer.trailingAnchor.constraint(equalTo: content.trailingAnchor, constant: -24),
             bodyContainer.bottomAnchor.constraint(equalTo: footerStack.topAnchor, constant: -12),
@@ -724,8 +696,6 @@ extension AppDelegate {
     func refreshUI() {
         guard window != nil else { return }
         let sources = currentThreeSourceSnapshot()
-        let usbConnected = hardwareUSB.detectedSerialDevice != nil || hardwareUSB.detectedBootloaderVolume != nil
-        sourceBarView?.update(with: sources, usbConnected: usbConnected)
 
         let revealingPairCode = (pairPanelVisible || pairingRequested) && currentSession == nil
         // Never block the main window with a single-device "Waiting for your iPhone" wall:

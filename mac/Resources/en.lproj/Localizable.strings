@@ -302,6 +302,7 @@
 "Finish the current recording first" = "Finish the current recording first";
 "Finishing audio upload over Bluetooth. The same Wi-Fi is faster…" = "Finishing audio upload over Bluetooth. The same Wi-Fi is faster…";
 "Finishing typing…" = "Finishing typing…";
+"Firmware Upgrade" = "Firmware Upgrade";
 "Firmware copy failed: %@" = "Firmware copy failed: %@";
 "Firmware updated. VoxChord Key is rebooting automatically." = "Firmware updated. VoxChord Key is rebooting automatically.";
 "Fixed arc" = "Fixed arc";
@@ -867,6 +868,7 @@
 "Typing in 3 seconds. Click the target text field." = "Typing in 3 seconds. Click the target text field.";
 "Typing permission has not taken effect" = "Typing permission has not taken effect";
 "US (Virginia)" = "US (Virginia)";
+"USB Pair" = "USB Pair";
 "USB Pair / Re-pair…" = "USB Pair / Re-pair…";
 "USB Pairing & Firmware Upgrade" = "USB Pairing & Firmware Upgrade";
 "USB connected" = "USB connected";
@@ -877,6 +879,7 @@
 "Unknown" = "Unknown";
 "Unknown app" = "Unknown app";
 "Unknown link frame type" = "Unknown link frame type";
+"Unpaired" = "Unpaired";
 "Unsupported service address. Paste the official Model Studio pay-as-you-go Base URL (HTTPS, port 443, /compatible-mode/v1). Plan endpoints and other hosts are not supported." = "Unsupported service address. Paste the official Model Studio pay-as-you-go Base URL (HTTPS, port 443, /compatible-mode/v1). Plan endpoints and other hosts are not supported.";
 "Unsupported service address. Use an allowed Model Studio API Host (hostname only) or an HTTPS URL ending in /compatible-mode/v1 or /api/v1 (port 443). Plan addresses and other hosts are not supported." = "Unsupported service address. Use an allowed Model Studio API Host (hostname only) or an HTTPS URL ending in /compatible-mode/v1 or /api/v1 (port 443). Plan addresses and other hosts are not supported.";
 "Up to 2,000 terms can be enabled" = "Up to 2,000 terms can be enabled";

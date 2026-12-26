@@ -44,7 +44,7 @@ final class AppDelegate: NSObject, NSApplicationDelegate, NSWindowDelegate {
     var statusMenu: NSMenu!
 
     let stateLabel = NSTextField(labelWithString: "READY")
-    var sourceBarView: ThreeSourceStatusBar!
+    var sourceBarView: ThreeSourceStatusBar?
     let activeSourceBadge = NSTextField(labelWithString: "")
     let pairPanel = NSStackView()
     let pairCodeLabel = NSTextField(labelWithString: "000 000")

@@ -66,8 +66,18 @@ final class SettingsWindowCoordinator: NSObject, NSWindowDelegate {
     private var microphoneActionButton: NSButton!
     private var screenStatus: NSTextField!
     private var bluetoothStatus: NSTextField!
+    private struct HardwareSlotView {
+        let container: NSView
+        let dot: NSView
+        let tagLabel: NSTextField
+        let statusLabel: NSTextField
+    }
+    private var keyStatusDot: NSView?
+    private var keyStateLabel: NSTextField?
     private var keyMetaLabel: NSTextField?
-    private var keySlotLabels: [NSTextField] = []
+    private var keyHeaderRow: NSView?
+    private var keySlotViews: [HardwareSlotView] = []
+    private var pairedDevicesHeight: NSLayoutConstraint?
     private var macMicPermissionNote: NSTextField?
     private var macMicUIDs: [String?] = []
     private var updateChecks: NSButton?
@@ -100,13 +110,14 @@ final class SettingsWindowCoordinator: NSObject, NSWindowDelegate {
             stacks[pane] = stack
             let controller = NSViewController()
             let scroll = NSScrollView(frame: NSRect(x: 0, y: 0, width: 560, height: 420))
-            scroll.drawsBackground = false; scroll.hasVerticalScroller = true
+            scroll.drawsBackground = false; scroll.hasVerticalScroller = true; scroll.hasHorizontalScroller = false
             scroll.autohidesScrollers = true; scroll.borderType = .noBorder
             let document = FlippedInkView()
             document.translatesAutoresizingMaskIntoConstraints = false
             stack.translatesAutoresizingMaskIntoConstraints = false
             document.addSubview(stack); scroll.documentView = document
             NSLayoutConstraint.activate([
+                document.leadingAnchor.constraint(equalTo: scroll.contentView.leadingAnchor),
                 document.widthAnchor.constraint(equalTo: scroll.contentView.widthAnchor),
                 stack.leadingAnchor.constraint(equalTo: document.leadingAnchor, constant: 24),
                 stack.trailingAnchor.constraint(equalTo: document.trailingAnchor, constant: -24),
@@ -331,51 +342,141 @@ final class SettingsWindowCoordinator: NSObject, NSWindowDelegate {
     private func devicesAndInputs() -> NSStackView {
         let app = app!
 
-        // 1. VoxChord Hardware (Serial / 3 Slots / Battery / Firmware / USB Pair & UF2 Upgrade)
-        let keyCard = NSStackView()
-        keyCard.orientation = .vertical
-        keyCard.alignment = .leading
-        keyCard.spacing = 10
-        keyCard.edgeInsets = NSEdgeInsets(top: 12, left: 14, bottom: 12, right: 14)
+        // 1. VoxChord Hardware (Clean product header / 3 centered slot cards / concise non-truncating actions)
+        let keyCard = NSView()
+        keyCard.translatesAutoresizingMaskIntoConstraints = false
         keyCard.wantsLayer = true
         keyCard.layer?.backgroundColor = NSColor.imicCard.cgColor
         keyCard.layer?.cornerRadius = 10
         keyCard.layer?.borderWidth = 1
         keyCard.layer?.borderColor = NSColor.imicHairline.cgColor
 
-        let metaField = note("")
-        metaField.font = .monospacedSystemFont(ofSize: 11, weight: .regular)
-        metaField.textColor = .imicIvory
+        let statusDot = NSView()
+        statusDot.translatesAutoresizingMaskIntoConstraints = false
+        statusDot.wantsLayer = true
+        statusDot.layer?.cornerRadius = 3.5
+        statusDot.layer?.backgroundColor = NSColor.imicMuted.cgColor
+        NSLayoutConstraint.activate([
+            statusDot.widthAnchor.constraint(equalToConstant: 7),
+            statusDot.heightAnchor.constraint(equalToConstant: 7)
+        ])
+        keyStatusDot = statusDot
+
+        let nameLabel = app.label("VoxChord Key", size: 13, color: .imicIvory, weight: .semibold)
+        nameLabel.setContentHuggingPriority(.required, for: .horizontal)
+        nameLabel.setContentCompressionResistancePriority(.required, for: .horizontal)
+
+        let stateText = app.label("", size: 11, color: .imicMuted, weight: .medium)
+        stateText.setContentHuggingPriority(.required, for: .horizontal)
+        keyStateLabel = stateText
+
+        let headerSpacer = NSView()
+        headerSpacer.setContentHuggingPriority(.init(1), for: .horizontal)
+        headerSpacer.setContentCompressionResistancePriority(.init(1), for: .horizontal)
+
+        let metaField = app.label("USB-C / BLE", size: 11, color: .imicMuted, mono: true, weight: .medium)
+        metaField.alignment = .right
+        metaField.lineBreakMode = .byTruncatingMiddle
+        metaField.setContentHuggingPriority(.required, for: .horizontal)
+        metaField.setContentCompressionResistancePriority(.defaultHigh, for: .horizontal)
         keyMetaLabel = metaField
 
-        keySlotLabels = []
-        var slotViews: [NSView] = []
+        let headerRow = NSStackView(views: [statusDot, nameLabel, stateText, headerSpacer, metaField])
+        headerRow.orientation = .horizontal
+        headerRow.alignment = .centerY
+        headerRow.spacing = 7
+        headerRow.translatesAutoresizingMaskIntoConstraints = false
+        keyHeaderRow = headerRow
+
+        keySlotViews = []
+        var slotCards: [NSView] = []
         for idx in 1...3 {
-            let slotLabel = app.label("SLOT \(idx)", size: 10, color: .imicMuted, mono: true, weight: .medium)
-            slotLabel.alignment = .center
-            slotLabel.wantsLayer = true
-            slotLabel.layer?.backgroundColor = NSColor.imicInk.cgColor
-            slotLabel.layer?.cornerRadius = 6
-            slotLabel.layer?.borderWidth = 1
-            slotLabel.layer?.borderColor = NSColor.imicHairline.cgColor
-            slotLabel.heightAnchor.constraint(equalToConstant: 32).isActive = true
-            keySlotLabels.append(slotLabel)
-            slotViews.append(slotLabel)
+            let box = NSView()
+            box.translatesAutoresizingMaskIntoConstraints = false
+            box.wantsLayer = true
+            box.layer?.backgroundColor = NSColor.imicInk.cgColor
+            box.layer?.cornerRadius = 8
+            box.layer?.borderWidth = 1
+            box.layer?.borderColor = NSColor.imicHairline.cgColor
+            box.heightAnchor.constraint(equalToConstant: 46).isActive = true
+
+            let dot = NSView()
+            dot.translatesAutoresizingMaskIntoConstraints = false
+            dot.wantsLayer = true
+            dot.layer?.cornerRadius = 3
+            NSLayoutConstraint.activate([
+                dot.widthAnchor.constraint(equalToConstant: 6),
+                dot.heightAnchor.constraint(equalToConstant: 6)
+            ])
+
+            let tag = app.label("S\(idx)", size: 10, color: .imicMuted, mono: true, weight: .semibold)
+            tag.setContentHuggingPriority(.required, for: .horizontal)
+            let topLine = NSStackView(views: [dot, tag])
+            topLine.orientation = .horizontal
+            topLine.alignment = .centerY
+            topLine.spacing = 5
+
+            let status = app.label(L10n.text("Empty"), size: 11, color: .imicMuted, weight: .medium)
+            status.alignment = .center
+            status.lineBreakMode = .byTruncatingTail
+
+            let centered = NSStackView(views: [topLine, status])
+            centered.orientation = .vertical
+            centered.alignment = .centerX
+            centered.spacing = 2
+            centered.translatesAutoresizingMaskIntoConstraints = false
+            box.addSubview(centered)
+            NSLayoutConstraint.activate([
+                centered.centerXAnchor.constraint(equalTo: box.centerXAnchor),
+                centered.centerYAnchor.constraint(equalTo: box.centerYAnchor),
+                centered.leadingAnchor.constraint(greaterThanOrEqualTo: box.leadingAnchor, constant: 8),
+                centered.trailingAnchor.constraint(lessThanOrEqualTo: box.trailingAnchor, constant: -8)
+            ])
+
+            keySlotViews.append(HardwareSlotView(container: box, dot: dot, tagLabel: tag, statusLabel: status))
+            slotCards.append(box)
         }
-        let slotRow = NSStackView(views: slotViews)
+        let slotRow = NSStackView(views: slotCards)
         slotRow.orientation = .horizontal
         slotRow.distribution = .fillEqually
         slotRow.spacing = 8
+        slotRow.translatesAutoresizingMaskIntoConstraints = false
 
-        let usbPairBtn = action(L10n.text("USB Pair / Re-pair…"), #selector(openHardwareUSBWizard))
-        let uf2Btn = action(L10n.text("Upgrade Firmware (UF2)…"), #selector(openHardwareUSBWizard))
-        let keyActions = app.row([usbPairBtn, uf2Btn], spacing: 10)
-
-        for v in [metaField, slotRow, keyActions] as [NSView] {
-            keyCard.addArrangedSubview(v)
-            v.translatesAutoresizingMaskIntoConstraints = false
-            v.widthAnchor.constraint(equalTo: keyCard.widthAnchor, constant: -28).isActive = true
+        func cardButton(_ title: String, _ selector: Selector) -> NSButton {
+            let b = NSButton(title: title, target: self, action: selector)
+            b.bezelStyle = .rounded
+            b.controlSize = .regular
+            b.font = .systemFont(ofSize: 12, weight: .medium)
+            b.setAccessibilityLabel(title)
+            b.setContentHuggingPriority(.required, for: .horizontal)
+            b.setContentCompressionResistancePriority(.required, for: .horizontal)
+            return b
         }
+        let usbPairBtn = cardButton(L10n.text("USB Pair"), #selector(openHardwareUSBWizard))
+        let uf2Btn = cardButton(L10n.text("Firmware Upgrade"), #selector(openHardwareUSBWizard))
+        let actionSpacer = NSView()
+        actionSpacer.setContentHuggingPriority(.init(1), for: .horizontal)
+        let keyActions = NSStackView(views: [usbPairBtn, uf2Btn, actionSpacer])
+        keyActions.orientation = .horizontal
+        keyActions.alignment = .centerY
+        keyActions.spacing = 10
+        keyActions.translatesAutoresizingMaskIntoConstraints = false
+
+        let cardInner = NSStackView(views: [headerRow, slotRow, keyActions])
+        cardInner.orientation = .vertical
+        cardInner.alignment = .leading
+        cardInner.spacing = 12
+        cardInner.translatesAutoresizingMaskIntoConstraints = false
+        keyCard.addSubview(cardInner)
+        NSLayoutConstraint.activate([
+            cardInner.topAnchor.constraint(equalTo: keyCard.topAnchor, constant: 14),
+            cardInner.bottomAnchor.constraint(equalTo: keyCard.bottomAnchor, constant: -14),
+            cardInner.leadingAnchor.constraint(equalTo: keyCard.leadingAnchor, constant: 16),
+            cardInner.trailingAnchor.constraint(equalTo: keyCard.trailingAnchor, constant: -16),
+            headerRow.widthAnchor.constraint(equalTo: cardInner.widthAnchor),
+            slotRow.widthAnchor.constraint(equalTo: cardInner.widthAnchor),
+            keyActions.widthAnchor.constraint(equalTo: cardInner.widthAnchor)
+        ])
 
         // 2. iPhone (Paired devices / Gestures / BLE Fallback)
         app.pairedList = app.column([], spacing: 12); app.rebuildPairedList()
@@ -384,8 +485,10 @@ final class SettingsWindowCoordinator: NSObject, NSWindowDelegate {
         let document = FlippedInkView(); document.translatesAutoresizingMaskIntoConstraints = false
         document.addSubview(app.pairedList); app.pairedList.translatesAutoresizingMaskIntoConstraints = false
         devices.documentView = document
+        let pairedHeight = devices.heightAnchor.constraint(equalToConstant: max(38, min(150, CGFloat(max(1, app.store.devices.count)) * 44)))
+        pairedDevicesHeight = pairedHeight
         NSLayoutConstraint.activate([
-            devices.heightAnchor.constraint(equalToConstant: max(26, min(150, CGFloat(app.store.devices.count) * 45))), document.widthAnchor.constraint(equalTo: devices.contentView.widthAnchor),
+            pairedHeight, document.widthAnchor.constraint(equalTo: devices.contentView.widthAnchor),
             app.pairedList.leadingAnchor.constraint(equalTo: document.leadingAnchor), app.pairedList.trailingAnchor.constraint(equalTo: document.trailingAnchor),
             app.pairedList.topAnchor.constraint(equalTo: document.topAnchor), app.pairedList.bottomAnchor.constraint(equalTo: document.bottomAnchor)])
         let code = note(L10n.text("Pairing code: %@", L10n.argument(app.store.currentCode())))
@@ -443,6 +546,10 @@ final class SettingsWindowCoordinator: NSObject, NSWindowDelegate {
         let micNote = note("")
         macMicPermissionNote = micNote
 
+        let btButton = app.linkButton(L10n.text("Open Bluetooth Settings…"), #selector(AppDelegate.openBluetoothSettings))
+        let btSpacer = NSView(); btSpacer.setContentHuggingPriority(.init(1), for: .horizontal)
+        let btRow = app.row([btButton, btSpacer], spacing: 0)
+
         return column([
             heading("VOXCHORD HARDWARE"),
             keyCard,
@@ -454,7 +561,7 @@ final class SettingsWindowCoordinator: NSObject, NSWindowDelegate {
             heading("CONNECTION"),
             app.bleFallbackCheck,
             note(L10n.text("Bluetooth has lower bandwidth. Long recordings may keep uploading.")),
-            app.linkButton(L10n.text("Open Bluetooth Settings…"), #selector(AppDelegate.openBluetoothSettings)),
+            btRow,
             app.divider(),
             heading("MAC MICROPHONE"),
             app.macDirectCheck, micRow, hotkeyRow, triggerRow, micNote
@@ -463,31 +570,79 @@ final class SettingsWindowCoordinator: NSObject, NSWindowDelegate {
 
     func refreshDevicesAndInputs() {
         guard let app else { return }
+        pairedDevicesHeight?.constant = max(38, min(150, CGFloat(max(1, app.store.devices.count)) * 44))
         let sources = app.currentThreeSourceSnapshot()
 
-        // Update VoxChord Hardware metadata card
-        if let keyMetaLabel {
-            let key = sources.key
-            let serial = key.serialNumber ?? L10n.text("Not detected")
-            let fw = key.firmwareVersion ?? L10n.text("Unknown")
-            let bat = key.batteryBadgeText ?? L10n.text("—")
-            keyMetaLabel.stringValue = L10n.text("SN: %@ · FW: %@ · Battery: %@", L10n.argument(serial), L10n.argument(fw), L10n.argument(bat))
+        // Update VoxChord Hardware metadata card (clean, restrained header — no raw debug log noise)
+        let key = sources.key
+        switch key.linkState {
+        case .recording:
+            keyStatusDot?.layer?.backgroundColor = NSColor.imicOrange.cgColor
+            keyStateLabel?.stringValue = L10n.text("Listening…")
+            keyStateLabel?.textColor = .imicOrange
+        case .hotLinked:
+            keyStatusDot?.layer?.backgroundColor = NSColor.imicOrange.cgColor
+            keyStateLabel?.stringValue = L10n.text("Hot-linked")
+            keyStateLabel?.textColor = .imicOrange
+        case .usbConnected:
+            keyStatusDot?.layer?.backgroundColor = NSColor.imicOrange.cgColor
+            keyStateLabel?.stringValue = L10n.text("USB connected")
+            keyStateLabel?.textColor = .imicOrange
+        case .standby:
+            keyStatusDot?.layer?.backgroundColor = NSColor.imicIvory.withAlphaComponent(0.75).cgColor
+            keyStateLabel?.stringValue = L10n.text("Standby")
+            keyStateLabel?.textColor = .imicMuted
+        case .unpaired:
+            keyStatusDot?.layer?.backgroundColor = NSColor.imicMuted.withAlphaComponent(0.55).cgColor
+            keyStateLabel?.stringValue = L10n.text("Unpaired")
+            keyStateLabel?.textColor = .imicMuted
         }
-        for idx in 0..<min(keySlotLabels.count, sources.key.slots.count) {
-            let slot = sources.key.slots[idx]
-            let isActive = (idx + 1) == sources.key.activeSlot && sources.key.isReady
+
+        if let keyMetaLabel {
+            var metaParts: [String] = []
+            if let fw = key.firmwareVersion, !fw.isEmpty {
+                metaParts.append(fw.hasPrefix("v") || fw.hasPrefix("Rev") ? fw : "v\(fw)")
+            }
+            if let bat = key.batteryBadgeText {
+                metaParts.append(bat)
+            }
+            if metaParts.isEmpty {
+                keyMetaLabel.stringValue = "USB-C / BLE"
+                keyMetaLabel.textColor = .imicMuted
+            } else {
+                keyMetaLabel.stringValue = metaParts.joined(separator: " · ")
+                keyMetaLabel.textColor = .imicIvory.withAlphaComponent(0.85)
+            }
+            keyHeaderRow?.toolTip = key.serialNumber.map { "SN: \($0)" }
+        }
+
+        let slotDotColors: [NSColor] = [
+            NSColor(srgbRed: 0.22, green: 0.74, blue: 0.97, alpha: 1.0), // Slot 1: Ice Blue
+            NSColor(srgbRed: 0.20, green: 0.83, blue: 0.60, alpha: 1.0), // Slot 2: Emerald Green
+            NSColor(srgbRed: 0.96, green: 0.62, blue: 0.04, alpha: 1.0)  // Slot 3: Amber Yellow
+        ]
+        for idx in 0..<min(keySlotViews.count, key.slots.count) {
+            let slot = key.slots[idx]
+            let view = keySlotViews[idx]
+            let isActive = (idx + 1) == key.activeSlot && key.isReady
             let statusText: String
             if let macID = slot.macID {
                 statusText = macID == app.store.macID ? L10n.text("This Mac") : (slot.macName ?? L10n.text("Paired"))
             } else {
                 statusText = L10n.text("Empty")
             }
-            let label = keySlotLabels[idx]
-            label.stringValue = "S\(idx + 1) · \(statusText)"
-            label.textColor = isActive ? .imicOrange : (slot.isOccupied ? .imicIvory : .imicMuted)
-            label.layer?.borderColor = isActive
+            view.statusLabel.stringValue = statusText
+            view.dot.layer?.backgroundColor = (slot.isOccupied || isActive)
+                ? slotDotColors[idx].cgColor
+                : NSColor.imicMuted.withAlphaComponent(0.35).cgColor
+            view.tagLabel.textColor = isActive ? .imicOrange : (slot.isOccupied ? .imicIvory : .imicMuted)
+            view.statusLabel.textColor = isActive ? .imicIvory : (slot.isOccupied ? .imicIvory.withAlphaComponent(0.85) : .imicMuted)
+            view.container.layer?.borderColor = isActive
                 ? NSColor.imicOrange.withAlphaComponent(0.75).cgColor
                 : NSColor.imicHairline.cgColor
+            view.container.layer?.backgroundColor = isActive
+                ? NSColor.imicOrange.withAlphaComponent(0.06).cgColor
+                : NSColor.imicInk.cgColor
         }
 
         // Update Mac microphone controls

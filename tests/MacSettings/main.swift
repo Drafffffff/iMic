@@ -77,7 +77,7 @@ check(app.window.isVisible, "Finder reopen still shows the main window")
 app.window.orderOut(nil)
 app.refreshUI()
 check(app.pairPanel.isHidden && app.waitingPanel.isHidden && !app.stageStack.isHidden, "Three-source main window never blocks on single-device waiting screen")
-check(app.sourceBarView != nil && app.currentThreeSourceSnapshot().anyReady, "Top 3-source status bar enters ready state when any source is ready")
+check(app.sourceBarView == nil && app.currentThreeSourceSnapshot().anyReady && !app.activeSourceBadge.isHidden, "Minimal main window enters ready state with compact top source badge without 3-card bar")
 try! app.store.trust(deviceID: UUID().uuidString, name: "Preview Phone", token: Data(repeating: 1, count: 32))
 app.refreshUI()
 check(app.pairPanel.isHidden && app.waitingPanel.isHidden && !app.stageStack.isHidden, "Paired phone still keeps 3-source ready stage without blocking")
@@ -518,8 +518,8 @@ MacPreferences.defaults.removeObject(forKey: SetupWizard.completedKey)
 settings.select(.devices)
 settings.window.makeKeyAndOrderFront(nil)
 let devicesPane = tabs.tabViewItems[SettingsPane.allCases.firstIndex(of: .devices)!].viewController!.view
-check(allViews(devicesPane).compactMap { $0 as? NSButton }.contains { $0.title == L10n.text("USB Pair / Re-pair…") }, "Devices & Inputs exposes VoxChord Hardware USB pairing")
-check(allViews(devicesPane).compactMap { $0 as? NSButton }.contains { $0.title == L10n.text("Upgrade Firmware (UF2)…") }, "Devices & Inputs exposes UF2 upgrade entry")
+check(allViews(devicesPane).compactMap { $0 as? NSButton }.contains { $0.title == L10n.text("USB Pair") }, "Devices & Inputs exposes VoxChord Hardware USB pairing")
+check(allViews(devicesPane).compactMap { $0 as? NSButton }.contains { $0.title == L10n.text("Firmware Upgrade") }, "Devices & Inputs exposes UF2 upgrade entry")
 check(app.macDirectCheck != nil && app.macMicPicker != nil && app.macHotkeyPicker != nil && app.macTriggerModeButtons != nil, "Devices & Inputs exposes Mac Microphone controls")
 allViews(devicesPane).compactMap { $0 as? NSButton }.first { $0.title == L10n.text("Pair a new iPhone") }!.performClick(nil)
 let pairCodeField = allViews(devicesPane).compactMap { $0 as? NSTextField }.first { $0.identifier?.rawValue == "settingsPairCode" }!
@@ -605,7 +605,7 @@ print("Mac updater settings, menu and recording / typing / clearing / setup gate
 
 #if DEBUG
 if let output = ProcessInfo.processInfo.arguments.first(where: { $0.hasPrefix("--capture-ui=") }) {
-    let directory = URL(fileURLWithPath: String(output.dropFirst("--capture-ui=".count)))
+    let directory = URL(fileURLWithPath: String(output.dropFirst("--capture-ui=".count))).appendingPathComponent(L10n.language)
     try! FileManager.default.createDirectory(at: directory, withIntermediateDirectories: true)
     func captureView(_ view: NSView, _ name: String) {
         view.layoutSubtreeIfNeeded()

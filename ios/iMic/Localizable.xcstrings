@@ -5213,6 +5213,23 @@
         }
       }
     },
+    "Firmware Upgrade": {
+      "extractionState": "manual",
+      "localizations": {
+        "en": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Firmware Upgrade"
+          }
+        },
+        "zh-Hans": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "固件升级"
+          }
+        }
+      }
+    },
     "Firmware copy failed: %@": {
       "extractionState": "manual",
       "localizations": {
@@ -15245,6 +15262,23 @@
         }
       }
     },
+    "USB Pair": {
+      "extractionState": "manual",
+      "localizations": {
+        "en": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "USB Pair"
+          }
+        },
+        "zh-Hans": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "USB 配对"
+          }
+        }
+      }
+    },
     "USB Pair / Re-pair…": {
       "extractionState": "manual",
       "localizations": {
@@ -15411,6 +15445,23 @@
           "stringUnit": {
             "state": "translated",
             "value": "链路帧类型未知"
+          }
+        }
+      }
+    },
+    "Unpaired": {
+      "extractionState": "manual",
+      "localizations": {
+        "en": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Unpaired"
+          }
+        },
+        "zh-Hans": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "未配对"
           }
         }
       }

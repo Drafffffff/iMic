@@ -302,6 +302,7 @@
 "Finish the current recording first" = "请先结束当前录音";
 "Finishing audio upload over Bluetooth. The same Wi-Fi is faster…" = "正在通过蓝牙补传音频，同一 Wi-Fi 下会更快…";
 "Finishing typing…" = "正在完成输入…";
+"Firmware Upgrade" = "固件升级";
 "Firmware copy failed: %@" = "固件写入失败：%@";
 "Firmware updated. VoxChord Key is rebooting automatically." = "固件升级完成，VoxChord Key 正在自动重启。";
 "Fixed arc" = "静止光弧";
@@ -867,6 +868,7 @@
 "Typing in 3 seconds. Click the target text field." = "3 秒后输入，请点击目标文本框";
 "Typing permission has not taken effect" = "输入授权尚未生效";
 "US (Virginia)" = "美国（弗吉尼亚）";
+"USB Pair" = "USB 配对";
 "USB Pair / Re-pair…" = "USB 一键配对 / 重配…";
 "USB Pairing & Firmware Upgrade" = "USB 一键配对与固件升级";
 "USB connected" = "USB 已连接";
@@ -877,6 +879,7 @@
 "Unknown" = "未知";
 "Unknown app" = "未知应用";
 "Unknown link frame type" = "链路帧类型未知";
+"Unpaired" = "未配对";
 "Unsupported service address. Paste the official Model Studio pay-as-you-go Base URL (HTTPS, port 443, /compatible-mode/v1). Plan endpoints and other hosts are not supported." = "服务地址不受支持。请粘贴百炼官方按量付费 Base URL（HTTPS、443 端口、/compatible-mode/v1），不要填写套餐地址或其他主机。";
 "Unsupported service address. Use an allowed Model Studio API Host (hostname only) or an HTTPS URL ending in /compatible-mode/v1 or /api/v1 (port 443). Plan addresses and other hosts are not supported." = "服务地址不受支持。请输入白名单内的百炼 API Host（裸主机名），或路径为 /compatible-mode/v1、/api/v1 的 HTTPS 地址（443 端口）。不支持套餐地址或其他主机。";
 "Up to 2,000 terms can be enabled" = "最多启用 2000 个词条";

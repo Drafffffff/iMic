@@ -451,14 +451,8 @@ final class HardwareUSBManager {
             DispatchQueue.main.async { [weak self] in
                 self?.onSerialDeviceChanged?(foundSerial)
             }
-            if let serial = foundSerial, !activeOperation {
-                if let info = Self.queryDeviceInfo(path: serial.calloutPath) {
-                    currentKeyInfo = info
-                    let sn = serial.serialNumber
-                    DispatchQueue.main.async { [weak self] in
-                        self?.onDeviceInfo?(info, sn)
-                    }
-                }
+            if let serial = foundSerial {
+                IMicLog.write("mac.usb", "passive serial detected port=\(serial.calloutPath) serial=\(serial.serialNumber ?? "-")")
             }
         }
 
