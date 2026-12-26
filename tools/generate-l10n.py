@@ -24,7 +24,7 @@ def outputs():
             result[ROOT / f'mac/Resources/{lang}.lproj/{table}.strings'] = '\n'.join(lines) + '\n'
     return result
 
-MAC_INFO_KEYS = {'mac.NSLocalNetworkUsageDescription', 'mac.NSBluetoothAlwaysUsageDescription', 'mac.NSScreenCaptureUsageDescription', 'mac.NSHumanReadableCopyright'}
+MAC_INFO_KEYS = {'mac.NSLocalNetworkUsageDescription', 'mac.NSBluetoothAlwaysUsageDescription', 'mac.NSMicrophoneUsageDescription', 'mac.NSScreenCaptureUsageDescription', 'mac.NSSpeechRecognitionUsageDescription', 'mac.NSHumanReadableCopyright'}
 if __name__ == '__main__':
     for path, content in outputs().items():
         path.parent.mkdir(parents=True, exist_ok=True)

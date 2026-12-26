@@ -5,72 +5,217 @@
 #include <zephyr/bluetooth/bluetooth.h>
 #include <zephyr/bluetooth/gatt.h>
 #include <zephyr/sys/ring_buffer.h>
+#include <ctype.h>
 #include <strings.h>
 #include <string.h>
 
 #include "link_constants.h"
 static struct bt_uuid_128 ids[] = {VK_SERVICE, VK_UPLINK, VK_DOWNLINK, VK_IDENTITY};
 static struct bt_conn *conn;
-static bt_addr_le_t candidate, skip[8];
+static bt_addr_le_t candidate, fallback_cand, skip[8];
 static size_t skipped;
 static uint16_t handles[4], service_end, ccc_end;
 static char identity[37];
-static atomic_t dead, found;
+static atomic_t dead, found, has_fallback;
 static int status;
+static bool bt_ready;
 K_SEM_DEFINE(discovered, 0, 1);
 K_SEM_DEFINE(connected, 0, 1);
 K_SEM_DEFINE(complete, 0, 1);
 K_SEM_DEFINE(closed, 0, 1);
+#define TX_INFLIGHT_LIMIT 8
+K_SEM_DEFINE(tx_credit, TX_INFLIGHT_LIMIT, TX_INFLIGHT_LIMIT);
 RING_BUF_DECLARE(rx, 8192);
 
-static bool has_service(struct bt_data *ad, void *arg)
+/* Directed multi-slot scan state (active scan splits ADV_IND UUID & SCAN_RSP LocalName). */
+struct scan_entry {
+    bt_addr_le_t addr;
+    char tag[8];
+    uint8_t flags; /* bit0=used, bit1=has_svc, bit2=has_tag */
+};
+static struct scan_entry scan_cache[8];
+static char slot_tags[VK_MAX_SLOTS][8];
+static uint8_t scan_mask;
+static int scan_preferred;
+static int64_t scan_started_at;
+
+static void extract_tag(const char *uuid, char out[8])
 {
-    bool *match = arg;
+    int j = 0;
+    for (int i = 0; uuid && uuid[i] && j < 8; i++) {
+        if (isxdigit((unsigned char)uuid[i])) {
+            out[j++] = (char)toupper((unsigned char)uuid[i]);
+        }
+    }
+    while (j < 8) out[j++] = 0;
+}
+
+static int match_slot_tag(const char tag[8])
+{
+    if (scan_preferred >= 0 && scan_preferred < VK_MAX_SLOTS &&
+        (scan_mask & BIT(scan_preferred)) && !memcmp(tag, slot_tags[scan_preferred], 8)) {
+        return scan_preferred;
+    }
+    for (int i = 0; i < VK_MAX_SLOTS; i++) {
+        if ((scan_mask & BIT(i)) && !memcmp(tag, slot_tags[i], 8)) return i;
+    }
+    return -1;
+}
+
+static void on_tx_complete(struct bt_conn *c, void *user_data)
+{
+    ARG_UNUSED(c);
+    ARG_UNUSED(user_data);
+    k_sem_give(&tx_credit);
+}
+
+struct ad_parse_ctx {
+    bool has_svc;
+    bool has_tag;
+    char tag[8];
+};
+
+static bool parse_ad(struct bt_data *ad, void *arg)
+{
+    struct ad_parse_ctx *ctx = arg;
     if (ad->type == BT_DATA_UUID128_ALL || ad->type == BT_DATA_UUID128_SOME) {
         for (int i = 0; i + 16 <= ad->data_len; i += 16)
-            if (!memcmp(ad->data + i, ids[0].val, 16)) *match = true;
+            if (!memcmp(ad->data + i, ids[0].val, 16)) ctx->has_svc = true;
+    } else if (ad->type == BT_DATA_NAME_COMPLETE || ad->type == BT_DATA_NAME_SHORTENED) {
+        size_t plen = sizeof(VK_BLE_NAME_PREFIX) - 1;
+        if (ad->data_len >= plen + 8 && !memcmp(ad->data, VK_BLE_NAME_PREFIX, plen)) {
+            bool ok = true;
+            for (int i = 0; i < 8; i++) {
+                unsigned char ch = ad->data[plen + i];
+                if (!isxdigit(ch)) { ok = false; break; }
+                ctx->tag[i] = (char)toupper(ch);
+            }
+            if (ok) ctx->has_tag = true;
+        }
     }
-    return !*match;
+    return true;
+}
+
+static bool is_skipped(const bt_addr_le_t *addr)
+{
+    for (size_t i = 0; i < skipped; i++) {
+        if (!bt_addr_le_cmp(addr, &skip[i])) return true;
+    }
+    return false;
 }
 
 static void advertisement(const bt_addr_le_t *addr, int8_t rssi, uint8_t type,
                           struct net_buf_simple *ad)
 {
-    bool match = false;
-    bt_data_parse(ad, has_service, &match);
-    if (!match) return;
-    for (size_t i = 0; i < skipped; i++) if (!bt_addr_le_cmp(addr, &skip[i])) return;
-    if (atomic_cas(&found, 0, 1)) {
-        bt_addr_le_copy(&candidate, addr);
-        k_sem_give(&discovered);
+    ARG_UNUSED(rssi);
+    ARG_UNUSED(type);
+    if (atomic_get(&found) || is_skipped(addr)) return;
+
+    struct ad_parse_ctx ctx = {0};
+    bt_data_parse(ad, parse_ad, &ctx);
+    if (!ctx.has_svc && !ctx.has_tag) return;
+
+    struct scan_entry *e = NULL;
+    for (size_t i = 0; i < ARRAY_SIZE(scan_cache); i++) {
+        if ((scan_cache[i].flags & 1) && !bt_addr_le_cmp(&scan_cache[i].addr, addr)) {
+            e = &scan_cache[i];
+            break;
+        }
+    }
+    if (!e) {
+        for (size_t i = 0; i < ARRAY_SIZE(scan_cache); i++) {
+            if (!(scan_cache[i].flags & 1)) { e = &scan_cache[i]; break; }
+        }
+        if (!e) e = &scan_cache[0];
+        bt_addr_le_copy(&e->addr, addr);
+        e->flags = 1;
+    }
+    if (ctx.has_svc) e->flags |= 2;
+    if (ctx.has_tag) {
+        memcpy(e->tag, ctx.tag, 8);
+        e->flags |= 4;
+    }
+
+    if (!(e->flags & 2)) return; /* Must advertise VoxChord service UUID. */
+
+    if (e->flags & 4) {
+        int slot = match_slot_tag(e->tag);
+        if (slot == scan_preferred) {
+            if (atomic_cas(&found, 0, 1)) {
+                bt_addr_le_copy(&candidate, addr);
+                k_sem_give(&discovered);
+            }
+            return;
+        }
+        if (slot >= 0) {
+            /* Matched another paired slot: immediate after 400 ms preferred grace, else record fallback. */
+            if (k_uptime_get() - scan_started_at >= 400) {
+                if (atomic_cas(&found, 0, 1)) {
+                    bt_addr_le_copy(&candidate, addr);
+                    k_sem_give(&discovered);
+                }
+            } else if (atomic_cas(&has_fallback, 0, 1)) {
+                bt_addr_le_copy(&fallback_cand, addr);
+            }
+        }
+        /* Tagged Mac belonging to an unpaired host: ignore immediately without connecting! */
+        return;
+    }
+
+    /* Untagged legacy Mac (older Mac without VoxChord:<8HEX> LocalName):
+     * keep as fallback so we still connect after the 400 ms preferred window. */
+    if (k_uptime_get() - scan_started_at >= 400) {
+        if (atomic_cas(&found, 0, 1)) {
+            bt_addr_le_copy(&candidate, addr);
+            k_sem_give(&discovered);
+        }
+    } else if (atomic_cas(&has_fallback, 0, 1)) {
+        bt_addr_le_copy(&fallback_cand, addr);
     }
 }
 
 static void on_connect(struct bt_conn *c, uint8_t error)
 {
+    ARG_UNUSED(c);
     if (error) atomic_set(&dead, 1);
     k_sem_give(&connected);
 }
 
 static void on_disconnect(struct bt_conn *c, uint8_t reason)
 {
+    ARG_UNUSED(c);
+    ARG_UNUSED(reason);
     atomic_set(&dead, 1);
     k_sem_give(&closed);
     k_sem_give(&complete);
+    k_sem_give(&tx_credit);
 }
 
-BT_CONN_CB_DEFINE(events) = {.connected = on_connect, .disconnected = on_disconnect};
+static bool on_param_req(struct bt_conn *c, struct bt_le_conn_param *param)
+{
+    ARG_UNUSED(c);
+    /* Reject slow connection intervals (>15 ms) so 16 kHz audio stays real-time. */
+    return param->interval_min <= 12 && param->interval_max <= 12;
+}
+
+BT_CONN_CB_DEFINE(events) = {
+    .connected = on_connect,
+    .disconnected = on_disconnect,
+    .le_param_req = on_param_req,
+};
 
 static int wait_done(int err)
 {
     if (err) return err;
-    if (k_sem_take(&complete, K_SECONDS(3))) return -ETIMEDOUT;
+    if (k_sem_take(&complete, K_SECONDS(5))) return -ETIMEDOUT;
     return atomic_get(&dead) ? -ENOTCONN : status;
 }
 
 static struct bt_gatt_exchange_params exchange;
 static void mtu_done(struct bt_conn *c, uint8_t err, struct bt_gatt_exchange_params *p)
 {
+    ARG_UNUSED(c);
+    ARG_UNUSED(p);
     status = err ? -EIO : 0;
     k_sem_give(&complete);
 }
@@ -79,6 +224,7 @@ static struct bt_gatt_discover_params discover;
 static uint8_t attribute(struct bt_conn *c, const struct bt_gatt_attr *a,
                          struct bt_gatt_discover_params *p)
 {
+    ARG_UNUSED(c);
     if (!a) {
         k_sem_give(&complete);
         return BT_GATT_ITER_STOP;
@@ -113,6 +259,8 @@ static size_t id_len;
 static uint8_t identity_read(struct bt_conn *c, uint8_t err,
                              struct bt_gatt_read_params *p, const void *data, uint16_t len)
 {
+    ARG_UNUSED(c);
+    ARG_UNUSED(p);
     if (err || id_len + len > 36) status = -EPROTO;
     else if (data) {
         memcpy(identity + id_len, data, len);
@@ -126,6 +274,8 @@ static uint8_t identity_read(struct bt_conn *c, uint8_t err,
 static uint8_t notification(struct bt_conn *c, struct bt_gatt_subscribe_params *p,
                             const void *data, uint16_t len)
 {
+    ARG_UNUSED(c);
+    ARG_UNUSED(p);
     if (!data || ring_buf_put(&rx, data, len) != len) {
         atomic_set(&dead, 1);
         return BT_GATT_ITER_STOP;
@@ -135,32 +285,73 @@ static uint8_t notification(struct bt_conn *c, struct bt_gatt_subscribe_params *
 
 static void subscribed(struct bt_conn *c, uint8_t err, struct bt_gatt_subscribe_params *p)
 {
+    ARG_UNUSED(c);
+    ARG_UNUSED(p);
     status = err ? -EIO : 0;
     k_sem_give(&complete);
 }
 static struct bt_gatt_subscribe_params sub;
 
-int radio_connect(const char *mac)
+int radio_connect_slots(const char *const macs[], uint8_t mask, int preferred, int *matched_slot)
 {
-    int err = bt_enable(NULL);
-    if (err) return err;
+    if (!bt_ready) {
+        int err = bt_enable(NULL);
+        if (err) return err;
+        bt_ready = true;
+    }
+    skipped = 0;
+    scan_mask = mask;
+    scan_preferred = preferred;
+    for (int i = 0; i < VK_MAX_SLOTS; i++) {
+        if (mask & BIT(i)) extract_tag(macs[i], slot_tags[i]);
+        else memset(slot_tags[i], 0, 8);
+    }
+
+    int err;
     for (;;) {
         atomic_clear(&found);
+        atomic_clear(&has_fallback);
         atomic_clear(&dead);
+        memset(scan_cache, 0, sizeof(scan_cache));
+        ring_buf_reset(&rx);
+        k_sem_reset(&discovered);
+        k_sem_reset(&connected);
         k_sem_reset(&complete);
         k_sem_reset(&closed);
-        err = bt_le_scan_start(BT_LE_SCAN_ACTIVE, advertisement);
+        k_sem_reset(&tx_credit);
+        for (int i = 0; i < TX_INFLIGHT_LIMIT; i++) k_sem_give(&tx_credit);
+
+        struct bt_le_scan_param scan = {
+            .type = BT_LE_SCAN_TYPE_ACTIVE,
+            .options = BT_LE_SCAN_OPT_NONE,
+            .interval = 0x0020,
+            .window = 0x0020,
+        };
+        scan_started_at = k_uptime_get();
+        err = bt_le_scan_start(&scan, advertisement);
         if (err) return err;
-        err = k_sem_take(&discovered, K_SECONDS(12));
+
+        /* Give the preferred active slot 400 ms priority before accepting a fallback slot. */
+        err = k_sem_take(&discovered, K_MSEC(400));
+        if (err) {
+            if (atomic_get(&has_fallback) && atomic_cas(&found, 0, 1)) {
+                bt_addr_le_copy(&candidate, &fallback_cand);
+                err = 0;
+            } else {
+                err = k_sem_take(&discovered, K_SECONDS(12));
+            }
+        }
         bt_le_scan_stop();
         if (err) return err;
-        const struct bt_le_conn_param param = {.interval_min=12, .interval_max=16,
+
+        /* 15 ms (12 * 1.25 ms) is Apple's minimum supported BLE connection interval. */
+        const struct bt_le_conn_param param = {.interval_min=12, .interval_max=12,
                                                 .latency=0, .timeout=400};
         err = bt_conn_le_create(&candidate, BT_CONN_LE_CREATE_CONN, &param, &conn);
-        if (err || k_sem_take(&connected, K_SECONDS(8)) || atomic_get(&dead)) return -ENOTCONN;
-        /* These requests are optional. Fragment according to the actual MTU. */
-        bt_conn_le_phy_update(conn, BT_CONN_LE_PHY_PARAM_2M);
-        bt_conn_le_data_len_update(conn, BT_LE_DATA_LEN_PARAM_MAX);
+        if (err || k_sem_take(&connected, K_SECONDS(8)) || atomic_get(&dead)) {
+            radio_close();
+            return -ENOTCONN;
+        }
         exchange.func = mtu_done;
         if ((err = wait_done(bt_gatt_exchange_mtu(conn, &exchange)))) return err;
         memset(handles, 0, sizeof(handles));
@@ -173,7 +364,24 @@ int radio_connect(const char *mac)
         read_id = (struct bt_gatt_read_params){.func=identity_read, .handle_count=1,
                                                .single.handle=handles[3]};
         if ((err = wait_done(bt_gatt_read(conn, &read_id)))) return err;
-        if (id_len == 36 && !strncasecmp(mac, identity, 36)) break;
+        int matched = -1;
+        if (id_len == 36) {
+            if (preferred >= 0 && preferred < VK_MAX_SLOTS && (mask & BIT(preferred)) &&
+                !strncasecmp(macs[preferred], identity, 36)) {
+                matched = preferred;
+            } else {
+                for (int i = 0; i < VK_MAX_SLOTS; i++) {
+                    if ((mask & BIT(i)) && !strncasecmp(macs[i], identity, 36)) {
+                        matched = i;
+                        break;
+                    }
+                }
+            }
+        }
+        if (matched >= 0) {
+            if (matched_slot) *matched_slot = matched;
+            break;
+        }
         if (skipped == ARRAY_SIZE(skip)) return -ENODEV;
         bt_addr_le_copy(&skip[skipped++], &candidate);
         radio_close();
@@ -188,8 +396,16 @@ int radio_connect(const char *mac)
     return wait_done(bt_gatt_subscribe(conn, &sub));
 }
 
+int radio_connect(const char *mac)
+{
+    const char *macs[VK_MAX_SLOTS] = {mac, NULL, NULL};
+    return radio_connect_slots(macs, 1, 0, NULL);
+}
+
 static void written(struct bt_conn *c, uint8_t err, struct bt_gatt_write_params *p)
 {
+    ARG_UNUSED(c);
+    ARG_UNUSED(p);
     status = err ? -EIO : 0;
     k_sem_give(&complete);
 }
@@ -209,7 +425,11 @@ int radio_write(const uint8_t *data, size_t count, bool acknowledged)
             status = 0;
             err = wait_done(bt_gatt_write(conn, &write_req));
         } else {
-            err = bt_gatt_write_without_response(conn, handles[1], data, n, false);
+            if (k_sem_take(&tx_credit, K_MSEC(4000))) return -ETIMEDOUT;
+            if (atomic_get(&dead)) return -ENOTCONN;
+            err = bt_gatt_write_without_response_cb(conn, handles[1], data, n, false,
+                                                    on_tx_complete, NULL);
+            if (err) k_sem_give(&tx_credit);
         }
         if (err) return err;
         data += n;

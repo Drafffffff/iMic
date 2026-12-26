@@ -988,7 +988,7 @@ struct HomeView: View {
     private var footer: some View {
         HStack {
             Spacer()
-            if session.phase == .error {
+            if session.phase == .error && session.lastResultCode != "source_busy" {
                 Button(L10n.text("Open microphone test")) { showMicrophoneTest = true }
                     .font(.caption).foregroundStyle(Theme.orange).frame(minHeight: 44)
                 Spacer()
@@ -1085,7 +1085,7 @@ struct HomeView: View {
         case .listening: return "LISTEN"
         case .transcribing: return session.isUploading ? "SENDING" : "POLISH"
         case .result: return macFinishing ? "POLISH" : (receiver.hasPendingResend ? "HELD" : "DONE")
-        case .error: return "ERROR"
+        case .error: return session.lastResultCode == "source_busy" ? "BUSY" : "ERROR"
         case .idle:
             if debugStringStatus == 1 { return "POLISH" }
             if receiver.hasPendingResend { return "HELD" }

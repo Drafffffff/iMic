@@ -180,7 +180,8 @@ final class BLELinkClient: NSObject, CBCentralManagerDelegate, CBPeripheralDeleg
             guard self.connected, !self.lost else { completion?(false); return }
             guard !data.isEmpty else { completion?(true); return }
             let kindIndex = data.index(data.startIndex, offsetBy: min(4, data.count))
-            let isAudio = data.count > 4 && data[kindIndex] == LinkFrameKind.sealedAudio.rawValue
+            let isAudio = data.count > 4 && (data[kindIndex] == LinkFrameKind.sealedAudio.rawValue
+                || data[kindIndex] == LinkFrameKind.sealedAudioADPCM.rawValue)
             let replaceable = replacingPreview && completion == nil
             let replacement: Int?
             if replaceable, let index = self.pendingPreviewIndex,

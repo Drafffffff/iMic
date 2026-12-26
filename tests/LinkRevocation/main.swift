@@ -18,6 +18,8 @@ func until(_ description: String, _ predicate: () -> Bool) throws {
 
 final class Phone {
     let deviceID: String
+    let deviceName: String
+    let deviceType: String?
     let key = LinkCrypto.makePrivateKey()
     private let connection: NWConnection
     private let queue = DispatchQueue(label: "imic.revocation.phone")
@@ -29,8 +31,10 @@ final class Phone {
     private var serverPublicKey: String?
     private var cipher: LinkCipher?
 
-    init(port: UInt16, deviceID: String) {
+    init(port: UInt16, deviceID: String, deviceName: String = "Revocation fixture", deviceType: String? = nil) {
         self.deviceID = deviceID
+        self.deviceName = deviceName
+        self.deviceType = deviceType
         connection = NWConnection(host: "127.0.0.1", port: NWEndpoint.Port(rawValue: port)!, using: .tcp)
         connection.start(queue: queue)
         receive()
@@ -74,7 +78,7 @@ final class Phone {
     }
 
     func hello(hasToken: Bool) throws {
-        try send(.hello(deviceID: deviceID, deviceName: "Revocation fixture", publicKey: LinkCrypto.publicKeyBase64(key), hasToken: hasToken))
+        try send(.hello(deviceID: deviceID, deviceName: deviceName, publicKey: LinkCrypto.publicKeyBase64(key), hasToken: hasToken, deviceType: deviceType))
         let frame = try nextFrame()
         try require(frame.kind == .json, "Expected plaintext hello")
         let message = try LinkMessage.decode(frame.payload)
@@ -111,11 +115,28 @@ final class Phone {
         try submitPair(code: code, token: token)
     }
 
-    func expectEncrypted(_ type: String) throws {
+    func sendEncrypted(_ message: LinkMessage) throws {
+        guard let cipher else { throw Failure.failed("Missing session cipher") }
+        try send(message, using: cipher)
+    }
+
+    func sendAudio(session: UInt16, seq: UInt32, pcm: Data) throws {
+        guard let cipher else { throw Failure.failed("Missing session cipher") }
+        let sealed = try cipher.seal(AudioPacket(session: session, seq: seq, pcm: pcm).encoded())
+        connection.send(content: LinkWire.encode(kind: .sealedAudio, payload: sealed), completion: .contentProcessed { _ in })
+    }
+
+    func expectEncryptedMessage(_ type: String) throws -> LinkMessage {
         guard let cipher else { throw Failure.failed("Missing session cipher") }
         let frame = try nextFrame()
         try require(frame.kind == .sealedJSON, "Expected encrypted \(type), got \(frame.kind)")
-        try require(try LinkMessage.decode(cipher.open(frame.payload)).t == type, "Expected \(type)")
+        let msg = try LinkMessage.decode(cipher.open(frame.payload))
+        try require(msg.t == type, "Expected \(type), got \(msg.t)")
+        return msg
+    }
+
+    func expectEncrypted(_ type: String) throws {
+        _ = try expectEncryptedMessage(type)
     }
 
     func ping() throws { try send(.ping(123), using: cipher) }
@@ -143,8 +164,8 @@ do {
     server.start()
     try until("listener") { server.localPort != nil }
     let port = server.localPort!
-    func phone(_ id: String) -> Phone {
-        let result = Phone(port: port, deviceID: id)
+    func phone(_ id: String, name: String = "Revocation fixture", deviceType: String? = nil) -> Phone {
+        let result = Phone(port: port, deviceID: id, deviceName: name, deviceType: deviceType)
         phones.append(result)
         return result
     }
@@ -216,6 +237,115 @@ do {
     try require(server.isConnected && !server.hasPendingPair,
                 "Completing new phone pairing clears hasPendingPair and promotes new phone")
     print("PASS onPairRequest and hasPendingPair survive concurrent old-phone reconnect and clear on pair completion")
+
+    // Multi-device anti-preemption: active recording session must survive idle reconnect of another device,
+    // and any challenger trying to record during an active session must be immediately rejected with source_busy.
+    let keyID = "88902f54-466b-4800-a5aa-e37ca0bd7233"
+    let keyToken = SymmetricKey(size: .bits256).withUnsafeBytes { Data($0) }
+    let phoneID = UUID().uuidString
+    let phoneToken = SymmetricKey(size: .bits256).withUnsafeBytes { Data($0) }
+    try store.trust(deviceID: keyID, name: "VoxChord Key", token: keyToken)
+    try store.trust(deviceID: phoneID, name: "iPhone", token: phoneToken)
+
+    let stateLock = NSLock()
+    var receivedStarts: [Int] = []
+    var receivedAudioSeqs: [UInt32] = []
+    var disconnectCount = 0
+    server.onMessage = { msg in
+        if msg.t == "audio.start", let sid = msg.session {
+            stateLock.lock(); receivedStarts.append(sid); stateLock.unlock()
+        }
+    }
+    server.onAudio = { pkt in
+        stateLock.lock(); receivedAudioSeqs.append(pkt.seq); stateLock.unlock()
+    }
+    server.onDisconnect = {
+        stateLock.lock(); disconnectCount += 1; stateLock.unlock()
+    }
+
+    let keyClient = phone(keyID, name: "VoxChord Key", deviceType: "voxchord_key")
+    try keyClient.authenticate(token: keyToken)
+    let idlePhone1 = phone(phoneID)
+    try idlePhone1.authenticate(token: phoneToken)
+    try require(server.connectedDeviceCount >= 2, "Both VoxChord Key and iPhone must coexist in ready pool")
+
+    try keyClient.sendEncrypted(.audioStart(session: 77))
+    try keyClient.sendAudio(session: 77, seq: 0, pcm: Data(repeating: 1, count: 640))
+    try until("VoxChord Key audio.start and seq=0 delivered") {
+        _ = RunLoop.main.run(mode: .default, before: Date().addingTimeInterval(0.01))
+        stateLock.lock(); defer { stateLock.unlock() }
+        return receivedStarts.contains(77) && receivedAudioSeqs.contains(0)
+    }
+    try require(server.hasActiveAudioSession, "Server must track active audio session owner")
+
+    // Idle iPhone drops and auto-reconnects while VoxChord Key is actively recording.
+    idlePhone1.stop()
+    let idlePhone2 = phone(phoneID)
+    try idlePhone2.authenticate(token: phoneToken)
+    _ = RunLoop.main.run(mode: .default, before: Date().addingTimeInterval(0.05))
+    stateLock.lock()
+    let disconnectsAfterIdleReconnect = disconnectCount
+    stateLock.unlock()
+    try require(disconnectsAfterIdleReconnect == 0, "Idle iPhone reconnect must not trigger onDisconnect or abort VoxChord Key")
+    try require(server.hasActiveAudioSession, "Active recording session must remain owned by VoxChord Key")
+
+    // Challenger iPhone attempts to start recording while VoxChord Key is still active.
+    try idlePhone2.sendEncrypted(.audioStart(session: 88))
+    let busyReply = try idlePhone2.expectEncryptedMessage("failure")
+    try require(busyReply.session == 88 && busyReply.code == "source_busy",
+                "Challenger audio.start must be immediately rejected with source_busy")
+    _ = RunLoop.main.run(mode: .default, before: Date().addingTimeInterval(0.05))
+    stateLock.lock()
+    let startsAfterChallenge = receivedStarts
+    stateLock.unlock()
+    try require(!startsAfterChallenge.contains(88), "Rejected challenger audio.start must not reach AppDelegate")
+
+    // Reverse check: while iPhone is recording, hardware key double-tap return must receive input.result(source_busy).
+    server.clearActiveSession()
+    try until("session lock cleared before reverse check") { !server.hasActiveAudioSession }
+    try idlePhone2.sendEncrypted(.audioStart(session: 89))
+    try until("iPhone audio.start accepted") {
+        _ = RunLoop.main.run(mode: .default, before: Date().addingTimeInterval(0.01))
+        stateLock.lock(); defer { stateLock.unlock() }
+        return receivedStarts.contains(89)
+    }
+    try keyClient.sendEncrypted(.input("return", revision: 99))
+    let keyReturnBusy = try keyClient.expectEncryptedMessage("input.result")
+    try require(keyReturnBusy.action == "return" && keyReturnBusy.seq == 99
+                && keyReturnBusy.status == "rejected" && keyReturnBusy.code == "source_busy",
+                "Hardware double-tap return during another device recording must be rejected with source_busy")
+    server.clearActiveSession()
+    try until("session lock cleared after reverse check") { !server.hasActiveAudioSession }
+
+    // Resume VoxChord Key session for remaining assertions.
+    try keyClient.sendEncrypted(.audioStart(session: 77))
+    try until("VoxChord Key resumed session 77") {
+        _ = RunLoop.main.run(mode: .default, before: Date().addingTimeInterval(0.01))
+        return server.hasActiveAudioSession
+    }
+
+    // VoxChord Key continues sending audio and receives session responses cleanly.
+    try keyClient.sendAudio(session: 77, seq: 1, pcm: Data(repeating: 2, count: 640))
+    try until("VoxChord Key seq=1 delivered after challenger rejection") {
+        _ = RunLoop.main.run(mode: .default, before: Date().addingTimeInterval(0.01))
+        stateLock.lock(); defer { stateLock.unlock() }
+        return receivedAudioSeqs.contains(1)
+    }
+    server.send(.result(session: 77, text: "ok", latency: 10, pasted: true, target: "Orca"))
+    let keyResult = try keyClient.expectEncryptedMessage("result")
+    try require(keyResult.session == 77, "Session result must route to active recording owner")
+    server.clearActiveSession()
+    try until("session lock cleared") { !server.hasActiveAudioSession }
+
+    // Now that session 77 finished, iPhone can start session 99 cleanly.
+    try idlePhone2.sendEncrypted(.audioStart(session: 99))
+    try until("iPhone session 99 accepted after lock released") {
+        _ = RunLoop.main.run(mode: .default, before: Date().addingTimeInterval(0.01))
+        stateLock.lock(); defer { stateLock.unlock() }
+        return receivedStarts.contains(99)
+    }
+    server.clearActiveSession()
+    print("PASS multi-device anti-preemption: idle reconnect preserves active recording and challenger is rejected with source_busy")
 } catch {
     fputs("FAIL \(error)\n", stderr)
     exitCode = 1

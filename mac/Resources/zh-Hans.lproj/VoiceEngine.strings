@@ -1,0 +1,23 @@
+/* Mac 三源音频引擎、本机直录、全局快捷键与悬浮 HUD 双语资源。 */
+"Other device is recording" = "其他设备正在录音";
+"Other device is recording · %@" = "其他设备正在录音 · %@";
+"VoxChord Key" = "VoxChord Key";
+"iPhone" = "iPhone";
+"Mac" = "Mac";
+"System Default" = "跟随系统默认";
+"Microphone permission required for Mac direct recording" = "使用 Mac 本机直录需要开启麦克风权限";
+"No available microphone detected on this Mac" = "未检测到可用的 Mac 麦克风输入设备";
+"Could not start Mac microphone capture" = "无法启动 Mac 麦克风采集";
+"Mac audio device changed. Recording was canceled." = "Mac 音频输入设备已变化，本次录音已取消。";
+"Hold to speak" = "长按说话";
+"Click to toggle" = "单击开关";
+"Right Option" = "右 Option";
+"Left Option" = "左 Option";
+"Right Command" = "右 Command";
+"Left Command" = "左 Command";
+"Right Shift" = "右 Shift";
+"Left Shift" = "左 Shift";
+"Right Control" = "右 Control";
+"Left Control" = "左 Control";
+"Fn" = "Fn";
+"Listening on %@" = "正在通过 %@ 聆听…";

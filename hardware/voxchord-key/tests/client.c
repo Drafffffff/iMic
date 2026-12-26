@@ -60,6 +60,13 @@ int main(int argc,char **argv) {
     }
     check(link_end(false),"end");
     while(!link_finished()) {check(link_poll(),"result");usleep(500);}
+    if(argc==5) {
+        link_reset_session();
+        check(link_send_return(42),"return");
+        bool applied=false;
+        while(!link_input_done(&applied)) {check(link_poll(),"input.result");usleep(500);}
+        if(!applied) {fprintf(stderr,"return rejected\n"); exit(1);}
+    }
     link_clear();close(fd);
     return 0;
 }

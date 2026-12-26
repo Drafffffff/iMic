@@ -1,0 +1,23 @@
+/* Bilingual strings for Mac 3-source voice engine, local mic, hotkey, and floating HUD. */
+"Other device is recording" = "Other device is recording";
+"Other device is recording · %@" = "Other device is recording · %@";
+"VoxChord Key" = "VoxChord Key";
+"iPhone" = "iPhone";
+"Mac" = "Mac";
+"System Default" = "System Default";
+"Microphone permission required for Mac direct recording" = "Microphone permission required for Mac direct recording";
+"No available microphone detected on this Mac" = "No available microphone detected on this Mac";
+"Could not start Mac microphone capture" = "Could not start Mac microphone capture";
+"Mac audio device changed. Recording was canceled." = "Mac audio device changed. Recording was canceled.";
+"Hold to speak" = "Hold to speak";
+"Click to toggle" = "Click to toggle";
+"Right Option" = "Right Option";
+"Left Option" = "Left Option";
+"Right Command" = "Right Command";
+"Left Command" = "Left Command";
+"Right Shift" = "Right Shift";
+"Left Shift" = "Left Shift";
+"Right Control" = "Right Control";
+"Left Control" = "Left Control";
+"Fn" = "Fn";
+"Listening on %@" = "Listening on %@";

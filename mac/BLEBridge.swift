@@ -2,6 +2,25 @@ import CoreBluetooth
 import Foundation
 import Network
 
+struct BLEDebugSessionSnapshot: Equatable {
+    let centralID: String
+    let downlinkMTU: Int
+    let uploadedBytes: Int
+    let downloadedBytes: Int
+    let incomingQueued: Int
+    let outgoingQueued: Int
+    let uploadBytesPerSecond: Int
+    let downloadBytesPerSecond: Int
+}
+
+struct BLEDebugSnapshot: Equatable {
+    let stateRaw: Int
+    let stateName: String
+    let isAdvertising: Bool
+    let serviceAdded: Bool
+    let sessions: [BLEDebugSessionSnapshot]
+}
+
 /// BLE 字节隧道；配对、AES-GCM 与音频校验仍复用本机 LinkServer。
 /// 支持多中心并发握手（上限与 LinkServer.maxPendingPeers 一致），避免旧订阅/RPA 轮换或未配对中心阻塞重连；
 /// CoreBluetooth delegate、Network 回调和所有缓冲状态都只在 queue 上访问。
@@ -41,6 +60,12 @@ final class BLEBridge: NSObject, CBPeripheralManagerDelegate {
         var reportedUpload = 0
         var reportedDownload = 0
         var reportTime = ProcessInfo.processInfo.systemUptime
+        var lastUploadRate = 0
+        var lastDownloadRate = 0
+        var rateWindowBytesUp = 0
+        var rateWindowBytesDown = 0
+        var rateWindowTime = ProcessInfo.processInfo.systemUptime
+        var lastWriteTime: TimeInterval?
 
         init(central: CBCentral) {
             self.id = central.identifier
@@ -94,6 +119,49 @@ final class BLEBridge: NSObject, CBPeripheralManagerDelegate {
             self.manager?.removeAllServices()
             self.manager?.delegate = nil
             self.manager = nil
+        }
+    }
+
+    func debugSnapshot() -> BLEDebugSnapshot {
+        queue.sync {
+            let state = manager?.state ?? .unknown
+            let name: String
+            switch state {
+            case .poweredOn: name = "poweredOn"
+            case .poweredOff: name = "poweredOff"
+            case .unauthorized: name = "unauthorized"
+            case .unsupported: name = "unsupported"
+            case .resetting: name = "resetting"
+            default: name = "unknown"
+            }
+            let now = ProcessInfo.processInfo.systemUptime
+            let list = sessions.values.sorted { $0.createdAt < $1.createdAt }.map { s -> BLEDebugSessionSnapshot in
+                let dt = now - s.rateWindowTime
+                if dt >= 0.4 {
+                    s.lastUploadRate = Int(Double(s.uploadedBytes - s.rateWindowBytesUp) / dt)
+                    s.lastDownloadRate = Int(Double(s.downloadedBytes - s.rateWindowBytesDown) / dt)
+                    s.rateWindowBytesUp = s.uploadedBytes
+                    s.rateWindowBytesDown = s.downloadedBytes
+                    s.rateWindowTime = now
+                }
+                return BLEDebugSessionSnapshot(
+                    centralID: String(s.id.uuidString.prefix(8)),
+                    downlinkMTU: s.central.maximumUpdateValueLength,
+                    uploadedBytes: s.uploadedBytes,
+                    downloadedBytes: s.downloadedBytes,
+                    incomingQueued: s.incomingBytes,
+                    outgoingQueued: s.outgoingBytes,
+                    uploadBytesPerSecond: s.lastUploadRate,
+                    downloadBytesPerSecond: s.lastDownloadRate
+                )
+            }
+            return BLEDebugSnapshot(
+                stateRaw: state.rawValue,
+                stateName: name,
+                isAdvertising: manager?.isAdvertising ?? false,
+                serviceAdded: serviceAdded,
+                sessions: list
+            )
         }
     }
 
@@ -215,6 +283,14 @@ final class BLEBridge: NSObject, CBPeripheralManagerDelegate {
             peripheral.respond(to: first, withResult: .success)
             return
         }
+        let now = ProcessInfo.processInfo.systemUptime
+        if let prev = session.lastWriteTime {
+            let gapMS = Int(((now - prev) * 1000.0).rounded())
+            if gapMS > 150, session.uploadedBytes >= 294 {
+                IMicLog.write("mac.ble", "uplink gap_ms=\(gapMS) bytes=\(session.uploadedBytes) incomingSize=\(size) queued=\(session.incomingBytes)")
+            }
+        }
+        session.lastWriteTime = now
         // 不在入队时假装成功；有响应写直到最后一片到 loopback 后才回复。
         for (index, request) in requests.enumerated() {
             session.incoming.append(Incoming(data: request.value ?? Data(), acknowledgement: index == requests.count - 1 ? first : nil))
@@ -243,6 +319,7 @@ final class BLEBridge: NSObject, CBPeripheralManagerDelegate {
         }
         let session = CentralSession(central: central)
         sessions[id] = session
+        peripheral.setDesiredConnectionLatency(.low, for: central)
         IMicLog.write("mac.ble", "subscribed central=\(id.uuidString.prefix(8)) downlinkMTU=\(central.maximumUpdateValueLength) sessions=\(sessions.count)")
         openLocalLocked(session)
         ensureAdvertisingLocked(peripheral)
@@ -292,11 +369,12 @@ final class BLEBridge: NSObject, CBPeripheralManagerDelegate {
 
     private func startAdvertisingLocked(_ peripheral: CBPeripheralManager) {
         guard peripheral.state == .poweredOn, serviceAdded else { return }
+        let localName = IMicLink.bleLocalName(macID: macID)
         peripheral.startAdvertising([
             CBAdvertisementDataServiceUUIDsKey: [Self.service],
-            CBAdvertisementDataLocalNameKey: "VoxChord · BLE"
+            CBAdvertisementDataLocalNameKey: localName
         ])
-        IMicLog.write("mac.ble", "advertising requested")
+        IMicLog.write("mac.ble", "advertising requested name=\(localName)")
     }
 
     private func ensureAdvertisingLocked(_ peripheral: CBPeripheralManager) {
@@ -379,10 +457,28 @@ final class BLEBridge: NSObject, CBPeripheralManagerDelegate {
         guard sessions[session.id] === session, session.localReady, !session.localWriting,
               let local = session.local,
               session.incomingHead < session.incoming.count,
-              let item = session.incoming[session.incomingHead] else { return }
+              let firstItem = session.incoming[session.incomingHead] else { return }
         let generation = session.generation
+        // Coalesce consecutive unacknowledged writes (writeWithoutResponse) into one loopback send.
+        var payload = firstItem.data
+        var ack: CBATTRequest? = firstItem.acknowledgement
+        var count = 1
+        if ack == nil {
+            var idx = session.incomingHead + 1
+            while idx < session.incoming.count, payload.count < 16_384, let next = session.incoming[idx] {
+                payload.append(next.data)
+                count += 1
+                if let nextAck = next.acknowledgement {
+                    ack = nextAck
+                    break
+                }
+                idx += 1
+            }
+        }
+        let batchBytes = payload.count
+        let batchCount = count
         session.localWriting = true
-        local.send(content: item.data, completion: .contentProcessed { [weak self, weak session, weak local] error in
+        local.send(content: payload, completion: .contentProcessed { [weak self, weak session, weak local] error in
             guard let self, let session, let local,
                   self.sessions[session.id] === session,
                   session.generation == generation,
@@ -392,12 +488,14 @@ final class BLEBridge: NSObject, CBPeripheralManagerDelegate {
                 self.closeSessionLocked(session, reason: "loopback write failed=\(error.localizedDescription)")
                 return
             }
-            if let request = item.acknowledgement { self.manager?.respond(to: request, withResult: .success) }
-            session.incomingBytes -= item.data.count
-            self.totalIncomingBytes = max(0, self.totalIncomingBytes - item.data.count)
-            session.uploadedBytes += item.data.count
-            session.incoming[session.incomingHead] = nil
-            session.incomingHead += 1
+            if let request = ack { self.manager?.respond(to: request, withResult: .success) }
+            session.incomingBytes -= batchBytes
+            self.totalIncomingBytes = max(0, self.totalIncomingBytes - batchBytes)
+            session.uploadedBytes += batchBytes
+            for i in 0..<batchCount {
+                session.incoming[session.incomingHead + i] = nil
+            }
+            session.incomingHead += batchCount
             self.compactIncomingLocked(session)
             self.reportTransferLocked(session)
             self.flushIncomingLocked(session)

@@ -62,9 +62,10 @@ iconutil -c icns "$OUT/iMic.iconset" -o "$APP/Contents/Resources/iMic.icns"
 build_binary() {
   swiftc -swift-version 5 -O "${SWIFT_FLAGS[@]}" -F "$ROOT/build/vendor/Sparkle" -framework Sparkle \
     -Xlinker -rpath -Xlinker @executable_path/../Frameworks -target "${1}-apple-macosx13.0" -sdk "$SDK" \
-    -framework AppKit -framework Network -framework CryptoKit -framework ApplicationServices -framework Vision -framework ScreenCaptureKit -framework ServiceManagement \
+    -framework AppKit -framework AVFoundation -framework CoreAudio -framework AudioToolbox -framework IOKit -framework Speech -framework Network -framework CryptoKit -framework ApplicationServices -framework Vision -framework ScreenCaptureKit -framework ServiceManagement \
     "$ROOT/shared/Localization.swift" "$ROOT/shared/LinkStatusText.swift" "$ROOT/shared/iMicLink.swift" \
     "$ROOT/shared/IMicLog.swift" \
+    "$ROOT/shared/SpeechPreview.swift" \
     "$ROOT/shared/DeepSeekPolicy.swift" \
     "$ROOT/shared/TextRevision.swift" \
     "$ROOT/shared/PolishOptions.swift" \
@@ -79,6 +80,12 @@ build_binary() {
     "$ROOT/mac/ASR.swift" \
     "$ROOT/mac/Credentials.swift" \
     "$ROOT/mac/ShortClipGate.swift" \
+    "$ROOT/mac/VoiceSources.swift" \
+    "$ROOT/mac/HardwareUSBManager.swift" \
+    "$ROOT/mac/VoiceSessionCoordinator.swift" \
+    "$ROOT/mac/LocalMicCapture.swift" \
+    "$ROOT/mac/GlobalHotkeyMonitor.swift" \
+    "$ROOT/mac/VoiceHUDPanel.swift" \
     "$ROOT/mac/SingleInstance.swift" \
     "$ROOT/mac/Permissions.swift" \
     "$ROOT/mac/Onboarding.swift" \
@@ -96,6 +103,8 @@ build_binary() {
     "$ROOT/mac/DockPresence.swift" \
     "$ROOT/mac/TextHistoryStore.swift" \
     "$ROOT/mac/TextHistoryWindow.swift" \
+    "$ROOT/mac/DebugPlaygroundWindow.swift" \
+    "$ROOT/mac/DebugPlayground.swift" \
     "$ROOT/mac/ExternalTextBridge.swift" \
     "$ROOT/mac/QwenNoteBridge.swift" \
     "$ROOT/mac/MacExperience.swift" \
@@ -154,7 +163,9 @@ cat > "$APP/Contents/Info.plist" <<PLIST
 <key>NSHighResolutionCapable</key><true/>
 <key>NSLocalNetworkUsageDescription</key><string>VoxChord connects to your iPhone over an encrypted local network or peer-to-peer voice link.</string>
 <key>NSBluetoothAlwaysUsageDescription</key><string>VoxChord connects to your iPhone over Bluetooth when the local network is unavailable.</string>
+<key>NSMicrophoneUsageDescription</key><string>VoxChord uses your Mac microphone for direct voice input when you press the push-to-talk shortcut.</string>
 <key>NSScreenCaptureUsageDescription</key><string>VoxChord locates text in the target field on this Mac for the polish highlight. Screenshots are never saved or uploaded.</string>
+<key>NSSpeechRecognitionUsageDescription</key><string>VoxChord uses on-device Apple Speech on this Mac to show live preview text while speaking. Final text is still refined by your configured model.</string>
 <key>NSBonjourServices</key><array><string>_imic._tcp</string></array>
 <key>NSHumanReadableCopyright</key><string>VoxChord · Voice input, one step less.</string>
 </dict></plist>
@@ -170,6 +181,10 @@ rm "$APP/Contents/Frameworks/Sparkle.framework/XPCServices"
 mkdir -p "$APP/Contents/Resources/Legal"
 cp "$ROOT/LICENSE" "$ROOT/THIRD_PARTY_NOTICES.md" "$APP/Contents/Resources/Legal/"
 ditto "$ROOT/licenses" "$APP/Contents/Resources/Legal/licenses"
+if [ -f "$ROOT/hardware/voxchord-key/rev-b/firmware/artifacts/application.uf2" ]; then
+  mkdir -p "$APP/Contents/Resources/Firmware"
+  cp "$ROOT/hardware/voxchord-key/rev-b/firmware/artifacts/application.uf2" "$APP/Contents/Resources/Firmware/application.uf2"
+fi
 
 
 # 使用开发者证书可以保持辅助功能授权在重新编译后继续有效。

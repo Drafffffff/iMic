@@ -167,7 +167,7 @@ final class BailianASR {
         let transport=transportFactory(request);self.transport=transport
         transport.resume();receive(current)
         sending=true
-        var parameters:[String:Any]=["format":"pcm","sample_rate":16000,"intermediate_result_enabled":false,
+        var parameters:[String:Any]=["format":"pcm","sample_rate":16000,"intermediate_result_enabled":true,
             "vad_model":"near_meeting_16k","heartbeat":true]
         if !vocabulary.isEmpty {parameters["vocabulary"]=vocabulary}
         sendJSON(["header":header("run-task"),"payload":["task_group":"audio","task":"asr",

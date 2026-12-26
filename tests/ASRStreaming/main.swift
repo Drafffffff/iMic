@@ -257,6 +257,7 @@ final class ASRStreamingTests: XCTestCase {
     func testEmptyVocabularyKeepsRunTaskUnchanged() throws {
         let parameters = try XCTUnwrap(transport.runTasks.first?["parameters"] as? [String: Any])
         XCTAssertEqual(Set(parameters.keys), ["format", "sample_rate", "intermediate_result_enabled", "vad_model", "heartbeat"])
+        XCTAssertEqual(parameters["intermediate_result_enabled"] as? Bool, true)
         XCTAssertNil(parameters["vocabulary"])
         XCTAssertEqual((transport.runTasks.first?["input"] as? [String: Any])?.isEmpty, true)
         let (other, _) = makeRecognizer(vocabulary: [:])

@@ -26,7 +26,10 @@ final class GestureControlTests: XCTestCase {
         for message in [LinkMessage.inputState(revision: 12, ready: true),
                         .inputState(revision: 13, ready: false), .input("clear", revision: 12),
                         .inputResult(revision: 12, applied: true),
-                        .inputResult(revision: 12, applied: false, message: "不可清空")] {
+                        .inputResult(revision: 12, applied: false, message: "不可清空"),
+                        .input("return", revision: 42),
+                        .inputResult(revision: 42, applied: true, action: "return"),
+                        .inputResult(revision: 42, applied: false, action: "return", code: "source_busy", message: "忙碌")] {
             XCTAssertEqual(try LinkMessage.decode(message.encoded()), message)
         }
         for invalid in [#"{"t":"input.state","status":"ready"}"#,
@@ -901,6 +904,149 @@ final class FocusLossAndResendProtocolTests: XCTestCase {
             | IMicLink.polishModesFeature
         XCTAssertEqual(existing & IMicLink.resendTextFeature, 0)
         XCTAssertEqual(IMicLink.resendTextFeature, 1 << 8)
+        XCTAssertEqual((existing | IMicLink.resendTextFeature) & IMicLink.audioADPCMFeature, 0)
+        XCTAssertEqual(IMicLink.audioADPCMFeature, 1 << 9)
+    }
+
+    func testIMAADPCMAudioPacketRoundTripAndValidation() throws {
+        // Generate two consecutive 20 ms frames (640 samples @ 16 kHz) of a voice-band signal.
+        // Frame 0 adapts stepIndex from 0; frame 1 verifies steady-state SNR (> 25 dB).
+        var frame0Data = Data(capacity: 640)
+        var frame1Data = Data(capacity: 640)
+        var frame1Original = [Int16]()
+        frame1Original.reserveCapacity(320)
+        for i in 0..<640 {
+            let t = Double(i) / 16_000.0
+            let v = 10_000.0 * sin(2.0 * .pi * 300.0 * t) + 4_000.0 * sin(2.0 * .pi * 700.0 * t)
+            let s = Int16(max(-32768.0, min(32767.0, v.rounded())))
+            var le = s.littleEndian
+            if i < 320 {
+                withUnsafeBytes(of: &le) { frame0Data.append(contentsOf: $0) }
+            } else {
+                frame1Original.append(s)
+                withUnsafeBytes(of: &le) { frame1Data.append(contentsOf: $0) }
+            }
+        }
+        var stepIndex = 0
+        _ = try AudioPacket(session: 77, seq: 11, pcm: frame0Data).encodedADPCM(initialStepIndex: &stepIndex)
+        let packet = AudioPacket(session: 77, seq: 12, pcm: frame1Data)
+        let encoded = try packet.encodedADPCM(initialStepIndex: &stepIndex)
+        XCTAssertEqual(encoded.count, 172) // 8 header + 4 ADPCM state + 160 nibbles
+
+        // Wire + AES-GCM frame size must fit inside a single 244-byte BLE ATT payload.
+        let cipher = LinkCipher(key: SymmetricKey(size: .bits256))
+        let sealed = try cipher.seal(encoded)
+        let wire = LinkWire.encode(kind: .sealedAudioADPCM, payload: sealed)
+        XCTAssertEqual(wire.count, 205)
+        XCTAssertLessThanOrEqual(wire.count, 244)
+
+        var decoder = LinkFrameDecoder()
+        let frames = try decoder.append(wire)
+        XCTAssertEqual(frames.count, 1)
+        XCTAssertEqual(frames[0].kind, .sealedAudioADPCM)
+        let decoded = try AudioPacket.decodeADPCM(try cipher.open(frames[0].payload))
+        XCTAssertEqual(decoded.session, 77)
+        XCTAssertEqual(decoded.seq, 12)
+        XCTAssertEqual(decoded.pcm.count, 640)
+
+        // Check steady-state signal-to-noise ratio > 25 dB and exact first sample.
+        var sigEnergy = 0.0
+        var errEnergy = 0.0
+        decoded.pcm.withUnsafeBytes { raw in
+            for i in 0..<320 {
+                let d = Int16(littleEndian: raw.loadUnaligned(fromByteOffset: i * 2, as: Int16.self))
+                if i == 0 { XCTAssertEqual(d, frame1Original[0]) }
+                let s = Double(frame1Original[i])
+                let e = Double(frame1Original[i]) - Double(d)
+                sigEnergy += s * s
+                errEnergy += e * e
+            }
+        }
+        let snrDB = 10.0 * log10(sigEnergy / max(errEnergy, 1.0))
+        XCTAssertGreaterThan(snrDB, 25.0)
+
+        // Reject invalid step index and reserved byte.
+        var badStep = encoded
+        badStep[10] = 89
+        XCTAssertThrowsError(try AudioPacket.decodeADPCM(badStep)) { error in
+            XCTAssertEqual(error as? LinkError, .invalidAudio)
+        }
+        var badReserved = encoded
+        badReserved[11] = 1
+        XCTAssertThrowsError(try AudioPacket.decodeADPCM(badReserved)) { error in
+            XCTAssertEqual(error as? LinkError, .invalidAudio)
+        }
+        XCTAssertThrowsError(try AudioPacket.decodeADPCM(encoded.dropLast())) { error in
+            XCTAssertEqual(error as? LinkError, .invalidAudio)
+        }
+    }
+
+    func testHardwareTelemetryHelloPongAndBLELocalName() throws {
+        // BLE LocalName fingerprint uses first 8 uppercase hex chars of mac_id.
+        let macID = "a1b2c3d4-5678-4000-9abc-def012345678"
+        XCTAssertEqual(IMicLink.bleShortTag(macID: macID), "A1B2C3D4")
+        XCTAssertEqual(IMicLink.bleLocalName(macID: macID), "VoxChord:A1B2C3D4")
+        XCTAssertEqual(IMicLink.bleLocalName(macID: ""), "VoxChord · BLE")
+
+        // New hardware hello with full optional telemetry.
+        let telemetry = DeviceTelemetry(
+            deviceType: "voxchord_key",
+            hwRev: "rev-b",
+            fwVersion: "0.3.0",
+            batteryMV: 4085,
+            batteryPct: 90,
+            usbPowered: true,
+            chargingState: "charging_est",
+            hostSlot: 2,
+            pairedSlots: 0b011
+        )
+        let hello = LinkMessage.hello(
+            deviceID: "88902f54-466b-4800-a5aa-e37ca0bd7233",
+            deviceName: "VoxChord Key",
+            publicKey: "AAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAA=",
+            hasToken: true,
+            telemetry: telemetry
+        )
+        let decodedHello = try LinkMessage.decode(try hello.encoded())
+        XCTAssertEqual(decodedHello.deviceType, "voxchord_key")
+        XCTAssertEqual(decodedHello.hwRev, "rev-b")
+        XCTAssertEqual(decodedHello.fwVersion, "0.3.0")
+        XCTAssertEqual(decodedHello.batteryMV, 4085)
+        XCTAssertEqual(decodedHello.batteryPct, 90)
+        XCTAssertEqual(decodedHello.usbPowered, true)
+        XCTAssertEqual(decodedHello.chargingState, "charging_est")
+        XCTAssertEqual(decodedHello.hostSlot, 2)
+        XCTAssertEqual(decodedHello.pairedSlots, 3)
+
+        // Heartbeat pong with updated telemetry merges cleanly.
+        let pong = LinkMessage.pong(123.5, telemetry: DeviceTelemetry(
+            batteryMV: 4170,
+            batteryPct: 98,
+            usbPowered: true,
+            chargingState: "full_est",
+            hostSlot: 2,
+            pairedSlots: 0b111
+        ))
+        let decodedPong = try LinkMessage.decode(try pong.encoded())
+        var merged = DeviceTelemetry()
+        merged.merge(from: decodedHello)
+        merged.merge(from: decodedPong)
+        XCTAssertEqual(merged.deviceType, "voxchord_key")
+        XCTAssertEqual(merged.hwRev, "rev-b")
+        XCTAssertEqual(merged.fwVersion, "0.3.0")
+        XCTAssertEqual(merged.batteryMV, 4170)
+        XCTAssertEqual(merged.batteryPct, 98)
+        XCTAssertEqual(merged.chargingState, "full_est")
+        XCTAssertEqual(merged.pairedSlots, 7)
+
+        // Legacy hello & pong without telemetry still decode cleanly.
+        let legacyHello = try LinkMessage.decode(Data(#"{"t":"hello","v":1,"device_id":"11111111-1111-4111-8111-111111111111","device_name":"iPhone","public_key":"abc","has_token":true}"#.utf8))
+        XCTAssertNil(legacyHello.deviceType)
+        XCTAssertNil(legacyHello.batteryMV)
+        XCTAssertNil(legacyHello.hostSlot)
+        let legacyPong = try LinkMessage.decode(Data(#"{"t":"pong","ts":42.0}"#.utf8))
+        XCTAssertEqual(legacyPong.ts, 42.0)
+        XCTAssertNil(legacyPong.chargingState)
     }
 
     func testResultMessageBackwardCompatibilityWithOptionalFocusLossFields() throws {
@@ -1042,5 +1188,41 @@ final class FocusLossAndResendProtocolTests: XCTestCase {
         cache.removeAll(forDeviceID: "phone-a")
         XCTAssertNil(cache.cachedReply(deviceID: "phone-a", seq: 2, action: "type_and_return", text: "第二段话"))
         XCTAssertEqual(cache.cachedReply(deviceID: "phone-b", seq: 3, action: "type", text: "第三段话"), reply3)
+    }
+
+    func testHelloDeviceTypeAndSourceBusyCode() throws {
+        let iphoneHello = LinkMessage.hello(
+            deviceID: "phone-id",
+            deviceName: "iPhone 17 Pro",
+            publicKey: "abc",
+            hasToken: true,
+            deviceType: "iphone"
+        )
+        let encoded = try iphoneHello.encoded()
+        let json = try JSONSerialization.jsonObject(with: encoded) as? [String: Any]
+        XCTAssertEqual(json?["device_type"] as? String, "iphone")
+        let decoded = try LinkMessage.decode(encoded)
+        XCTAssertEqual(decoded.deviceType, "iphone")
+        XCTAssertEqual(decoded, iphoneHello)
+
+        let legacyHello = LinkMessage.hello(
+            deviceID: "phone-id",
+            deviceName: "Legacy iPhone",
+            publicKey: "abc",
+            hasToken: false
+        )
+        let legacyJSON = try JSONSerialization.jsonObject(with: try legacyHello.encoded()) as? [String: Any]
+        XCTAssertNil(legacyJSON?["device_type"])
+        XCTAssertNil(try LinkMessage.decode(try legacyHello.encoded()).deviceType)
+
+        XCTAssertEqual(LinkStatusText.keys["source_busy"], "Another device is recording")
+        XCTAssertEqual(
+            LinkStatusText.text(code: "source_busy", message: "remote", fallback: "fallback"),
+            L10n.text("Another device is recording")
+        )
+        let failure = LinkMessage.failure(session: 7, code: "source_busy", message: "Another device is recording")
+        XCTAssertEqual(try LinkMessage.decode(try failure.encoded()), failure)
+        let error = LinkMessage.error("source_busy", "Another device is recording")
+        XCTAssertEqual(try LinkMessage.decode(try error.encoded()), error)
     }
 }

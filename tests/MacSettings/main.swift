@@ -76,14 +76,15 @@ _ = app.applicationShouldHandleReopen(application, hasVisibleWindows: false)
 check(app.window.isVisible, "Finder reopen still shows the main window")
 app.window.orderOut(nil)
 app.refreshUI()
-check(!app.pairPanel.isHidden && !app.firstPairSteps.isHidden, "Never paired shows code and three steps")
+check(app.pairPanel.isHidden && app.waitingPanel.isHidden && !app.stageStack.isHidden, "Three-source main window never blocks on single-device waiting screen")
+check(app.sourceBarView != nil && app.currentThreeSourceSnapshot().anyReady, "Top 3-source status bar enters ready state when any source is ready")
 try! app.store.trust(deviceID: UUID().uuidString, name: "Preview Phone", token: Data(repeating: 1, count: 32))
 app.refreshUI()
-check(app.pairPanel.isHidden && !app.waitingPanel.isHidden && app.pairedNames.stringValue == "Preview Phone", "Paired waiting makes the device primary")
+check(app.pairPanel.isHidden && app.waitingPanel.isHidden && !app.stageStack.isHidden, "Paired phone still keeps 3-source ready stage without blocking")
 app.pairNewPhone()
 check(app.window.isVisible && !app.pairPanel.isHidden, "New pairing opens main and reveals code")
 app.hidePairCode()
-check(app.pairPanel.isHidden, "Pair code collapses without losing paired devices")
+check(app.pairPanel.isHidden && !app.stageStack.isHidden, "Pair code collapses back to 3-source stage without losing paired devices")
 app.window.orderOut(nil)
 let settings = app.settingsCoordinator!
 check(!settings.loginCheck.isEnabled, "Preview/build paths cannot register login items")
@@ -211,16 +212,16 @@ app.refreshCloudFailure()
 check(app.issueLabel.stringValue.contains(L10n.text("Polish failed. Original text typed.")), "Polish fallback after input is explicit")
 app.showCloudFailure(.network, provider: .bailian, recognition: true)
 app.performIssueAction()
-check(app.connectionRecovered && app.issueLabel.stringValue.contains(L10n.text("Connection check passed. Record again on your iPhone.")) && app.menuIssueAction.isHidden, "Retry checks connectivity and asks for a fresh recording")
+check(app.connectionRecovered && app.issueLabel.stringValue.contains(L10n.text("Connection check passed. Record again.")) && app.menuIssueAction.isHidden, "Retry checks connectivity and asks for a fresh recording")
 app.refreshUI()
-check(app.issueLabel.stringValue.contains(L10n.text("Connection check passed. Record again on your iPhone.")), "Recovery message survives a UI refresh")
+check(app.issueLabel.stringValue.contains(L10n.text("Connection check passed. Record again.")), "Recovery message survives a UI refresh")
 app.clearCloudFailure()
 check(app.issueRow.isHidden && app.menuIssueAction.isHidden, "A new session clears stale failures")
 settings.window.makeKeyAndOrderFront(nil)
 let keyEvent = NSEvent.keyEvent(with: .keyDown, location: .zero, modifierFlags: .command,
     timestamp: 0, windowNumber: settings.window.windowNumber, context: nil,
     characters: "3", charactersIgnoringModifiers: "3", isARepeat: false, keyCode: 20)!
-check(SettingsPane.allCases == [.general, .bailian, .vocabulary, .iphone, .permissions, .advanced], "Settings tabs place Vocabulary next to Model Studio and Advanced last")
+check(SettingsPane.allCases == [.general, .bailian, .vocabulary, .devices, .permissions, .advanced], "Settings tabs place Vocabulary next to Model Studio, Devices & Inputs fourth, and Advanced last")
 check(settings.window.performKeyEquivalent(with: keyEvent) && tabs.selectedTabViewItemIndex == 2, "Command-3 selects Vocabulary using the real window keyboard handler")
 let second = SettingsWindowCoordinator(app: app)
 check((second.window.contentViewController as! NSTabViewController).selectedTabViewItemIndex == 2, "Last selected tab persists")
@@ -514,16 +515,48 @@ check(app.updateIsIdle && SetupProgress.saved() == nil, "Stale inProgressStep af
 MacPreferences.defaults.removeObject(forKey: SetupWizard.completedKey)
 
 // Quit / termination draft confirmation callback and pair code rotation in Settings.
-settings.select(.iphone)
+settings.select(.devices)
 settings.window.makeKeyAndOrderFront(nil)
-let iphonePane = tabs.tabViewItems[SettingsPane.allCases.firstIndex(of: .iphone)!].viewController!.view
-allViews(iphonePane).compactMap { $0 as? NSButton }.first { $0.title == L10n.text("Pair a new iPhone") }!.performClick(nil)
-let pairCodeField = allViews(iphonePane).compactMap { $0 as? NSTextField }.first { $0.identifier?.rawValue == "settingsPairCode" }!
+let devicesPane = tabs.tabViewItems[SettingsPane.allCases.firstIndex(of: .devices)!].viewController!.view
+check(allViews(devicesPane).compactMap { $0 as? NSButton }.contains { $0.title == L10n.text("USB Pair / Re-pair…") }, "Devices & Inputs exposes VoxChord Hardware USB pairing")
+check(allViews(devicesPane).compactMap { $0 as? NSButton }.contains { $0.title == L10n.text("Upgrade Firmware (UF2)…") }, "Devices & Inputs exposes UF2 upgrade entry")
+check(app.macDirectCheck != nil && app.macMicPicker != nil && app.macHotkeyPicker != nil && app.macTriggerModeButtons != nil, "Devices & Inputs exposes Mac Microphone controls")
+allViews(devicesPane).compactMap { $0 as? NSButton }.first { $0.title == L10n.text("Pair a new iPhone") }!.performClick(nil)
+let pairCodeField = allViews(devicesPane).compactMap { $0 as? NSTextField }.first { $0.identifier?.rawValue == "settingsPairCode" }!
 app.store.overrideCode("111222")
 settings.refreshPairCode()
 let beforePairLabel = pairCodeField.stringValue
 app.rotatePairCode()
 check(pairCodeField.stringValue != beforePairLabel && pairCodeField.stringValue.contains(PairingCode.formatted(app.store.currentCode())), "Regenerate immediately updates the pair code in Settings")
+
+// Permissions tab includes Microphone row, and Advanced includes Debug Playground (⌘D).
+settings.select(.permissions)
+let permissionsPane = tabs.tabViewItems[SettingsPane.allCases.firstIndex(of: .permissions)!].viewController!.view
+check(allViews(permissionsPane).compactMap { $0 as? NSTextField }.contains { $0.stringValue == L10n.text("Microphone") }, "Permissions pane includes Microphone authorization row")
+settings.select(.advanced)
+let advancedPane = tabs.tabViewItems[SettingsPane.allCases.firstIndex(of: .advanced)!].viewController!.view
+check(allViews(advancedPane).compactMap { $0 as? NSButton }.contains { $0.title == L10n.text("Debug Playground… (⌘D)") }, "Advanced pane exposes Debug Playground (⌘D)")
+
+// Hardware USB protocol checks (slots 1-3 aligned to Rev B 0.3.0 + legacy fallback + UF2 magic validation).
+let slot1Payload = try! HardwareUSBProtocol.provisionLine(macID: app.store.macID, code: "123456", slot: 1)
+check(String(decoding: slot1Payload, as: UTF8.self) == "SLOT 1 \(app.store.macID) 123456\n", "Slot 1 uses Rev B 0.3.0 SLOT wire format")
+let slot3Payload = try! HardwareUSBProtocol.provisionLine(macID: app.store.macID, code: "654321", slot: 3)
+check(String(decoding: slot3Payload, as: UTF8.self) == "SLOT 3 \(app.store.macID) 654321\n", "Slot 3 encodes SLOT 3 prefix cleanly")
+let legacyPayload = try! HardwareUSBProtocol.provisionLine(macID: app.store.macID, code: "123456", slot: 1, legacy: true)
+check(String(decoding: legacyPayload, as: UTF8.self) == "\(app.store.macID) 123456\n", "Legacy fallback preserves Rev B 0.2.x wire format")
+var fakeUF2 = Data(repeating: 0, count: 512)
+fakeUF2.replaceSubrange(0..<4, with: withUnsafeBytes(of: UInt32(0x0A32_4655).littleEndian) { Data($0) })
+fakeUF2.replaceSubrange(4..<8, with: withUnsafeBytes(of: UInt32(0x9E5D_5157).littleEndian) { Data($0) })
+fakeUF2.replaceSubrange(508..<512, with: withUnsafeBytes(of: UInt32(0x0AB1_6F30).littleEndian) { Data($0) })
+check(HardwareUSBProtocol.isValidUF2(fakeUF2), "UF2 validator accepts valid 512-byte UF2 block")
+check(!HardwareUSBProtocol.isValidUF2(Data(repeating: 0, count: 512)), "UF2 validator rejects invalid magic bytes")
+
+// Menu bar includes 3-source live status rows & Mac direct recording toggle.
+check(app.menuKeyStatusItem != nil && app.menuPhoneStatusItem != nil && app.menuMacStatusItem != nil && app.menuMacDirectItem != nil, "Status menu exposes all three sources and Mac direct recording toggle")
+app.toggleMenuMacDirect()
+check(!MacDirectMicConfig.isEnabled() && app.menuMacDirectItem.state == .off, "Status menu toggles Mac direct recording off")
+app.toggleMenuMacDirect()
+check(MacDirectMicConfig.isEnabled() && app.menuMacDirectItem.state == .on, "Status menu toggles Mac direct recording back on")
 settings.select(.bailian)
 key.value = "sk-unsaved-quit-draft-key"
 check(key.dirty && settings.window.isVisible, "Draft prepared for termination check")

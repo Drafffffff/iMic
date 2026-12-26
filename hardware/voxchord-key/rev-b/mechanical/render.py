@@ -9,13 +9,16 @@ import sys
 
 source,dest=map(Path,sys.argv[sys.argv.index('--')+1:])
 dest.mkdir(parents=True,exist_ok=True)
+variant=source/"variant.json"
+reinforced=variant.exists() and json.loads(variant.read_text())["process"]=="reinforced"
+direct=(source/'tray.stl').exists()
 layout=json.loads((Path(__file__).resolve().parents[1]/"layout.json").read_text())
-top=layout['case'][2]
+top=layout['case'][2]+(.40 if reinforced else 0)
 bpy.ops.wm.read_factory_settings(use_empty=True)
 sc=bpy.context.scene
 sc.render.engine='CYCLES'
 draft=os.environ.get('DRAFT')
-sc.cycles.samples=6 if draft else 48
+sc.cycles.samples=6 if draft else (24 if direct else 48)
 sc.view_settings.look='AgX - Medium High Contrast'
 sc.cycles.use_denoising=True
 sc.render.resolution_percentage=42 if draft else 100
@@ -58,7 +61,7 @@ for m in [ivory,fog,orange]:
     link(coord.outputs['Object'],tex.inputs['Vector'])
     link(tex.outputs['Fac'],bump.inputs['Height'])
     link(bump.outputs['Normal'],nodes['Principled BSDF'].inputs['Normal'])
-materials={'gasket':carbon,'base':fog,'lid':ivory,'keycap':orange,'lightpipe':lens,'carrier':pcb,'radio':carbon,
+materials={'tray':fog,'gasket':carbon,'base':fog,'lid':ivory,'keycap':orange,'lightpipe':lens,'carrier':pcb,'radio':carbon,
  'positive':mat('Insulation red',(.55,.04,.02)),'negative':carbon,'usb':steel,'mic':steel,'led':lens,'soc':steel,'antenna':ivory,'switch':carbon,'cell':foil}
 objects={}
 for p in sorted(source.glob('*.stl')):
@@ -90,15 +93,21 @@ def lettering(label,x,y,width,font='Arial Bold.ttf',spacing=1.0):
     ob.parent=objects['lid']
     ob.rotation_euler.z=radians(180)
 
-lettering('LINK',23.20,8.3,4.20,spacing=1.10)
-lettering('VOXCHORD',17.20,29.90,13.60)
-lettering('KEY / 01',23.92,27.00,6.88,'Andale Mono.ttf')
-bpy.ops.mesh.primitive_cube_add(size=1,location=(19.8,-27.00,top+.005))
+if direct:
+    lettering('LINK',25.1,11.05,4.2,spacing=1.10)
+    lettering('VOXCHORD',18.85,29.90,13.60)
+    lettering('KEY / 01',25.57,27.00,6.88,'Andale Mono.ttf')
+    bpy.ops.mesh.primitive_cube_add(size=1,location=(21.45,-27.00,top+.005))
+else:
+    lettering('LINK',23.20,8.3,4.20,spacing=1.10)
+    lettering('VOXCHORD',17.20,29.90,13.60)
+    lettering('KEY / 01',23.92,27.00,6.88,'Andale Mono.ttf')
+    bpy.ops.mesh.primitive_cube_add(size=1,location=(19.8,-27.00,top+.005))
 rule=bpy.context.object
 rule.dimensions=(5.2,.12,.008)
 rule.parent=objects['lid']
 rule.data.materials.append(carbon)
-bpy.ops.mesh.primitive_plane_add(size=600,location=(0,0,-.025))
+bpy.ops.mesh.primitive_plane_add(size=600,location=(0,0,-.325 if reinforced else -.025))
 floor=bpy.context.object
 floor.data.materials.append(mat('Studio grey',(.32,.337,.35)))
 def light(name,location,energy,size):
@@ -136,7 +145,7 @@ for name,obj in objects.items():
                           Matrix.Translation((-18.5,18.5,-9.45)))
     else:
         obj.location.z+={'base':0,'cell':10,'positive':10,'negative':10,
-                         'gasket':35,'lightpipe':37,'keycap':37,
+                         'tray':35,'gasket':28 if direct else 35,'lightpipe':37,'keycap':37,
                          'screw0':-16,'screw1':-16}.get(name,22)
 light('Top',(-40,12,116),44000,50)
 clear=mat('8001 unlit',(.70,.82,.85),.05,.18)
@@ -146,8 +155,7 @@ sc.render.resolution_x,sc.render.resolution_y=1620,2400
 render('exploded',(18.5,-18.5,28),(-42,-110,53),107)
 sc.render.resolution_x,sc.render.resolution_y=2160,1800
 
-# Same scale for the three sections. The lower right follows the diagonal
-# between the chip and the lens, not the plane of the switch.
+# Same scale for all three cuts. The lower right follows the optical axis.
 for obj in list(sc.objects):
     if obj.type in ['FONT','MESH']:obj.hide_render=True
 bpy.ops.mesh.primitive_plane_add(size=300,location=(18,-3,13),rotation=(radians(90),0,0))
@@ -158,15 +166,15 @@ cut_face=mat('Sectioned polymer',(.60,.56,.51))
 inner=mat('Recess shadow',(.10,.095,.085))
 for section,x,z,title in [('ptt',18.5,11,'01   PTT   /   SW1'),
                           ('audio',11.625,0,'02   PDM   /   MK1'),
-                          ('light',25.375,0,'03   LINK  /   D2')]:
+                          ('light',25.375,0,'03   LED   /   D2' if direct else '03   LINK  /   D2')]:
     for p in sorted((source/section).glob('*.stl')):
         bpy.ops.wm.stl_import(filepath=str(p))
         obj=bpy.context.object
         obj.location=(x,-18,z)
         obj.data.materials.append(objects[p.stem].data.materials[0])
-        if p.stem in ['lid','base']:
+        if p.stem in ['lid','base','tray']:
             obj.data.materials[0]=inner
-            obj.data.materials.append(cut_face)
+            obj.data.materials.append(fog if p.stem=='tray' else cut_face)
             for face in obj.data.polygons:
                 if face.normal.y<-.999 and abs(face.center.y)<.0001:face.material_index=1
     cu=bpy.data.curves.new(title,'FONT')

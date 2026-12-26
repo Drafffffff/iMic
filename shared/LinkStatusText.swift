@@ -25,6 +25,7 @@ public enum LinkStatusText {
         "pair_code": "Incorrect pairing code. Please retry.",
         "pair_locked": "Too many pairing attempts. Wait before entering the new code shown on your Mac.",
         "busy": "Your Mac is still processing. Please retry shortly.",
+        "source_busy": "Another device is recording",
         "clear_in_progress": "Clearing the text field. Please retry shortly.",
         "input_in_progress": "Previous text is still being typed. Please retry shortly.",
         "key": "Configure your Model Studio API Key first",

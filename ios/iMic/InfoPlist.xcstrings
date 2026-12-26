@@ -37,6 +37,24 @@
         }
       }
     },
+    "mac.NSMicrophoneUsageDescription": {
+      "comment": "mac",
+      "extractionState": "manual",
+      "localizations": {
+        "en": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "VoxChord uses your Mac microphone for direct voice input when you press the push-to-talk shortcut."
+          }
+        },
+        "zh-Hans": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "VoxChord 需要使用你的 Mac 麦克风，以便按下快捷键时直接语音输入。"
+          }
+        }
+      }
+    },
     "mac.NSScreenCaptureUsageDescription": {
       "comment": "mac",
       "extractionState": "manual",
@@ -51,6 +69,24 @@
           "stringUnit": {
             "state": "translated",
             "value": "VoxChord 仅在本机识别目标输入框的文字位置，用于润色完成时的扫光效果，不保存或上传截图。"
+          }
+        }
+      }
+    },
+    "mac.NSSpeechRecognitionUsageDescription": {
+      "comment": "mac",
+      "extractionState": "manual",
+      "localizations": {
+        "en": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "VoxChord uses on-device Apple Speech on this Mac to show live preview text while speaking. Final text is still refined by your configured model."
+          }
+        },
+        "zh-Hans": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "VoxChord 仅在 Mac 本地使用 Apple Speech 生成说话时的实时预览文字，最终正文仍由你配置的模型校准。"
           }
         }
       }

@@ -13,11 +13,22 @@ extension AppDelegate: NSMenuDelegate {
             let value = NSMenuItem(title: title, action: action, keyEquivalent: key)
             value.target = self; return value
         }
-        menuStatusItem = item(L10n.text("○ Waiting for your iPhone"), nil); menuStatusItem.isEnabled = false
+        menuStatusItem = item(L10n.text("VoxChord ready"), nil); menuStatusItem.isEnabled = false
         menu.addItem(menuStatusItem)
         menuIssueAction = item(L10n.text("Open Settings"), #selector(performIssueAction)); menuIssueAction.isHidden = true
         menu.addItem(menuIssueAction)
+
         menu.addItem(.separator())
+        menuKeyStatusItem = item(L10n.text("○ VoxChord Key · Not paired"), #selector(showHardwareUSBWizard))
+        menu.addItem(menuKeyStatusItem)
+        menuPhoneStatusItem = item(L10n.text("○ iPhone · Standby"), #selector(openDevicesSettings))
+        menu.addItem(menuPhoneStatusItem)
+        menuMacStatusItem = item(L10n.text("○ Mac Mic · Ready"), #selector(openDevicesSettings))
+        menu.addItem(menuMacStatusItem)
+
+        menu.addItem(.separator())
+        menuMacDirectItem = item(L10n.text("Mac direct recording"), #selector(toggleMenuMacDirect))
+        menu.addItem(menuMacDirectItem)
         menuPolishItem = item(L10n.text("AI polish"), #selector(toggleMenuPolish)); menu.addItem(menuPolishItem)
         let modes = NSMenu(); modes.autoenablesItems = false
         menuModeItems = PolishMode.allCases.enumerated().map { index, mode in
@@ -30,9 +41,12 @@ extension AppDelegate: NSMenuDelegate {
         menuQwenNoteItem = item(L10n.text("QwenNote A2 input"), #selector(toggleMenuQwenNote))
         menuQwenNoteItem.isHidden = true
         menu.addItem(menuQwenNoteItem)
+
         menu.addItem(.separator())
         menu.addItem(item(L10n.text("Open VoxChord"), #selector(show)))
         menu.addItem(item(L10n.text("Text History…"), #selector(showTextHistory), key: "y"))
+        menuHardwareWizardItem = item(L10n.text("Pair or update VoxChord Key…"), #selector(showHardwareUSBWizard))
+        menu.addItem(menuHardwareWizardItem)
         menu.addItem(item(L10n.text("Pair a new iPhone…"), #selector(pairNewPhone)))
         menu.addItem(item(L10n.text("Settings…"), #selector(showSettings), key: ","))
         menu.addItem(.separator())
@@ -41,6 +55,7 @@ extension AppDelegate: NSMenuDelegate {
         menu.addItem(.separator())
         menu.addItem(item(L10n.text("Quit VoxChord"), #selector(quit), key: "q"))
         statusMenu = menu
+
         let appMenu = NSMenu(); let root = NSMenuItem(); root.submenu = menu
         appMenu.addItem(root)
         // Key equivalents travel through the main menu to the first responder,
@@ -61,6 +76,16 @@ extension AppDelegate: NSMenuDelegate {
         editItem(L10n.text("Select All"), #selector(NSText.selectAll(_:)), "a")
         let editRoot = NSMenuItem(title: edit.title, action: nil, keyEquivalent: "")
         editRoot.submenu = edit; appMenu.addItem(editRoot)
+
+        // Developer menu keeps Debug Playground (⌘D) available without cluttering the user dropdown.
+        let developer = NSMenu(title: L10n.text("Developer"))
+        let playgroundItem = item(L10n.text("Debug Playground…"), #selector(showDebugPlayground), key: "d")
+        playgroundItem.keyEquivalentModifierMask = [.command]
+        developer.addItem(playgroundItem)
+        let developerRoot = NSMenuItem(title: developer.title, action: nil, keyEquivalent: "")
+        developerRoot.submenu = developer
+        appMenu.addItem(developerRoot)
+
         NSApp.mainMenu = appMenu
         refreshStatusMenu()
     }
@@ -74,6 +99,8 @@ extension AppDelegate: NSMenuDelegate {
 
     func refreshStatusMenu() {
         guard menuStatusItem != nil else { return }
+        let sources = currentThreeSourceSnapshot()
+
         if connectionRecovered {
             menuStatusItem.title = L10n.text("Connection check passed · Record again")
         } else if let cloudFailure {
@@ -82,9 +109,59 @@ extension AppDelegate: NSMenuDelegate {
             menuStatusItem.title = L10n.text("Setup required: Accessibility")
         } else if pairingRequested && currentSession == nil {
             menuStatusItem.title = L10n.text("Enter the pairing code on your iPhone")
-        } else if let connectedName {
-            menuStatusItem.title = L10n.text("● Connected to %@", L10n.argument(connectedName))
-        } else { menuStatusItem.title = L10n.text("○ Waiting for your iPhone") }
+        } else if let active = sources.activeSource {
+            menuStatusItem.title = L10n.text("● Recording · %@", L10n.argument(active.displayName))
+        } else if sources.anyReady {
+            menuStatusItem.title = L10n.text("● Ready · %@/3 sources", L10n.argument(sources.readyCount))
+        } else {
+            menuStatusItem.title = L10n.text("○ No input source ready")
+        }
+
+        // VoxChord Key live row
+        let key = sources.key
+        let usbConnected = hardwareUSB.detectedSerialDevice != nil || hardwareUSB.detectedBootloaderVolume != nil
+        let keyPrefix = (key.isReady || usbConnected) ? "●" : "○"
+        let keyStateText: String
+        switch key.linkState {
+        case .recording: keyStateText = L10n.text("Recording")
+        case .hotLinked: keyStateText = L10n.text("Hot-linked")
+        case .standby: keyStateText = L10n.text("Ready standby")
+        case .usbConnected: keyStateText = L10n.text("USB connected")
+        case .unpaired: keyStateText = usbConnected ? L10n.text("USB ready") : L10n.text("Not paired")
+        }
+        var keyParts = ["\(keyPrefix) VoxChord Key", keyStateText]
+        if key.isReady {
+            keyParts.append(L10n.text("Slot %@", L10n.argument(key.activeSlot)))
+        }
+        if let battery = key.batteryBadgeText {
+            keyParts.append(battery)
+        }
+        menuKeyStatusItem?.title = keyParts.joined(separator: " · ")
+
+        // iPhone live row
+        let phone = sources.iphone
+        if let name = phone.connectedName {
+            let transport = phone.transport == .ble ? "BLE" : "Wi-Fi"
+            menuPhoneStatusItem?.title = L10n.text("● iPhone · %@ (%@)", L10n.argument(name), L10n.argument(transport))
+        } else if phone.pairedCount > 0 {
+            menuPhoneStatusItem?.title = L10n.text("○ iPhone · Standby")
+        } else {
+            menuPhoneStatusItem?.title = L10n.text("○ iPhone · Not paired")
+        }
+
+        // Mac Mic live row
+        let mac = sources.macMic
+        if !mac.enabled {
+            menuMacStatusItem?.title = L10n.text("○ Mac Mic · Disabled")
+        } else if mac.permission != .authorized {
+            menuMacStatusItem?.title = L10n.text("○ Mac Mic · Mic permission required")
+        } else {
+            menuMacStatusItem?.title = L10n.text("● Mac Mic · %@ ready", L10n.argument(mac.hotkey.shortName))
+        }
+
+        menuMacDirectItem?.title = L10n.text("Mac direct recording (%@)", L10n.argument(mac.hotkey.shortName))
+        menuMacDirectItem?.state = mac.enabled ? .on : .off
+
         menuIssueAction?.isHidden = cloudFailure == nil
         menuIssueAction?.title = cloudFailure == .network ? L10n.text("Retry connection") : L10n.text("Open Settings")
         menuIssueAction?.isEnabled = currentSession == nil && connectionCheck == nil
@@ -96,6 +173,19 @@ extension AppDelegate: NSMenuDelegate {
         let qwenStatus = preview == nil ? QwenNoteBridge.status() : .notInstalled
         menuQwenNoteItem?.isHidden = qwenStatus == .notInstalled
         menuQwenNoteItem?.state = qwenStatus == .active ? .on : .off
+    }
+
+    @objc func openDevicesSettings() {
+        settingsCoordinator?.select(.devices)
+        showSettings()
+    }
+
+    @objc func toggleMenuMacDirect() {
+        let next = !MacDirectMicConfig.isEnabled()
+        MacDirectMicConfig.setEnabled(next)
+        IMicLog.write("mac.settings", "macDirectRecording=\(next)")
+        macDirectCheck?.state = next ? .on : .off
+        refreshUI()
     }
 
     @objc func openWebsite() {
@@ -155,9 +245,7 @@ extension AppDelegate: NSMenuDelegate {
             if let name = connectedName {
                 setStatus(L10n.text("Connected to %@", L10n.argument(name)))
             } else {
-                setStatus(key.stringValue.isEmpty
-                    ? L10n.text("Configure your Model Studio API Key first##b5e24567")
-                    : L10n.text("Waiting for your iPhone"))
+                setStatus(defaultIdleStatusText())
             }
         }
         refreshUI()
@@ -185,7 +273,7 @@ extension AppDelegate: NSMenuDelegate {
         guard issueRow != nil else { return }
         issueRow.isHidden = cloudFailure == nil && !connectionRecovered
         if connectionRecovered {
-            issueLabel.stringValue = L10n.text("Connection check passed. Record again on your iPhone.")
+            issueLabel.stringValue = L10n.text("Connection check passed. Record again.")
             issueButton.isHidden = true
             return
         }

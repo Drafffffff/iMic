@@ -30,11 +30,14 @@ struct TextHistoryEntry: Codable, Equatable {
     /// nil: recognition only, polish was off.
     var polish: Polish?
     var outcome: Outcome
+    /// Voice source identifier ("voxchord_key", "iphone", "mac_built_in", or nil for legacy entries).
+    var source: String?
 
     init(id: UUID = UUID(), date: Date = Date(), appName: String?, bundleID: String?,
-         original: String, final: String, polish: Polish?, outcome: Outcome) {
+         original: String, final: String, polish: Polish?, outcome: Outcome, source: String? = nil) {
         self.id = id; self.date = date; self.appName = appName; self.bundleID = bundleID
         self.original = original; self.final = final; self.polish = polish; self.outcome = outcome
+        self.source = source
     }
 
     var hasDistinctOriginal: Bool { !original.isEmpty && original != final }

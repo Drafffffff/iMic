@@ -1136,12 +1136,15 @@ final class SessionModel: ObservableObject {
     }
 
     private func handle(_ message: LinkMessage) {
-        guard let active = activeSession else {
+        let isSourceBusy = message.t == "failure" && message.code == "source_busy"
+        guard let active = activeSession ?? (isSourceBusy && (phase == .listening || phase == .transcribing) ? session : nil) else {
             IMicLog.write("iphone.session", "\(message.t) ignored no active session session=\(message.session ?? -1)")
             return
         }
         IMicLog.write("iphone.session", "receive \(message.t) session=\(message.session ?? -1) active=\(active) frames=\(frames) samples=\(samples)")
-        if let sid = message.session, sid != Int(active) { return }
+        if !isSourceBusy, let sid = message.session, sid != Int(active) { return }
+        if isSourceBusy, let sid = message.session, sid != 0, sid != Int(active) { return }
+        let wasListening = phase == .listening
         wantsRecording = false
         timer?.invalidate()
         timer = nil
@@ -1155,7 +1158,12 @@ final class SessionModel: ObservableObject {
         buffered.removeAll()
         pending.removeAll()
         syntheticData.removeAll()
-        stopVisualInput()
+        if isSourceBusy {
+            audio.setMonitoring(false)
+            preRoll.removeAll()
+            waveformTrace.cancel()
+        }
+        stopVisualInput(reset: isSourceBusy)
         activeSession = nil
         activeSessionMacID = nil
         streaming = false
@@ -1171,6 +1179,16 @@ final class SessionModel: ObservableObject {
         announcedSession = false
         if message.t == "failure" {
             stopLivePreview()
+            lastResultCode = message.code
+            if isSourceBusy {
+                let busyText = LinkStatusText.text(code: "source_busy", message: message.message, fallback: L10n.text("Another device is recording"))
+                phase = .error
+                self.message = busyText
+                showNotice(busyText)
+                if wasListening { updateAudioStandby() }
+                Haptics.shared.play(.tap)
+                return
+            }
             phase = .error
             if !liveTranscript.isEmpty { transcript = liveTranscript }
             self.message = LinkStatusText.text(code: message.code, message: message.message, fallback: L10n.text("Recognition failed. Please retry."))

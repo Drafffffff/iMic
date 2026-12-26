@@ -1,5 +1,6 @@
 import AppKit
 import ApplicationServices
+import AVFoundation
 
 extension NSColor {
     static let imicInk = NSColor(srgbRed: 0.035, green: 0.035, blue: 0.035, alpha: 1)
@@ -25,6 +26,213 @@ final class FlippedInkView: NSView {
     override func draw(_ dirtyRect: NSRect) {
         NSColor.imicInk.setFill()
         dirtyRect.fill()
+    }
+}
+
+/// Interactive status tile for one of the three first-class input sources.
+final class SourceStatusCardView: NSView {
+    let source: VoiceInputSource
+    var onClick: (() -> Void)?
+
+    private let dotLabel = NSTextField(labelWithString: "○")
+    private let techLabel = NSTextField(labelWithString: "")
+    private let primaryLabel = NSTextField(labelWithString: "")
+    private let detailLabel = NSTextField(labelWithString: "")
+
+    init(source: VoiceInputSource) {
+        self.source = source
+        super.init(frame: .zero)
+        wantsLayer = true
+        layer?.backgroundColor = NSColor.imicCard.cgColor
+        layer?.cornerRadius = 9
+        layer?.borderWidth = 1
+        layer?.borderColor = NSColor.imicHairline.cgColor
+
+        dotLabel.font = .systemFont(ofSize: 9, weight: .bold)
+        dotLabel.setContentHuggingPriority(.required, for: .horizontal)
+
+        techLabel.font = .monospacedSystemFont(ofSize: 9, weight: .bold)
+        techLabel.lineBreakMode = .byTruncatingTail
+        techLabel.setContentCompressionResistancePriority(.defaultLow, for: .horizontal)
+
+        primaryLabel.font = .systemFont(ofSize: 11.5, weight: .medium)
+        primaryLabel.lineBreakMode = .byTruncatingTail
+        primaryLabel.maximumNumberOfLines = 1
+        primaryLabel.setContentCompressionResistancePriority(.defaultLow, for: .horizontal)
+
+        detailLabel.font = .monospacedSystemFont(ofSize: 9.5, weight: .regular)
+        detailLabel.lineBreakMode = .byTruncatingTail
+        detailLabel.maximumNumberOfLines = 1
+        detailLabel.setContentCompressionResistancePriority(.defaultLow, for: .horizontal)
+
+        let topRow = NSStackView(views: [dotLabel, techLabel])
+        topRow.orientation = .horizontal
+        topRow.alignment = .centerY
+        topRow.spacing = 5
+
+        let stack = NSStackView(views: [topRow, primaryLabel, detailLabel])
+        stack.orientation = .vertical
+        stack.alignment = .leading
+        stack.spacing = 4
+        stack.translatesAutoresizingMaskIntoConstraints = false
+        addSubview(stack)
+
+        NSLayoutConstraint.activate([
+            stack.topAnchor.constraint(equalTo: topAnchor, constant: 9),
+            stack.bottomAnchor.constraint(equalTo: bottomAnchor, constant: -9),
+            stack.leadingAnchor.constraint(equalTo: leadingAnchor, constant: 10),
+            stack.trailingAnchor.constraint(equalTo: trailingAnchor, constant: -10),
+            topRow.widthAnchor.constraint(equalTo: stack.widthAnchor),
+            primaryLabel.widthAnchor.constraint(equalTo: stack.widthAnchor),
+            detailLabel.widthAnchor.constraint(equalTo: stack.widthAnchor)
+        ])
+
+        let click = NSClickGestureRecognizer(target: self, action: #selector(handleClick))
+        addGestureRecognizer(click)
+    }
+
+    required init?(coder: NSCoder) { fatalError() }
+
+    func configure(tag: String, primary: String, detail: String, ready: Bool, active: Bool, accentDetail: Bool = false) {
+        dotLabel.stringValue = (active || ready) ? "●" : "○"
+        dotLabel.textColor = (active || ready) ? .imicOrange : .imicMuted
+        techLabel.attributedStringValue = NSAttributedString(
+            string: tag,
+            attributes: [
+                .font: NSFont.monospacedSystemFont(ofSize: 9, weight: .bold),
+                .foregroundColor: active ? NSColor.imicOrange : (ready ? NSColor.imicIvory : NSColor.imicMuted),
+                .kern: 0.9
+            ]
+        )
+        primaryLabel.stringValue = primary
+        primaryLabel.textColor = (active || ready) ? .imicIvory : .imicMuted
+        detailLabel.stringValue = detail
+        detailLabel.textColor = (active || accentDetail) ? .imicOrange : .imicMuted
+
+        // Orange is used strictly for border/state emphasis, never a large background fill.
+        layer?.borderWidth = active ? 1.5 : 1
+        layer?.borderColor = active
+            ? NSColor.imicOrange.withAlphaComponent(0.85).cgColor
+            : (ready ? NSColor.imicOrange.withAlphaComponent(0.28).cgColor : NSColor.imicHairline.cgColor)
+
+        setAccessibilityElement(true)
+        setAccessibilityRole(.button)
+        setAccessibilityLabel("\(tag): \(primary), \(detail)")
+    }
+
+    @objc private func handleClick() {
+        onClick?()
+    }
+}
+
+/// Top bar displaying VoxChord Key, iPhone, and Mac Mic side by side as first-class sources.
+final class ThreeSourceStatusBar: NSStackView {
+    let keyCard = SourceStatusCardView(source: .voxchordKey)
+    let iphoneCard = SourceStatusCardView(source: .iphone)
+    let macCard = SourceStatusCardView(source: .macMic)
+
+    init() {
+        super.init(frame: .zero)
+        orientation = .horizontal
+        distribution = .fillEqually
+        alignment = .top
+        spacing = 8
+        for card in [keyCard, iphoneCard, macCard] {
+            addArrangedSubview(card)
+        }
+    }
+
+    required init?(coder: NSCoder) { fatalError() }
+
+    func update(with snapshot: ThreeSourceSnapshot, usbConnected: Bool) {
+        // 1. VoxChord Key
+        let key = snapshot.key
+        let keyActive = snapshot.activeSource == .voxchordKey || key.linkState == .recording
+        let keyTag = key.slots.contains(where: \.isOccupied) || key.linkState != .unpaired
+            ? "KEY · S\(key.activeSlot)"
+            : "VOXCHORD KEY"
+        let keyPrimary: String
+        switch key.linkState {
+        case .recording: keyPrimary = L10n.text("Recording")
+        case .hotLinked: keyPrimary = L10n.text("Hot-linked")
+        case .standby: keyPrimary = L10n.text("Ready standby")
+        case .usbConnected: keyPrimary = L10n.text("USB connected")
+        case .unpaired: keyPrimary = usbConnected ? L10n.text("USB ready") : L10n.text("Not paired")
+        }
+        let keyDetail: String
+        if let battery = key.batteryBadgeText {
+            keyDetail = "S\(key.activeSlot) · \(battery)"
+        } else if usbConnected {
+            keyDetail = L10n.text("Click to pair")
+        } else if key.isReady {
+            keyDetail = L10n.text("Slot %@", L10n.argument(key.activeSlot))
+        } else {
+            keyDetail = L10n.text("USB-C setup")
+        }
+        keyCard.configure(
+            tag: keyTag,
+            primary: keyPrimary,
+            detail: keyDetail,
+            ready: key.isReady || usbConnected,
+            active: keyActive,
+            accentDetail: key.isCharging || usbConnected
+        )
+
+        // 2. iPhone
+        let phone = snapshot.iphone
+        let phoneActive = snapshot.activeSource == .iphone || phone.isRecording
+        let phoneTag = phone.transport.techTag
+        let phonePrimary: String
+        if phoneActive {
+            phonePrimary = L10n.text("Recording")
+        } else if let name = phone.connectedName {
+            phonePrimary = name
+        } else if phone.pairedCount > 0 {
+            phonePrimary = L10n.text("Standby")
+        } else {
+            phonePrimary = L10n.text("Not paired")
+        }
+        let phoneDetail: String
+        switch phone.transport {
+        case .wifi: phoneDetail = L10n.text("Wi-Fi online")
+        case .ble: phoneDetail = L10n.text("BLE online")
+        case .none: phoneDetail = phone.pairedCount > 0 ? L10n.text("Auto-connect") : L10n.text("Click to pair")
+        }
+        iphoneCard.configure(
+            tag: phoneTag,
+            primary: phonePrimary,
+            detail: phoneDetail,
+            ready: phone.isReady,
+            active: phoneActive
+        )
+
+        // 3. Mac Mic
+        let mac = snapshot.macMic
+        let macActive = snapshot.activeSource == .macMic || mac.isRecording
+        let macTag = "MAC · \(mac.hotkey.shortTag)"
+        let macPrimary: String
+        let macDetail: String
+        if macActive {
+            macPrimary = L10n.text("Recording")
+            macDetail = mac.hotkey.shortName
+        } else if !mac.enabled {
+            macPrimary = L10n.text("Disabled")
+            macDetail = L10n.text("Enable in Settings")
+        } else if mac.permission != .authorized {
+            macPrimary = L10n.text("Mic permission")
+            macDetail = L10n.text("Click to allow")
+        } else {
+            macPrimary = L10n.text("%@ ready", L10n.argument(mac.hotkey.shortName))
+            macDetail = mac.triggerMode == .hold ? "HOLD · \(mac.hotkey.shortTag)" : "TAP · \(mac.hotkey.shortTag)"
+        }
+        macCard.configure(
+            tag: macTag,
+            primary: macPrimary,
+            detail: macDetail,
+            ready: mac.isReady,
+            active: macActive,
+            accentDetail: mac.enabled && mac.permission != .authorized
+        )
     }
 }
 
@@ -237,7 +445,7 @@ extension AppDelegate {
         buildStatusMenu()
 
         window = NSWindow(
-            contentRect: NSRect(x: 0, y: 0, width: 480, height: 580),
+            contentRect: NSRect(x: 0, y: 0, width: 520, height: 610),
             styleMask: [.titled, .closable, .miniaturizable, .resizable, .fullSizeContentView],
             backing: .buffered,
             defer: false
@@ -251,7 +459,7 @@ extension AppDelegate {
         window.delegate = self
         window.backgroundColor = .imicInk
         window.appearance = NSAppearance(named: .darkAqua)
-        window.minSize = NSSize(width: 440, height: 560)
+        window.minSize = NSSize(width: 470, height: 570)
         window.center()
         let content = InkView()
         window.contentView = content
@@ -292,11 +500,34 @@ extension AppDelegate {
         cueView.alphaValue = 0
         cueView.heightAnchor.constraint(equalToConstant: 3).isActive = true
 
-        // Pair card
+        // Three-source status bar (VoxChord Key · iPhone · Mac Mic)
+        sourceBarView = ThreeSourceStatusBar()
+        sourceBarView.translatesAutoresizingMaskIntoConstraints = false
+        sourceBarView.keyCard.onClick = { [weak self] in self?.showHardwareUSBWizard() }
+        sourceBarView.iphoneCard.onClick = { [weak self] in
+            guard let self else { return }
+            if self.store.isPaired {
+                self.settingsCoordinator?.select(.devices)
+                self.showSettings()
+            } else {
+                self.pairNewPhone()
+            }
+        }
+        sourceBarView.macCard.onClick = { [weak self] in
+            guard let self else { return }
+            if self.currentThreeSourceSnapshot().macMic.permission != .authorized {
+                self.settingsCoordinator?.select(.permissions)
+            } else {
+                self.settingsCoordinator?.select(.devices)
+            }
+            self.showSettings()
+        }
+
+        // On-demand iPhone pairing card (never blocks ready sources unless explicitly opened or requested)
         pairPanel.orientation = .vertical
         pairPanel.alignment = .leading
         pairPanel.spacing = 12
-        pairPanel.edgeInsets = NSEdgeInsets(top: 20, left: 22, bottom: 20, right: 22)
+        pairPanel.edgeInsets = NSEdgeInsets(top: 18, left: 20, bottom: 18, right: 20)
         pairPanel.wantsLayer = true
         pairPanel.layer?.backgroundColor = NSColor.imicCard.cgColor
         pairPanel.layer?.cornerRadius = 12
@@ -310,7 +541,7 @@ extension AppDelegate {
         pairHint.textColor = .imicMuted
         pairHint.maximumNumberOfLines = 2
         pairHint.lineBreakMode = .byWordWrapping
-        pairHint.preferredMaxLayoutWidth = 380
+        pairHint.preferredMaxLayoutWidth = 420
         for view in [eyebrow, pairCodeLabel, pairHint] as [NSView] {
             pairPanel.addArrangedSubview(view)
         }
@@ -321,34 +552,29 @@ extension AppDelegate {
         pairActions.addArrangedSubview(pairCollapseButton)
         pairPanel.addArrangedSubview(pairActions)
         firstPairSteps.stringValue = L10n.text("01   Install and open VoxChord on your iPhone\n\n02   Connect your iPhone and Mac to the same Wi-Fi\n\n03   Tap the computer name at the top of your iPhone and enter the pairing code")
-        firstPairSteps.font = .systemFont(ofSize: 13)
+        firstPairSteps.font = .systemFont(ofSize: 12.5)
         firstPairSteps.textColor = .imicMuted
-        firstPairSteps.preferredMaxLayoutWidth = 388
-        waitingPanel.orientation = .vertical; waitingPanel.alignment = .leading; waitingPanel.spacing = 18
-        let waitingTitle = label(L10n.text("Waiting for your iPhone"), size: 22, color: .imicIvory, weight: .semibold)
-        pairedNames.font = .systemFont(ofSize: 14, weight: .medium)
-        pairedNames.textColor = .imicIvory; pairedNames.preferredMaxLayoutWidth = 388
-        pairedNames.maximumNumberOfLines = 3; pairedNames.lineBreakMode = .byTruncatingTail
-        let waitingHint = label(L10n.text("Open VoxChord on your iPhone to connect automatically.\nKeep both devices on the same network."), size: 12)
-        for view in [waitingTitle, pairedNames, waitingHint,
-                     linkButton(L10n.text("Pair a new iPhone…"), #selector(pairNewPhone))] {
-            waitingPanel.addArrangedSubview(view)
-        }
-        waitingPanel.edgeInsets = NSEdgeInsets(top: 24, left: 0, bottom: 18, right: 0)
+        firstPairSteps.preferredMaxLayoutWidth = 428
+        waitingPanel.isHidden = true
 
         // Stage
-        emptyMark.image = MicBrand.logo(size: 42)
+        emptyMark.image = MicBrand.logo(size: 40)
         emptyMark.imageAlignment = .alignLeft
         emptyMark.imageScaling = .scaleProportionallyDown
         emptyMark.translatesAutoresizingMaskIntoConstraints = false
-        emptyMark.heightAnchor.constraint(equalToConstant: 46).isActive = true
+        emptyMark.heightAnchor.constraint(equalToConstant: 44).isActive = true
+
+        activeSourceBadge.font = .monospacedSystemFont(ofSize: 10, weight: .bold)
+        activeSourceBadge.textColor = .imicOrange
+        activeSourceBadge.setContentHuggingPriority(.required, for: .vertical)
+
         stageTitle.font = .systemFont(ofSize: 20, weight: .semibold)
         stageTitle.textColor = .imicIvory
         stageTitle.setContentHuggingPriority(.required, for: .vertical)
         stageTitle.setContentCompressionResistancePriority(.required, for: .vertical)
         stageHint.font = .systemFont(ofSize: 12)
         stageHint.textColor = .imicMuted
-        stageHint.maximumNumberOfLines = 2
+        stageHint.maximumNumberOfLines = 3
         stageHint.lineBreakMode = .byWordWrapping
         stageHint.setContentHuggingPriority(.required, for: .vertical)
         stageHint.setContentCompressionResistancePriority(.required, for: .vertical)
@@ -395,10 +621,10 @@ extension AppDelegate {
         let activityDetails = row([elapsedLabel, spinner, activityHint], spacing: 10)
         activityRow = fullWidthColumn([meter, activityDetails], spacing: 8)
 
-        stageStack = fullWidthColumn([emptyMark, stageTitle, stageHint, resultScroll, activityRow], spacing: 12)
+        stageStack = fullWidthColumn([emptyMark, activeSourceBadge, stageTitle, stageHint, resultScroll, activityRow], spacing: 10)
 
         issueLabel.font = .systemFont(ofSize: 11); issueLabel.textColor = .imicMuted
-        issueLabel.preferredMaxLayoutWidth = 275
+        issueLabel.preferredMaxLayoutWidth = 310
         issueLabel.setContentCompressionResistancePriority(.defaultLow, for: .horizontal)
         issueButton = linkButton(L10n.text("Open Settings"), #selector(performIssueAction))
         issueButton.setContentHuggingPriority(.required, for: .horizontal)
@@ -426,16 +652,15 @@ extension AppDelegate {
         permissionSpacer.setContentHuggingPriority(.defaultLow, for: .horizontal)
         permissionRow = row([permissionState, permissionSpacer, permissionButton], spacing: 10)
 
-        // Pin fixed header, isolated body container, and footer separately so
-        // hiding/showing stageStack or resultScroll can never overlap the header.
+        // Pin fixed header, 3-source status bar, isolated body container, and footer separately.
         header.translatesAutoresizingMaskIntoConstraints = false
         cueView.translatesAutoresizingMaskIntoConstraints = false
         let bodyContainer = NSView()
         bodyContainer.translatesAutoresizingMaskIntoConstraints = false
         bodyContainer.clipsToBounds = true
 
-        let onboardingStack = fullWidthColumn([waitingPanel, pairPanel, firstPairSteps], spacing: 16)
-        onboardingStack.translatesAutoresizingMaskIntoConstraints = false
+        let pairingStack = fullWidthColumn([pairPanel, firstPairSteps], spacing: 14)
+        pairingStack.translatesAutoresizingMaskIntoConstraints = false
 
         stageStack.translatesAutoresizingMaskIntoConstraints = false
 
@@ -446,34 +671,39 @@ extension AppDelegate {
 
         content.addSubview(header)
         content.addSubview(cueView)
+        content.addSubview(sourceBarView)
         content.addSubview(bodyContainer)
         content.addSubview(footerStack)
-        bodyContainer.addSubview(onboardingStack)
+        bodyContainer.addSubview(pairingStack)
         bodyContainer.addSubview(stageStack)
 
         NSLayoutConstraint.activate([
-            header.topAnchor.constraint(equalTo: content.topAnchor, constant: 46),
-            header.leadingAnchor.constraint(equalTo: content.leadingAnchor, constant: 26),
-            header.trailingAnchor.constraint(equalTo: content.trailingAnchor, constant: -26),
+            header.topAnchor.constraint(equalTo: content.topAnchor, constant: 44),
+            header.leadingAnchor.constraint(equalTo: content.leadingAnchor, constant: 24),
+            header.trailingAnchor.constraint(equalTo: content.trailingAnchor, constant: -24),
             header.heightAnchor.constraint(equalToConstant: 28),
 
-            cueView.topAnchor.constraint(equalTo: header.bottomAnchor, constant: 14),
-            cueView.leadingAnchor.constraint(equalTo: content.leadingAnchor, constant: 26),
-            cueView.trailingAnchor.constraint(equalTo: content.trailingAnchor, constant: -26),
+            cueView.topAnchor.constraint(equalTo: header.bottomAnchor, constant: 10),
+            cueView.leadingAnchor.constraint(equalTo: content.leadingAnchor, constant: 24),
+            cueView.trailingAnchor.constraint(equalTo: content.trailingAnchor, constant: -24),
 
-            footerStack.leadingAnchor.constraint(equalTo: content.leadingAnchor, constant: 26),
-            footerStack.trailingAnchor.constraint(equalTo: content.trailingAnchor, constant: -26),
+            sourceBarView.topAnchor.constraint(equalTo: cueView.bottomAnchor, constant: 10),
+            sourceBarView.leadingAnchor.constraint(equalTo: content.leadingAnchor, constant: 24),
+            sourceBarView.trailingAnchor.constraint(equalTo: content.trailingAnchor, constant: -24),
+
+            footerStack.leadingAnchor.constraint(equalTo: content.leadingAnchor, constant: 24),
+            footerStack.trailingAnchor.constraint(equalTo: content.trailingAnchor, constant: -24),
             footerStack.bottomAnchor.constraint(equalTo: content.bottomAnchor, constant: -20),
 
-            bodyContainer.topAnchor.constraint(equalTo: cueView.bottomAnchor, constant: 16),
-            bodyContainer.leadingAnchor.constraint(equalTo: content.leadingAnchor, constant: 26),
-            bodyContainer.trailingAnchor.constraint(equalTo: content.trailingAnchor, constant: -26),
+            bodyContainer.topAnchor.constraint(equalTo: sourceBarView.bottomAnchor, constant: 16),
+            bodyContainer.leadingAnchor.constraint(equalTo: content.leadingAnchor, constant: 24),
+            bodyContainer.trailingAnchor.constraint(equalTo: content.trailingAnchor, constant: -24),
             bodyContainer.bottomAnchor.constraint(equalTo: footerStack.topAnchor, constant: -12),
 
-            onboardingStack.topAnchor.constraint(equalTo: bodyContainer.topAnchor),
-            onboardingStack.leadingAnchor.constraint(equalTo: bodyContainer.leadingAnchor),
-            onboardingStack.trailingAnchor.constraint(equalTo: bodyContainer.trailingAnchor),
-            onboardingStack.bottomAnchor.constraint(lessThanOrEqualTo: bodyContainer.bottomAnchor),
+            pairingStack.topAnchor.constraint(equalTo: bodyContainer.topAnchor),
+            pairingStack.leadingAnchor.constraint(equalTo: bodyContainer.leadingAnchor),
+            pairingStack.trailingAnchor.constraint(equalTo: bodyContainer.trailingAnchor),
+            pairingStack.bottomAnchor.constraint(lessThanOrEqualTo: bodyContainer.bottomAnchor),
 
             stageStack.topAnchor.constraint(equalTo: bodyContainer.topAnchor),
             stageStack.leadingAnchor.constraint(equalTo: bodyContainer.leadingAnchor),
@@ -493,16 +723,18 @@ extension AppDelegate {
 
     func refreshUI() {
         guard window != nil else { return }
-        let connected = connectedName != nil
+        let sources = currentThreeSourceSnapshot()
+        let usbConnected = hardwareUSB.detectedSerialDevice != nil || hardwareUSB.detectedBootloaderVolume != nil
+        sourceBarView?.update(with: sources, usbConnected: usbConnected)
+
         let revealingPairCode = (pairPanelVisible || pairingRequested) && currentSession == nil
-        let showStage = (connected || !transcriptText.isEmpty || currentSession != nil) && !revealingPairCode
-        let pairedWaiting = store.isPaired && !connected && transcriptText.isEmpty && currentSession == nil
-        waitingPanel.isHidden = !pairedWaiting
-        pairedNames.stringValue = store.devices.prefix(3).map(\.name).joined(separator: " · ")
-            + (store.devices.count > 3 ? L10n.text(" · %@ more (see iPhone settings)", L10n.argument(store.devices.count - 3)) : "")
-        pairCollapseButton.isHidden = !store.isPaired && !connected && transcriptText.isEmpty
-        pairPanel.isHidden = showStage || (pairedWaiting && !revealingPairCode)
-        firstPairSteps.isHidden = showStage || store.isPaired || connected
+        // Never block the main window with a single-device "Waiting for your iPhone" wall:
+        // as soon as any source is ready (Key / iPhone / Mac Mic), or there is text/session, enter stage.
+        let showStage = !revealingPairCode
+        waitingPanel.isHidden = true
+        pairCollapseButton.isHidden = false
+        pairPanel.isHidden = !revealingPairCode
+        firstPairSteps.isHidden = !revealingPairCode || store.isPaired
         stageStack.isHidden = !showStage
 
         let code = PairingCode.formatted(store.currentCode())
@@ -539,40 +771,68 @@ extension AppDelegate {
         meter.isHidden = !listening
         elapsedLabel.isHidden = !listening
 
+        let activeSource = sources.activeSource
+        let displaySource = activeSource ?? sources.lastSource
+
         if listening {
-            stageTitle.stringValue = L10n.text("Listening…")
-            stageHint.stringValue = L10n.text("Release on your iPhone to recognize. Slide up to cancel.")
-            activityHint.stringValue = L10n.text("Received volume · 16 kHz")
+            let sourceName = (activeSource ?? .iphone).displayName
+            let sourceTag = (activeSource ?? .iphone).techTag
+            setActiveSourceBadge("ACTIVE · \(sourceTag)", highlighted: true)
+            stageTitle.font = .systemFont(ofSize: 20, weight: .semibold)
+            stageTitle.stringValue = L10n.text("Listening via %@…", L10n.argument(sourceName))
+            switch activeSource ?? .iphone {
+            case .voxchordKey:
+                stageHint.stringValue = L10n.text("Release VoxChord Key to recognize and type into the active app.")
+            case .macMic:
+                stageHint.stringValue = sources.macMic.triggerMode == .hold
+                    ? L10n.text("Release %@ to recognize and type into the active app.", L10n.argument(sources.macMic.hotkey.shortName))
+                    : L10n.text("Press %@ again to stop and recognize.", L10n.argument(sources.macMic.hotkey.shortName))
+            case .iphone:
+                stageHint.stringValue = L10n.text("Release on your iPhone to recognize. Slide up to cancel.")
+            }
+            activityHint.stringValue = L10n.text("%@ · 16 kHz", L10n.argument(sourceName))
         } else if processing {
+            let sourceName = (activeSource ?? .iphone).displayName
+            let sourceTag = (activeSource ?? .iphone).techTag
+            setActiveSourceBadge("PROCESSING · \(sourceTag)", highlighted: true)
+            stageTitle.font = .systemFont(ofSize: 20, weight: .semibold)
             stageTitle.stringValue = L10n.text("Preparing text…")
-            stageHint.stringValue = L10n.text("Recognizing and polishing your voice. Please wait. Existing text will be kept.")
+            stageHint.stringValue = L10n.text("Recognizing and polishing voice from %@. Please wait.", L10n.argument(sourceName))
             activityHint.stringValue = L10n.text("Recognizing")
             spinner.startAnimation(nil)
         } else if hasText {
+            let sourceSuffix = displaySource.map { " · \($0.techTag)" } ?? ""
+            setActiveSourceBadge("TRANSCRIPT\(sourceSuffix)", highlighted: false)
             stageTitle.font = .systemFont(ofSize: 17, weight: .semibold)
+            let sourceLabel = displaySource?.displayName
             if lastInsertSucceeded {
-                stageTitle.stringValue = L10n.text("Typed")
+                stageTitle.stringValue = sourceLabel.map { L10n.text("Typed · %@", L10n.argument($0)) } ?? L10n.text("Typed")
                 stageHint.stringValue = L10n.text("Text typed into %@. You can also copy it to the clipboard.", L10n.argument(targetAppName ?? L10n.text("the active app")))
             } else if lastInsertFailureCode == "focus_lost" {
                 stageTitle.stringValue = lastFocusLossCopied
                     ? L10n.text("Focus lost · Copied to clipboard")
                     : L10n.text("Focus lost · Text kept")
                 stageHint.stringValue = lastFocusLossCopied
-                    ? L10n.text("No editable text field was focused. The full text was copied to your clipboard and kept on your iPhone string for resending.")
-                    : L10n.text("No editable text field was focused. Your clipboard was left untouched, and the full text stays on your iPhone string for resending.")
+                    ? L10n.text("No editable text field was focused. The full text was copied to your clipboard and kept for resending.")
+                    : L10n.text("No editable text field was focused. Your clipboard was left untouched, and the full text is kept here.")
             } else {
-                stageTitle.stringValue = L10n.text("Recognition complete")
+                stageTitle.stringValue = sourceLabel.map { L10n.text("Recognition complete · %@", L10n.argument($0)) } ?? L10n.text("Recognition complete")
                 stageHint.stringValue = L10n.text("Your text is kept here. Click Copy to use it.")
             }
-            stageTitle.font = .systemFont(ofSize: 17, weight: .semibold)
         } else {
             stageTitle.font = .systemFont(ofSize: 20, weight: .semibold)
             if key.stringValue.isEmpty {
+                setActiveSourceBadge("SETUP REQUIRED", highlighted: true)
                 stageTitle.stringValue = L10n.text("Configure your Model Studio API Key first##b5e24567")
                 stageHint.stringValue = L10n.text("Open setup and paste your Model Studio Key to get started.")
+            } else if sources.anyReady {
+                setActiveSourceBadge("READY · \(sources.readyCount)/3 SOURCES", highlighted: true)
+                stageTitle.stringValue = L10n.text("Ready to speak")
+                stageHint.stringValue = readySourcesHint(for: sources)
             } else {
-                stageTitle.stringValue = L10n.text("Hold to speak on your iPhone")
-                stageHint.stringValue = L10n.text("Release to type into the active app automatically.")
+                setActiveSourceBadge("NO READY SOURCE", highlighted: false)
+                stageTitle.stringValue = L10n.text("Connect or enable an input source")
+                stageHint.stringValue = L10n.text("Allow Mac Microphone for instant hotkey input, plug in VoxChord Key via USB-C, or open VoxChord on your iPhone.")
             }
         }
         if !processing { spinner.stopAnimation(nil) }
@@ -583,8 +843,44 @@ extension AppDelegate {
         refreshCloudFailure()
         if settingsWindow != nil {
             settingsCoordinator?.refreshPairCode()
+            settingsCoordinator?.refreshDevicesAndInputs()
             rebuildPairedList()
         }
+        hardwareUSBWizard?.refresh()
+        debugPlayground?.refresh()
+    }
+
+    private func setActiveSourceBadge(_ text: String, highlighted: Bool) {
+        activeSourceBadge.isHidden = text.isEmpty
+        activeSourceBadge.attributedStringValue = NSAttributedString(
+            string: text,
+            attributes: [
+                .font: NSFont.monospacedSystemFont(ofSize: 10, weight: .bold),
+                .foregroundColor: highlighted ? NSColor.imicOrange : NSColor.imicMuted,
+                .kern: 1.6
+            ]
+        )
+    }
+
+    private func readySourcesHint(for sources: ThreeSourceSnapshot) -> String {
+        var prompts: [String] = []
+        if sources.macMic.isReady {
+            prompts.append(
+                sources.macMic.triggerMode == .hold
+                    ? L10n.text("Hold %@ on this Mac", L10n.argument(sources.macMic.hotkey.shortName))
+                    : L10n.text("Press %@ on this Mac", L10n.argument(sources.macMic.hotkey.shortName))
+            )
+        }
+        if sources.key.isReady {
+            prompts.append(L10n.text("hold VoxChord Key"))
+        }
+        if sources.iphone.isReady {
+            prompts.append(L10n.text("hold on your iPhone"))
+        }
+        if prompts.isEmpty {
+            return L10n.text("Release to type into the active app automatically.")
+        }
+        return L10n.text("%@ — release to type into the active app automatically.", L10n.argument(prompts.joined(separator: " / ")))
     }
 
     func refreshInputPermission() {
@@ -605,25 +901,36 @@ extension AppDelegate {
 
     func updateStatusBar() {
         guard let button = statusItem?.button else { return }
+        let sources = currentThreeSourceSnapshot()
         let phase: MicStatusBarPresentation.Phase
         if currentSession != nil {
             phase = stopAt == nil ? .listening : .processing
         } else if pairingRequested {
             phase = .pairing
-        } else if connectedName == nil {
+        } else if !sources.anyReady {
             phase = .offline
         } else {
             phase = .ready
         }
-        let presentation = MicStatusBarPresentation(phase: phase)
-        let key = "\(phase)" + (presentation.menuTitle)
+        let presentation = MicStatusBarPresentation(
+            phase: phase,
+            activeSource: sources.activeSource,
+            readySourceCount: sources.readyCount,
+            keyBatteryPercent: sources.key.batteryPercent,
+            keyCharging: sources.key.isCharging
+        )
+        let key = "\(phase)|\(presentation.menuTitle)|\(sources.readyCount)|\(sources.activeSource?.rawValue ?? "")"
         if key != lastStatusBarKey {
             lastStatusBarKey = key
             button.image = MicStatusBarIcons.image(presentation)
             button.title = presentation.menuTitle.isEmpty ? "" : " " + presentation.menuTitle
             button.setAccessibilityLabel(presentation.label)
         }
-        button.toolTip = presentation.label + (connectedName.map { "\n\($0)" } ?? "")
+        button.toolTip = presentation.tooltip(
+            connectedPhone: sources.iphone.connectedName,
+            keySlot: sources.key.isReady ? sources.key.activeSlot : nil,
+            macHotkey: sources.macMic.isReady ? sources.macMic.hotkey.shortName : nil
+        )
     }
 
     // MARK: - Settings

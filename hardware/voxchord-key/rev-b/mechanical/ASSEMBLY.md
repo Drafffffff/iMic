@@ -1,5 +1,7 @@
 # Rev B · 尺寸与装配
 
+当前候选为[加厚直导光版五件套](reinforced/README.md)。[首版直导光五件](straight/README.md)与以下原斜导光四件仅供对照，勿混装。三版均只有一个实体 PTT，RESET 位于板上 TP5。
+
 [上盖](stl/lid.stl) · [下盖](stl/base.stl) · [橙色键帽](stl/keycap.stl) · [透明导光柱](stl/lightpipe.stl) · [FDM 大间隙版](stl-fdm/)
 
 [正视](renders/face.png) · [装配](renders/assembled.png) · [爆炸](renders/exploded.png) · [三个局部剖面](renders/section.png)

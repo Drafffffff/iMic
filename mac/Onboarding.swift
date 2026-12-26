@@ -99,6 +99,7 @@ enum SetupLinks {
     static var website: URL { URL(string: "https://drafffffff.github.io/iMic/" + (L10n.isChinese ? "" : "en/"))! }
     static var bailianKeys: URL { URL(string: L10n.isChinese ? "https://bailian.console.aliyun.com/?tab=model#/api-key" : "https://modelstudio.console.alibabacloud.com/ap-southeast-1/model/settings/api-key")! }
     static let accessibility = URL(string: "x-apple.systempreferences:com.apple.preference.security?Privacy_Accessibility")!
+    static let microphone = URL(string: "x-apple.systempreferences:com.apple.preference.security?Privacy_Microphone")!
     static let screenCapture = URL(string: "x-apple.systempreferences:com.apple.preference.security?Privacy_ScreenCapture")!
 }
 

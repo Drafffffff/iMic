@@ -1,0 +1,673 @@
+import AppKit
+import Carbon.HIToolbox
+import Foundation
+
+// MARK: - Minimal Test Harness
+
+private var totalChecks = 0
+private var failedChecks = 0
+
+private func expect(_ condition: Bool, _ message: String, file: StaticString = #file, line: UInt = #line) {
+    totalChecks += 1
+    if condition {
+        print("PASS \(message)")
+    } else {
+        failedChecks += 1
+        print("FAIL [\(file):\(line)] \(message)")
+    }
+}
+
+private func makePCM(samples: Int, amplitude: Int16 = 2500) -> Data {
+    var data = Data(capacity: samples * 2)
+    for idx in 0..<samples {
+        let value: Int16 = (idx % 2 == 0) ? amplitude : -amplitude
+        var le = value.littleEndian
+        withUnsafeBytes(of: &le) { data.append(contentsOf: $0) }
+    }
+    return data
+}
+
+// MARK: - Deterministic Pipeline Mocks
+
+private final class MockAdapter: VoiceAudioInputAdapter {
+    let source: VoiceSource
+    var forceStopReasons: [VoiceSessionRejectionReason] = []
+
+    init(_ source: VoiceSource) { self.source = source }
+
+    func forceStop(reason: VoiceSessionRejectionReason) {
+        forceStopReasons.append(reason)
+    }
+}
+
+private final class MockASRSession: VoiceASRSession {
+    var previewEnabled = false
+    var failureCode = "asr"
+    var completionDeadline: Date?
+    var onPreview: ((String) -> Void)?
+    var onConfirmed: ((String) -> Void)?
+    var onFinal: ((String, Double) -> Void)?
+    var onFailure: ((CloudFailure) -> Void)?
+    var onError: ((String) -> Void)?
+    var onVocabularyRejected: (() -> Void)?
+
+    var started = false
+    var ended = false
+    var cancelled = false
+    var appendedBytes = 0
+    var receivedHotwords: [String: Int] = [:]
+
+    func start(key: String, endpoint: String, model: String, vocabulary: [String: Int]) {
+        started = true
+        receivedHotwords = vocabulary
+    }
+
+    func append(_ pcm: Data) {
+        appendedBytes += pcm.count
+    }
+
+    func end() {
+        ended = true
+    }
+
+    func cancel() {
+        cancelled = true
+    }
+}
+
+private final class MockPolishHandle: VoicePolishHandle {
+    var cancelled = false
+    func cancel() { cancelled = true }
+}
+
+private final class MockPolishEngine: VoicePolishEngine {
+    var validationResult: VoicePolishValidation = .valid
+    var nextHandle = MockPolishHandle()
+    var lastInputText: String?
+    var pendingCompletion: ((String?) -> Void)?
+    var pendingFailure: ((CloudFailure) -> Void)?
+    var autoResponse: String?? = nil
+
+    func validate(_ config: VoicePolishRequestConfig) -> VoicePolishValidation {
+        validationResult
+    }
+
+    func hardDeadline(for text: String, config: VoicePolishRequestConfig) -> TimeInterval {
+        config.hardDeadlineSeconds
+    }
+
+    func polish(
+        text: String,
+        config: VoicePolishRequestConfig,
+        onFailure: @escaping (CloudFailure) -> Void,
+        completion: @escaping (String?) -> Void
+    ) -> VoicePolishHandle? {
+        lastInputText = text
+        nextHandle = MockPolishHandle()
+        pendingFailure = onFailure
+        pendingCompletion = completion
+        if let auto = autoResponse {
+            completion(auto)
+        }
+        return nextHandle
+    }
+}
+
+private final class MockVisualEngine: VoicePolishVisualEngine {
+    var beginCount = 0
+    var prepareCount = 0
+    var sweepDeliveredCount = 0
+    var finishOutcomes: [(Bool, String, Bool)] = []
+    var cancelCount = 0
+
+    func beginSession() { beginCount += 1 }
+
+    func prepareForDelivery(
+        sessionID: Int,
+        committedText: String,
+        allowed: @escaping () -> Bool,
+        interrupted: @escaping () -> Void
+    ) {
+        prepareCount += 1
+        _ = allowed()
+    }
+
+    func deliverAfterSweep(_ action: @escaping () -> Void) {
+        sweepDeliveredCount += 1
+        action()
+    }
+
+    func finishDelivery(succeeded: Bool, finalText: String, verified: Bool) {
+        finishOutcomes.append((succeeded, finalText, verified))
+    }
+
+    func cancel() { cancelCount += 1 }
+}
+
+private final class MockDeliveryEngine: VoiceInputDeliveryEngine {
+    var committedInputText = ""
+    var targetAppName: String? = "Notes"
+    var targetBundleID: String? = "com.apple.Notes"
+    var allowsStreamingPreview = true
+
+    var capturedSources: [(VoiceSource, Bool)] = []
+    var livePreviews: [String] = []
+    var discardedWithConfirmed: [String] = []
+    var voiceSendCount = 0
+    var deliveredFinalTexts: [String] = []
+    var nextOutcome = VoiceDeliveryOutcome(
+        pasted: true,
+        targetAppName: "Notes",
+        targetBundleID: "com.apple.Notes",
+        failureCode: nil,
+        failureMessage: nil,
+        copiedToClipboard: nil,
+        verified: true
+    )
+    var deferFinalDelivery = false
+    var pendingFinalCompletion: ((VoiceDeliveryOutcome) -> Void)?
+    var releaseCount = 0
+
+    func captureTarget(source: VoiceSource, canCaptureTarget: Bool) {
+        committedInputText = ""
+        capturedSources.append((source, canCaptureTarget))
+    }
+
+    func deliverLivePreview(_ text: String) {
+        livePreviews.append(text)
+        committedInputText = text
+    }
+
+    func cancelPendingInputWork() {}
+
+    func discardUnconfirmedInput(confirmedTranscript: String) {
+        discardedWithConfirmed.append(confirmedTranscript)
+    }
+
+    func deliverVoiceSendReturn(completion: @escaping (Bool, String?) -> Void) {
+        voiceSendCount += 1
+        completion(true, targetAppName)
+    }
+
+    func deliverFinalText(_ text: String, completion: @escaping (VoiceDeliveryOutcome) -> Void) {
+        deliveredFinalTexts.append(text)
+        if deferFinalDelivery {
+            pendingFinalCompletion = completion
+        } else {
+            completion(nextOutcome)
+        }
+    }
+
+    func markLiveInputBlocked() {}
+
+    func releaseTarget() {
+        releaseCount += 1
+    }
+}
+
+private final class ManualScheduler {
+    var now = Date(timeIntervalSince1970: 1_750_000_000)
+    var scheduled: [(TimeInterval, DispatchWorkItem)] = []
+
+    func schedule(delay: TimeInterval, work: DispatchWorkItem) {
+        scheduled.append((delay, work))
+    }
+
+    func runAll() {
+        let items = scheduled
+        scheduled.removeAll()
+        for (_, item) in items where !item.isCancelled {
+            item.perform()
+        }
+    }
+}
+
+private final class EnvBox {
+    let coordinator: VoiceSessionCoordinator
+    let polishEngine = MockPolishEngine()
+    let visualEngine = MockVisualEngine()
+    let deliveryEngine = MockDeliveryEngine()
+    let historyDir: URL
+    let historyStore: TextHistoryStore
+    let scheduler = ManualScheduler()
+    let keyAdapter = MockAdapter(.voxchordKey)
+    let phoneAdapter = MockAdapter(.iphone)
+    let macAdapter = MockAdapter(.macBuiltIn)
+
+    var asrs: [MockASRSession] = []
+    var phases: [VoiceSessionPhase] = []
+    var audioLevels: [(VoiceSource, Double, Int)] = []
+    var rejections: [(VoiceSessionRejectionReason, Int?)] = []
+    var completions: [VoiceSessionCompletion] = []
+    var aborts: [(VoiceSessionToken, VoiceSessionRejectionReason, Bool, String)] = []
+    var audioNeeds: [(VoiceSessionToken, Int)] = []
+
+    init(
+        apiKey: String = "sk-test-valid-key-12345",
+        polishEnabled: Bool = true,
+        polishMode: PolishMode = .agent,
+        livePreview: Bool = true
+    ) {
+        historyDir = FileManager.default.temporaryDirectory
+            .appendingPathComponent("voxchord-voice-test-\(UUID().uuidString)")
+        historyStore = TextHistoryStore(directory: historyDir)
+        let config = VoiceSessionConfiguration(
+            apiKey: apiKey,
+            asrEndpoint: ASRConfiguration.defaultEndpoint,
+            asrModel: ASRConfiguration.model,
+            recognitionHotwords: ["VoxChord": 4],
+            livePreviewEnabled: livePreview,
+            voiceSendCommandEnabled: true,
+            polish: VoicePolishRequestConfig(
+                enabled: polishEnabled,
+                provider: .bailian,
+                key: "sk-test-polish-key-12345",
+                model: "deepseek-v4.1-flash-1214",
+                endpoint: PolishProvider.bailian.defaultEndpoint,
+                options: PolishOptions(output: .chinese, mode: polishMode, tone: .normal),
+                glossary: ["VoxChord"],
+                hardDeadlineSeconds: 10
+            ),
+            previewThrottleInterval: 0.22
+        )
+
+        var created: ((MockASRSession) -> Void)?
+        coordinator = VoiceSessionCoordinator(
+            configProvider: { config },
+            asrFactory: {
+                let session = MockASRSession()
+                created?(session)
+                return session
+            },
+            polishEngine: polishEngine,
+            visualEngine: visualEngine,
+            deliveryEngine: deliveryEngine,
+            historyStoreProvider: { [historyStore] in historyStore },
+            nowProvider: { [scheduler] in scheduler.now },
+            scheduleAfter: { [scheduler] delay, item in scheduler.schedule(delay: delay, work: item) }
+        )
+        created = { [weak self] session in self?.asrs.append(session) }
+
+        coordinator.registerAdapter(keyAdapter)
+        coordinator.registerAdapter(phoneAdapter)
+        coordinator.registerAdapter(macAdapter)
+        coordinator.onPhaseChanged = { [weak self] phase, _ in self?.phases.append(phase) }
+        coordinator.onAudioLevel = { [weak self] src, level, _, samples in
+            self?.audioLevels.append((src, level, samples))
+        }
+        coordinator.onSourceRejected = { [weak self] reason, ext in
+            self?.rejections.append((reason, ext))
+        }
+        coordinator.onSessionCompleted = { [weak self] summary in
+            self?.completions.append(summary)
+        }
+        coordinator.onSessionAborted = { [weak self] token, reason, notify, recovered in
+            self?.aborts.append((token, reason, notify, recovered))
+        }
+        coordinator.onAudioNeed = { [weak self] token, seq in
+            self?.audioNeeds.append((token, seq))
+        }
+    }
+
+    deinit {
+        try? FileManager.default.removeItem(at: historyDir)
+    }
+}
+
+// MARK: - 1. Strict Arbitration Tests (First-Come Lock + source_busy)
+
+do {
+    let env = EnvBox(polishEnabled: true)
+    let first = env.coordinator.beginSession(source: .voxchordKey)
+    guard case .started(let keyToken) = first else {
+        expect(false, "voxchordKey starts when idle")
+        exit(1)
+    }
+    expect(env.coordinator.activeSource == .voxchordKey, "voxchordKey holds active lock")
+
+    // Competing Mac built-in mic must be rejected with source_busy and force-stopped immediately.
+    let second = env.coordinator.beginSession(source: .macBuiltIn)
+    expect(
+        second == .rejected(.sourceBusy(activeSource: .voxchordKey, requestedSource: .macBuiltIn)),
+        "macBuiltIn rejected with source_busy while voxchordKey is listening"
+    )
+    expect(env.macAdapter.forceStopReasons.count == 1 && env.macAdapter.forceStopReasons[0].code == "source_busy",
+           "macBuiltIn adapter forceStop called on source_busy")
+    expect(env.keyAdapter.forceStopReasons.isEmpty, "active voxchordKey adapter was NOT stopped")
+
+    // Competing iPhone session must also be rejected with source_busy and carry externalSessionID.
+    let third = env.coordinator.beginSession(source: .iphone, externalSessionID: 99)
+    expect(
+        third == .rejected(.sourceBusy(activeSource: .voxchordKey, requestedSource: .iphone)),
+        "iphone rejected with source_busy while voxchordKey is listening"
+    )
+    expect(env.phoneAdapter.forceStopReasons.count == 1, "iphone adapter forceStop called on source_busy")
+    expect(env.rejections.last?.1 == 99 && env.rejections.last?.0.code == "source_busy",
+           "onSourceRejected receives source_busy and externalSessionID 99")
+
+    // Active voxchordKey session continues unaffected through gate -> ASR -> polish -> delivery.
+    env.coordinator.appendPCM(makePCM(samples: 8_000), token: keyToken)
+    expect(env.asrs.count == 1 && env.asrs[0].started, "voxchordKey ASR started cleanly")
+    env.coordinator.endSession(token: keyToken)
+    expect(env.coordinator.phase == .transcribing(source: .voxchordKey), "voxchordKey transitioned to transcribing")
+
+    // Competing Mac start during transcribing must still be strictly rejected!
+    let duringTranscribe = env.coordinator.beginSession(source: .macBuiltIn)
+    expect(
+        duringTranscribe == .rejected(.sourceBusy(activeSource: .voxchordKey, requestedSource: .macBuiltIn)),
+        "macBuiltIn rejected during transcribing phase"
+    )
+
+    // ASR final -> polishing phase
+    env.asrs[0].onFinal?("原始口述内容", 180)
+    expect(env.coordinator.phase == .polishing(source: .voxchordKey), "voxchordKey transitioned to polishing")
+
+    // Competing iPhone start during polishing must still be strictly rejected!
+    let duringPolish = env.coordinator.beginSession(source: .iphone, externalSessionID: 100)
+    expect(
+        duringPolish == .rejected(.sourceBusy(activeSource: .voxchordKey, requestedSource: .iphone)),
+        "iphone rejected during polishing phase"
+    )
+
+    // Polish finishes -> delivers -> releases lock
+    env.polishEngine.pendingCompletion?("整理后的最终文本。")
+    expect(env.coordinator.phase == .idle && !env.coordinator.isActive, "lock released after completion")
+    expect(env.completions.count == 1 && env.completions[0].finalText == "整理后的最终文本。",
+           "voxchordKey session completed with polished text")
+    expect(env.visualEngine.prepareCount == 1 && env.visualEngine.sweepDeliveredCount == 1 && env.visualEngine.finishOutcomes.count == 1,
+           "TextPolishEffect prepare -> deliverAfterSweep -> finishDelivery executed")
+    let entries = env.historyStore.entries()
+    expect(entries.count == 1 && entries[0].source == VoiceSource.voxchordKey.rawValue && entries[0].final == "整理后的最终文本。",
+           "TextHistoryStore recorded entry with source=voxchord_key")
+
+    // Now Mac built-in mic can acquire the lock immediately!
+    let afterRelease = env.coordinator.beginSession(source: .macBuiltIn)
+    if case .started(let macToken) = afterRelease {
+        expect(macToken.source == .macBuiltIn, "macBuiltIn acquired lock after voxchordKey finished")
+        env.coordinator.cancelSession(token: macToken)
+    } else {
+        expect(false, "macBuiltIn should start after lock release")
+    }
+}
+
+// Implicit remote packet conflict while Mac built-in mic is recording
+do {
+    let env = EnvBox(polishEnabled: false)
+    guard case .started(let macToken) = env.coordinator.beginSession(source: .macBuiltIn) else {
+        expect(false, "macBuiltIn starts")
+        exit(1)
+    }
+    env.coordinator.appendPCM(makePCM(samples: 320), token: macToken)
+    expect(env.coordinator.activeFrames == 1 && env.coordinator.activeSamples == 320, "macBuiltIn received 1 frame")
+
+    // iPhone sends implicit AudioPacket while Mac is recording
+    env.coordinator.appendSequencedPacket(
+        source: .iphone,
+        externalSessionID: 7,
+        seq: 0,
+        pcm: makePCM(samples: 320),
+        canCaptureTarget: true
+    )
+    expect(env.phoneAdapter.forceStopReasons.count == 1 && env.phoneAdapter.forceStopReasons[0].code == "source_busy",
+           "implicit iphone packet rejected with source_busy while macBuiltIn active")
+    expect(env.coordinator.activeSource == .macBuiltIn && env.coordinator.activeFrames == 1,
+           "macBuiltIn session untouched by competing implicit packet")
+
+    // Idempotent duplicate start for same source + same externalSessionID after Mac ends
+    env.coordinator.cancelSession(token: macToken)
+    let phoneStart = env.coordinator.beginSession(source: .iphone, externalSessionID: 12)
+    let phoneDup = env.coordinator.beginSession(source: .iphone, externalSessionID: 12)
+    if case .started(let t1) = phoneStart, case .alreadyActive(let t2) = phoneDup {
+        expect(t1 == t2, "duplicate audio.start with same source & externalSessionID is idempotent")
+    } else {
+        expect(false, "duplicate audio.start should return alreadyActive")
+    }
+    env.coordinator.cancelSession(for: .iphone, externalSessionID: 12)
+}
+
+// Missing key & clear_in_progress rejections
+do {
+    let noKeyEnv = EnvBox(apiKey: "")
+    let res = noKeyEnv.coordinator.beginSession(source: .macBuiltIn)
+    expect(res == .rejected(.missingAPIKey), "missing API key rejects session start")
+    expect(noKeyEnv.macAdapter.forceStopReasons == [.missingAPIKey], "adapter forceStop called on missing key")
+
+    let clearEnv = EnvBox()
+    clearEnv.coordinator.isClearingInput = { true }
+    let clearRes = clearEnv.coordinator.beginSession(source: .iphone, externalSessionID: 5)
+    expect(clearRes == .rejected(.clearInProgress), "clearInProgress rejects session start")
+}
+
+// MARK: - 2. ShortClipGate, Live Preview Precedence, Polish Fallback, Sequenced Replay, Voice Send
+
+do {
+    // Short clip ignored
+    let env = EnvBox(polishEnabled: false)
+    guard case .started(let token) = env.coordinator.beginSession(source: .macBuiltIn) else { exit(1) }
+    env.coordinator.appendPCM(makePCM(samples: 4_000), token: token)
+    env.coordinator.endSession(token: token)
+    expect(env.asrs.isEmpty, "short clip (<8000 samples) never starts ASR")
+    expect(env.completions.count == 1 && env.completions[0].isShortClip, "short clip completes with isShortClip=true")
+    expect(!env.coordinator.isActive, "lock released after short clip")
+    expect(env.historyStore.entries().isEmpty, "short clip not recorded to history")
+
+    // Invalid odd-byte PCM chunk aborts with audio_incomplete
+    guard case .started(let oddToken) = env.coordinator.beginSession(source: .macBuiltIn) else { exit(1) }
+    env.coordinator.appendPCM(Data([0x01, 0x02, 0x03]), token: oddToken)
+    expect(env.aborts.count == 1 && env.aborts[0].1 == .audioIncomplete, "odd PCM byte count aborts with audio_incomplete")
+    expect(!env.coordinator.isActive, "lock released after audio_incomplete abort")
+}
+
+do {
+    // Device preview takes precedence over ASR interim preview; polish hard-deadline fallback in command mode
+    let env = EnvBox(polishEnabled: true, polishMode: .terminal, livePreview: true)
+    guard case .started(let token) = env.coordinator.beginSession(source: .iphone, externalSessionID: 21) else { exit(1) }
+    env.coordinator.appendSequencedPacket(source: .iphone, externalSessionID: 21, seq: 0, pcm: makePCM(samples: 8_000), canCaptureTarget: true)
+    env.coordinator.submitDevicePreview(source: .iphone, text: "list files")
+    expect(env.deliveryEngine.livePreviews == ["list files"], "device preview delivered to InputTarget")
+    env.asrs[0].onPreview?("asr hypothesis should be ignored")
+    expect(env.deliveryEngine.livePreviews == ["list files"], "ASR interim preview ignored once device preview active")
+
+    env.coordinator.endSequencedSession(source: .iphone, externalSessionID: 21, expectedFrames: 1, expectedSamples: 8_000)
+    env.asrs[0].onFinal?("list all files", 95)
+    expect(env.coordinator.phase == .polishing(source: .iphone), "entered polishing phase")
+
+    // Trigger hard deadline instead of polish returning
+    env.scheduler.runAll()
+    expect(env.polishEngine.nextHandle.cancelled, "polish task cancelled when hard deadline fires")
+    expect(env.completions.count == 1 && env.completions[0].polishFallback && env.completions[0].polishFallbackIsCommand,
+           "hard deadline triggers safe command-mode fallback")
+    expect(env.completions[0].finalText.hasPrefix("# "), "command fallback produces safe comment prefix")
+    expect(env.historyStore.entries().first?.polish?.fallback == true, "history records polish fallback=true")
+    _ = token
+}
+
+do {
+    // Sequenced gap detection -> audio.need -> replay fills gap -> pendingEnd completes
+    let env = EnvBox(polishEnabled: false)
+    env.coordinator.appendSequencedPacket(source: .iphone, externalSessionID: 33, seq: 0, pcm: makePCM(samples: 4_000), canCaptureTarget: true)
+    env.coordinator.appendSequencedPacket(source: .iphone, externalSessionID: 33, seq: 2, pcm: makePCM(samples: 4_000), canCaptureTarget: true)
+    expect(env.audioNeeds.count == 1 && env.audioNeeds[0].1 == 1, "gap at seq=1 requests audio.need from=1")
+
+    env.coordinator.endSequencedSession(source: .iphone, externalSessionID: 33, expectedFrames: 3, expectedSamples: 12_000)
+    expect(env.coordinator.phase == .listening(source: .iphone), "end waits for replayed frames")
+
+    env.coordinator.appendSequencedPacket(source: .iphone, externalSessionID: 33, seq: 1, pcm: makePCM(samples: 4_000), canCaptureTarget: true)
+    env.coordinator.appendSequencedPacket(source: .iphone, externalSessionID: 33, seq: 2, pcm: makePCM(samples: 4_000), canCaptureTarget: true)
+    expect(env.coordinator.phase == .transcribing(source: .iphone), "replay completion triggers end -> transcribing")
+    env.asrs[0].onFinal?("发送", 60)
+    expect(env.deliveryEngine.voiceSendCount == 1 && env.completions.last?.isVoiceSendCommand == true,
+           "voice send command triggers Return delivery")
+}
+
+// MARK: - 3. PCMFrameChunker, Audio Meter & LocalMicPreferences Tests
+
+do {
+    var chunker = PCMFrameChunker(frameSamples: 320) // 640 bytes per 20ms frame
+    let f1 = chunker.append(Data(repeating: 0x11, count: 500))
+    expect(f1.isEmpty && chunker.bufferedByteCount == 500, "chunker buffers partial frame")
+    let f2 = chunker.append(Data(repeating: 0x22, count: 900)) // total 1400 -> 2 frames (1280) + 120 remainder
+    expect(f2.count == 2 && f2[0].count == 640 && f2[1].count == 640 && chunker.bufferedByteCount == 120,
+           "chunker emits exact 640-byte frames and keeps remainder")
+    _ = chunker.append(Data([0xAA])) // odd byte -> 121 bytes
+    let flushed = chunker.flush()
+    expect(flushed?.count == 120 && chunker.bufferedByteCount == 0, "flush emits even-byte tail and resets buffer")
+
+    expect(VoiceAudioMeter.normalizedLevel(pcm16: makePCM(samples: 320, amplitude: 0)) == 0, "silence RMS level is 0")
+    expect(VoiceAudioMeter.normalizedLevel(pcm16: makePCM(samples: 320, amplitude: 7000)) == 1.0, "loud PCM clamps to 1.0")
+
+    let suiteName = "voxchord.localmic.test.\(UUID().uuidString)"
+    let defaults = UserDefaults(suiteName: suiteName)!
+    defer { defaults.removePersistentDomain(forName: suiteName) }
+    expect(LocalMicPreferences.selectedDeviceUID(in: defaults) == nil, "default selected input device is System Default (nil)")
+    LocalMicPreferences.setSelectedDeviceUID("BuiltInMicrophoneDevice", in: defaults)
+    expect(LocalMicPreferences.selectedDeviceUID(in: defaults) == "BuiltInMicrophoneDevice", "selected device UID persists")
+    LocalMicPreferences.setSelectedDeviceUID("   ", in: defaults)
+    expect(LocalMicPreferences.selectedDeviceUID(in: defaults) == nil, "blank device UID resets to System Default")
+
+    // Verify CoreAudio enumeration runs safely in test environment
+    _ = LocalMicCapture.availableInputDevices()
+    expect(true, "CoreAudio input device enumeration completed without error")
+}
+
+// MARK: - 4. GlobalHotkeyStateMachine & Config Persistence Tests
+
+do {
+    // Default config: Right Option Hold-to-Talk
+    var sm = GlobalHotkeyStateMachine(config: .default)
+    expect(sm.config.binding == .defaultRightOption && sm.config.mode == .holdToTalk,
+           "default hotkey is Right Option Hold-to-Talk")
+
+    // Left Option must NOT trigger Right Option
+    let leftOpt = sm.handle(.flagsChanged(keyCode: UInt16(kVK_Option), modifiers: [.option], timestamp: 1.0))
+    expect(leftOpt == .none, "Left Option does not trigger Right Option binding")
+
+    // Cmd + Right Option must NOT trigger solo Right Option
+    let cmdRightOpt = sm.handle(.flagsChanged(keyCode: UInt16(kVK_RightOption), modifiers: [.command, .option], timestamp: 1.5))
+    expect(cmdRightOpt == .none, "Cmd + Right Option does not trigger solo Right Option")
+
+    // Clean Right Option press & release
+    expect(sm.handle(.flagsChanged(keyCode: UInt16(kVK_RightOption), modifiers: [.option], timestamp: 2.0)) == .startRecording,
+           "Right Option down starts recording")
+    expect(sm.handle(.flagsChanged(keyCode: UInt16(kVK_RightOption), modifiers: [], timestamp: 3.2)) == .stopRecording,
+           "Right Option up stops recording")
+
+    // Right Option + key within 250ms cancels as shortcut chord
+    expect(sm.handle(.flagsChanged(keyCode: UInt16(kVK_RightOption), modifiers: [.option], timestamp: 4.0)) == .startRecording,
+           "Right Option down starts before chord check")
+    expect(sm.handle(.keyDown(keyCode: UInt16(kVK_Delete), modifiers: [.option], isRepeat: false, timestamp: 4.1)) == .cancelRecording,
+           "keyDown within 250ms cancels accidental Right Option chord")
+    expect(sm.handle(.flagsChanged(keyCode: UInt16(kVK_RightOption), modifiers: [], timestamp: 4.2)) == .none,
+           "release after cancelled chord emits none")
+
+    // Right Option held > 250ms + Escape cancels cleanly
+    expect(sm.handle(.flagsChanged(keyCode: UInt16(kVK_RightOption), modifiers: [.option], timestamp: 5.0)) == .startRecording,
+           "Right Option hold starts")
+    expect(sm.handle(.keyDown(keyCode: UInt16(kVK_ANSI_A), modifiers: [.option], isRepeat: false, timestamp: 5.8)) == .none,
+           "stray key after 250ms does not cancel active speech")
+    expect(sm.handle(.keyDown(keyCode: UInt16(kVK_Escape), modifiers: [], isRepeat: false, timestamp: 6.0)) == .cancelRecording,
+           "Escape cancels active recording")
+
+    // Right Option Toggle mode
+    sm.config = GlobalHotkeyConfig(enabled: true, mode: .toggle, binding: .defaultRightOption)
+    expect(sm.handle(.flagsChanged(keyCode: UInt16(kVK_RightOption), modifiers: [.option], timestamp: 7.0)) == .none,
+           "toggle mode arms on modifier down")
+    expect(sm.handle(.flagsChanged(keyCode: UInt16(kVK_RightOption), modifiers: [], timestamp: 7.1)) == .startRecording,
+           "toggle mode starts on clean modifier release")
+    // Chord while recording in toggle mode must not toggle off
+    expect(sm.handle(.flagsChanged(keyCode: UInt16(kVK_RightOption), modifiers: [.option], timestamp: 8.0)) == .none,
+           "toggle arms second press")
+    expect(sm.handle(.keyDown(keyCode: UInt16(kVK_ANSI_C), modifiers: [.option], isRepeat: false, timestamp: 8.05)) == .none,
+           "keyDown disarms modifier toggle")
+    expect(sm.handle(.flagsChanged(keyCode: UInt16(kVK_RightOption), modifiers: [], timestamp: 8.1)) == .none,
+           "release after chord does not stop toggle session")
+    // Clean second tap stops recording
+    expect(sm.handle(.flagsChanged(keyCode: UInt16(kVK_RightOption), modifiers: [.option], timestamp: 9.0)) == .none,
+           "clean second tap arms")
+    expect(sm.handle(.flagsChanged(keyCode: UInt16(kVK_RightOption), modifiers: [], timestamp: 9.1)) == .stopRecording,
+           "clean second tap stops toggle recording")
+
+    // Custom key combo (Option + Space) in Hold-to-Talk mode
+    sm.config = GlobalHotkeyConfig(enabled: true, mode: .holdToTalk, binding: .optionSpace)
+    expect(sm.handle(.keyDown(keyCode: UInt16(kVK_Space), modifiers: [.option], isRepeat: false, timestamp: 10.0)) == .startRecording,
+           "Option+Space down starts hold recording")
+    expect(sm.handle(.keyDown(keyCode: UInt16(kVK_Space), modifiers: [.option], isRepeat: true, timestamp: 10.2)) == .none,
+           "key repeat ignored")
+    expect(sm.handle(.keyUp(keyCode: UInt16(kVK_Space), modifiers: [.option], timestamp: 11.0)) == .stopRecording,
+           "Space up stops hold recording")
+
+    // Custom key combo in Toggle mode
+    sm.config = GlobalHotkeyConfig(enabled: true, mode: .toggle, binding: .optionSpace)
+    expect(sm.handle(.keyDown(keyCode: UInt16(kVK_Space), modifiers: [.option], isRepeat: false, timestamp: 12.0)) == .startRecording,
+           "Option+Space toggle starts")
+    expect(sm.handle(.keyDown(keyCode: UInt16(kVK_Space), modifiers: [.option], isRepeat: false, timestamp: 13.0)) == .stopRecording,
+           "Option+Space toggle stops")
+
+    // Config persistence round-trip
+    let suiteName = "voxchord.hotkey.test.\(UUID().uuidString)"
+    let defaults = UserDefaults(suiteName: suiteName)!
+    defer { defaults.removePersistentDomain(forName: suiteName) }
+    let custom = GlobalHotkeyConfig(enabled: true, mode: .toggle, binding: .optionSpace)
+    custom.save(to: defaults)
+    expect(GlobalHotkeyConfig.load(from: defaults) == custom, "GlobalHotkeyConfig persists and reloads accurately")
+}
+
+// MARK: - 5. VoiceHUDStateMachine, Positioning & Bilingual Strings Parity Tests
+
+do {
+    var hud = VoiceHUDStateMachine()
+    expect(hud.state == .hidden, "HUD starts hidden")
+
+    hud.showListening(source: .iphone)
+    expect(hud.state == .listening(source: .iphone) && hud.state.statusWord == .listening,
+           "HUD shows LISTENING for iPhone")
+
+    // Conflict while iPhone is listening -> flash BUSY -> restore LISTENING for iPhone
+    hud.showBusy(activeSource: .iphone, requestedSource: .macBuiltIn)
+    expect(hud.state == .busy(activeSource: .iphone, requestedSource: .macBuiltIn) && hud.state.statusWord == .busy,
+           "HUD shows BUSY on source_busy conflict")
+    hud.finishBusyFlash()
+    expect(hud.state == .listening(source: .iphone), "HUD restores active iPhone listening state after BUSY flash")
+
+    // Transition to Polishing -> conflict -> active session ends during busy -> auto-hides after busy flash
+    hud.showPolishing(source: .iphone)
+    expect(hud.state.statusWord == .polishing, "HUD shows POLISHING")
+    hud.showBusy(activeSource: .iphone, requestedSource: .voxchordKey)
+    hud.clearActiveSessionDuringBusy()
+    expect(hud.state.statusWord == .busy, "HUD keeps BUSY banner visible until timer ends")
+    hud.finishBusyFlash()
+    expect(hud.state == .hidden, "HUD auto-hides after BUSY flash when active session already finished")
+
+    // Done auto-hides
+    hud.showDone(source: .macBuiltIn, pasted: true)
+    expect(hud.state.statusWord == .done, "HUD shows DONE")
+    hud.finishDoneFlash()
+    expect(hud.state == .hidden, "HUD auto-hides after DONE flash")
+
+    // Bottom-center positioning
+    let frame = VoiceHUDPanel.targetFrame(for: VoiceHUDPanel.normalSize, on: nil)
+    expect(frame.midX == 720 && frame.minY == VoiceHUDPanel.bottomMargin,
+           "HUD frame centers horizontally at bottom margin")
+}
+
+// Verify en & zh-Hans VoiceEngine.strings parity and busy translation
+do {
+    let args = CommandLine.arguments
+    if let resourcesFlagIndex = args.firstIndex(of: "--resources"),
+       args.indices.contains(resourcesFlagIndex + 1) {
+        let resourcesURL = URL(fileURLWithPath: args[resourcesFlagIndex + 1])
+        let enPath = resourcesURL.appendingPathComponent("en.lproj/VoiceEngine.strings")
+        let zhPath = resourcesURL.appendingPathComponent("zh-Hans.lproj/VoiceEngine.strings")
+        let enDict = NSDictionary(contentsOf: enPath) as? [String: String] ?? [:]
+        let zhDict = NSDictionary(contentsOf: zhPath) as? [String: String] ?? [:]
+        expect(!enDict.isEmpty && Set(enDict.keys) == Set(zhDict.keys),
+               "VoiceEngine.strings en and zh-Hans key sets match (\(enDict.count) keys)")
+        expect(enDict["Other device is recording"] == "Other device is recording",
+               "en VoiceEngine.strings has busy copy")
+        expect(zhDict["Other device is recording"] == "其他设备正在录音",
+               "zh-Hans VoiceEngine.strings has Chinese busy copy")
+    }
+}
+
+print("\nSummary: \(totalChecks - failedChecks)/\(totalChecks) checks passed.")
+exit(failedChecks == 0 ? 0 : 1)

@@ -17,7 +17,7 @@ paths=[str(root/p) if p!='mac/main.swift' else str(work/'AppDelegate.swift') for
 PY
 SOURCES=()
 while IFS= read -r source; do SOURCES+=("$source"); done < "$WORK/sources.txt"
-xcrun swiftc -D DEBUG -swift-version 5 -framework AppKit -framework Network -framework CryptoKit \
+xcrun swiftc -D DEBUG -swift-version 5 -framework AppKit -framework AVFoundation -framework CoreAudio -framework AudioToolbox -framework IOKit -framework Speech -framework Network -framework CryptoKit \
   -F "$ROOT/build/vendor/Sparkle" -framework Sparkle \
   -Xlinker -rpath -Xlinker "$ROOT/build/vendor/Sparkle" \
   -framework ApplicationServices -framework Vision -framework ScreenCaptureKit -framework ServiceManagement \

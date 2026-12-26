@@ -1031,7 +1031,8 @@ final class LinkClient: ObservableObject {
             deviceID: deviceID,
             deviceName: deviceName,
             publicKey: LinkCrypto.publicKeyBase64(privateKey),
-            hasToken: hasToken
+            hasToken: hasToken,
+            deviceType: "iphone"
         ))
     }
 
@@ -1075,7 +1076,7 @@ final class LinkClient: ObservableObject {
             guard let cipher = cipher else { throw LinkError.decryptionFailed }
             let message = try LinkMessage.decode(cipher.open(frame.payload))
             handleSealed(message)
-        case .sealedAudio:
+        case .sealedAudio, .sealedAudioADPCM:
             break
         }
     }
@@ -1216,7 +1217,7 @@ final class LinkClient: ObservableObject {
             let available = remoteGestureReady
             publish { self.gestureReady = available; self.gestureRevision = revision }
         case "input.result":
-            guard let revision = message.seq, revision == pendingClearRevision else { return }
+            guard message.action == "clear", let revision = message.seq, revision == pendingClearRevision else { return }
             pendingClearRevision = nil
             publish { self.clearPending = false }
             deliver { self.onInputResult?(message) }
@@ -1308,6 +1309,13 @@ final class LinkClient: ObservableObject {
                 self.pairingError = error
                 self.phase = .needsCode(name)
             }
+            return
+        }
+        if code == "source_busy" {
+            let session = message.session ?? activeLinkSession ?? 0
+            if activeLinkSession == session { activeLinkSession = nil }
+            let rejection = LinkMessage.failure(session: session, code: "source_busy", message: text)
+            deliver { self.onResult?(rejection) }
             return
         }
         if code == "auth" {

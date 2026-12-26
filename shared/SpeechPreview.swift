@@ -67,6 +67,8 @@ final class SpeechPreview {
 
     private let recognizer = SFSpeechRecognizer(locale: Locale(identifier: "zh-CN"))
         ?? SFSpeechRecognizer(locale: .current)
+    private let logCategory: String
+    private let requireOnDevice: Bool
     private var generation: UInt64 = 0
     private var segmentID: UInt64 = 0
     private var segments: [Segment] = []
@@ -77,20 +79,50 @@ final class SpeechPreview {
     private var rotationTask: Task<Void, Never>?
     private var finishTask: Task<Void, Never>?
     private var onText: (@MainActor (String) -> Void)?
+    private var onExhausted: (@MainActor () -> Void)?
+    private var contextualStrings: [String] = []
     private var lastText = ""
     private var authorizationTask: Task<Void, Never>?
     private nonisolated let audioGate = PreviewAudioGate()
 
+    nonisolated init(logCategory: String = "iphone.preview", requireOnDevice: Bool = false) {
+        self.logCategory = logCategory
+        self.requireOnDevice = requireOnDevice
+    }
+
     var isRunning: Bool { accepting || finishing }
+    var authorizationStatus: SFSpeechRecognizerAuthorizationStatus { SFSpeechRecognizer.authorizationStatus() }
+    var supportsOnDevice: Bool { recognizer?.supportsOnDeviceRecognition == true }
+    var isReadyForOnDevice: Bool {
+        SFSpeechRecognizer.authorizationStatus() == .authorized
+            && recognizer?.isAvailable == true
+            && recognizer?.supportsOnDeviceRecognition == true
+    }
+
+    nonisolated static func buffer(pcm16le data: Data) -> AVAudioPCMBuffer? {
+        let frames = data.count / 2
+        guard frames > 0, data.count.isMultiple(of: 2),
+              let format = AVAudioFormat(commonFormat: .pcmFormatInt16, sampleRate: 16_000,
+                                         channels: 1, interleaved: true),
+              let buffer = AVAudioPCMBuffer(pcmFormat: format, frameCapacity: AVAudioFrameCount(frames)),
+              let target = buffer.int16ChannelData?[0] else { return nil }
+        data.withUnsafeBytes { raw in
+            guard let base = raw.baseAddress else { return }
+            memcpy(target, base, data.count)
+        }
+        buffer.frameLength = AVAudioFrameCount(frames)
+        return buffer
+    }
 
     /// READY 等待麦克风弹窗结束后调用；旧用户在真实录音松手后兜底。
     func prepareAuthorization() async {
         if let authorizationTask { await authorizationTask.value; return }
         guard !isRunning, SFSpeechRecognizer.authorizationStatus() == .notDetermined else { return }
+        let category = logCategory
         let task = Task { @MainActor in
             await withCheckedContinuation { (continuation: CheckedContinuation<Void, Never>) in
                 SFSpeechRecognizer.requestAuthorization { status in
-                    IMicLog.write("iphone.preview", "speech permission=\(status.rawValue)")
+                    IMicLog.write(category, "speech permission=\(status.rawValue)")
                     continuation.resume()
                 }
             }
@@ -100,18 +132,30 @@ final class SpeechPreview {
         authorizationTask = nil
     }
 
-    func start(onText: @escaping @MainActor (String) -> Void) {
+    @discardableResult
+    func start(
+        contextualStrings: [String] = [],
+        onExhausted: (@MainActor () -> Void)? = nil,
+        onText: @escaping @MainActor (String) -> Void
+    ) -> Bool {
         stop()
         guard SFSpeechRecognizer.authorizationStatus() == .authorized,
-              recognizer?.isAvailable == true else {
-            IMicLog.write("iphone.preview", "speech unavailable or not authorized; final ASR remains active")
-            return
+              let recognizer, recognizer.isAvailable else {
+            IMicLog.write(logCategory, "speech unavailable or not authorized; final ASR remains active")
+            return false
         }
+        if requireOnDevice && !recognizer.supportsOnDeviceRecognition {
+            IMicLog.write(logCategory, "on-device speech unavailable; falling back to cloud preview")
+            return false
+        }
+        self.contextualStrings = contextualStrings
+        self.onExhausted = onExhausted
         self.onText = onText
         accepting = true
         failures = 0
         audioGate.open(generation: generation)
         beginSegment()
+        return true
     }
 
     private func beginSegment(replaying audio: [AVAudioPCMBuffer] = []) {
@@ -125,6 +169,12 @@ final class SpeechPreview {
         request.shouldReportPartialResults = true
         request.taskHint = .dictation
         request.addsPunctuation = false
+        if requireOnDevice {
+            request.requiresOnDeviceRecognition = true
+        }
+        if !contextualStrings.isEmpty {
+            request.contextualStrings = contextualStrings
+        }
         segment.request = request
         segments.append(segment)
         current = segment
@@ -156,13 +206,13 @@ final class SpeechPreview {
                             if let index = self.segments.firstIndex(where: { $0 === segment }) {
                                 self.segments.insert(frozen, at: index)
                             }
-                            IMicLog.write("iphone.preview", "speech segment=\(segment.id) preserved reset prefix=\(frozen.text.count) next=\(text.count)")
+                            IMicLog.write(self.logCategory, "speech segment=\(segment.id) preserved reset prefix=\(frozen.text.count) next=\(text.count)")
                             segment.text = text
                             segment.recognizedThrough = max(segment.recognizedThrough, through)
                             self.failures = 0
                             self.publish()
                         case .keepExisting:
-                            IMicLog.write("iphone.preview", "speech segment=\(segment.id) ignored shrink \(segment.text.count)->\(text.count) ended=\(segment.ended)")
+                            IMicLog.write(self.logCategory, "speech segment=\(segment.id) ignored shrink \(segment.text.count)->\(text.count) ended=\(segment.ended)")
                             segment.recognizedThrough = max(segment.recognizedThrough, through)
                             self.failures = 0
                         }
@@ -171,7 +221,7 @@ final class SpeechPreview {
                 // 发布回调可能取消/替换整次录音。
                 guard self.generation == generation else { return }
                 if let error {
-                    IMicLog.write("iphone.preview", "speech segment=\(segment.id) error=\(error.localizedDescription)")
+                    IMicLog.write(self.logCategory, "speech segment=\(segment.id) error=\(error.localizedDescription)")
                 }
                 if result?.isFinal == true || error != nil {
                     self.complete(segment, failed: error != nil)
@@ -180,7 +230,7 @@ final class SpeechPreview {
         }
         for buffer in audio { append(buffer, to: segment, allowRotation: false) }
         armRotation(for: segment)
-        IMicLog.write("iphone.preview", "speech segment start id=\(segment.id) replayBuffers=\(audio.count)")
+        IMicLog.write(logCategory, "speech segment start id=\(segment.id) replayBuffers=\(audio.count)")
     }
 
     /// 音频工作线程只复制本会话输入；主线程按到达顺序把它交给当前分段。
@@ -194,6 +244,11 @@ final class SpeechPreview {
                 self.endCurrentAudio()
             }
         }
+    }
+
+    nonisolated func append(pcm16le data: Data) {
+        guard let buf = Self.buffer(pcm16le: data) else { return }
+        append(buf)
     }
 
     private func append(_ buffer: AVAudioPCMBuffer, to segment: Segment, allowRotation: Bool = true) {
@@ -232,7 +287,7 @@ final class SpeechPreview {
         segment.drainTask = Task { @MainActor [weak self, weak segment] in
             try? await Task.sleep(nanoseconds: 5_000_000_000)
             guard !Task.isCancelled, let self, let segment, self.generation == generation else { return }
-            IMicLog.write("iphone.preview", "speech segment drain timeout id=\(segment.id)")
+            IMicLog.write(self.logCategory, "speech segment drain timeout id=\(segment.id)")
             segment.task?.cancel()
             self.release(segment)
         }
@@ -248,8 +303,10 @@ final class SpeechPreview {
             release(segment)
             failures += failed ? 1 : 0
             if failures >= 3 {
-                IMicLog.write("iphone.preview", "speech recovery exhausted; preserving local text")
+                IMicLog.write(logCategory, "speech recovery exhausted; preserving local text")
+                let exhausted = onExhausted
                 stopPreservingText()
+                exhausted?()
             } else {
                 beginSegment(replaying: tail)
             }
@@ -351,6 +408,8 @@ final class SpeechPreview {
         segments.removeAll()
         current = nil
         onText = nil
+        onExhausted = nil
+        contextualStrings = []
         lastText = ""
     }
 }

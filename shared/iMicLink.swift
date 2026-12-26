@@ -33,11 +33,25 @@ public enum IMicLink {
     public static let polishModesFeature = 1 << 7
     /// 支持将手机弦上因焦点丢失保留的完整文字重新填入 Mac（含可选填入并发送）。
     public static let resendTextFeature = 1 << 8
+    /// 支持 IMA-ADPCM 4:1 压缩音频帧（LinkFrameKind.sealedAudioADPCM = 4），将 16 kHz 上行带宽从 34 KB/s 降至约 10.3 KB/s。
+    public static let audioADPCMFeature = 1 << 9
     public static let bleServiceUUID = "7E570000-7F4A-4C7E-9A2B-1C0D5E6F7A80"
     public static let bleUplinkUUID = "7E570001-7F4A-4C7E-9A2B-1C0D5E6F7A80"
     public static let bleDownlinkUUID = "7E570002-7F4A-4C7E-9A2B-1C0D5E6F7A80"
     /// 只用于发现时筛选目标；信任仍由后续密钥握手建立。
     public static let bleIdentityUUID = "7E570003-7F4A-4C7E-9A2B-1C0D5E6F7A80"
+    /// BLE 扫描响应 LocalName 前缀，后接 Mac UUID 的前 8 位大写十六进制指纹（4 字节）。
+    public static let bleNamePrefix = "VoxChord:"
+
+    public static func bleShortTag(macID: String) -> String {
+        let hex = macID.uppercased().filter { ($0 >= "0" && $0 <= "9") || ($0 >= "A" && $0 <= "F") }
+        return String(hex.prefix(8))
+    }
+
+    public static func bleLocalName(macID: String) -> String {
+        let tag = bleShortTag(macID: macID)
+        return tag.count == 8 ? "\(bleNamePrefix)\(tag)" : "VoxChord · BLE"
+    }
 
     public static func isValidAudioEnd(samples: Int, frames: Int) -> Bool {
         guard samples > 0, samples <= sampleRate * maxSessionSeconds, frames > 0 else { return false }
@@ -49,6 +63,7 @@ public enum LinkFrameKind: UInt8 {
     case json = 1
     case sealedJSON = 2
     case sealedAudio = 3
+    case sealedAudioADPCM = 4
 }
 
 public struct LinkFrame: Equatable {
@@ -182,6 +197,191 @@ public struct AudioPacket: Equatable {
         guard pcm.count == samples * 2, !pcm.isEmpty else { throw LinkError.invalidAudio }
         return AudioPacket(session: session, seq: seq, pcm: pcm)
     }
+
+    public func encodedADPCM(initialStepIndex: inout Int) throws -> Data {
+        guard pcm.count >= 2, pcm.count % 2 == 0 else { throw LinkError.invalidAudio }
+        let sampleCount = pcm.count / 2
+        guard sampleCount <= Int(UInt16.max) else { throw LinkError.invalidAudio }
+        let adpcm = IMAADPCM.encode(pcm: pcm, stepIndex: &initialStepIndex)
+        var data = Data(capacity: 8 + adpcm.count)
+        data.append(UInt8(session & 0xff))
+        data.append(UInt8((session >> 8) & 0xff))
+        data.append(UInt8((seq >> 24) & 0xff))
+        data.append(UInt8((seq >> 16) & 0xff))
+        data.append(UInt8((seq >> 8) & 0xff))
+        data.append(UInt8(seq & 0xff))
+        let samples = UInt16(sampleCount)
+        data.append(UInt8(samples & 0xff))
+        data.append(UInt8((samples >> 8) & 0xff))
+        data.append(adpcm)
+        return data
+    }
+
+    public static func decodeADPCM(_ data: Data) throws -> AudioPacket {
+        guard data.count >= 12 else { throw LinkError.truncatedAudio }
+        let bytes = [UInt8](data)
+        let session = UInt16(bytes[0]) | UInt16(bytes[1]) << 8
+        let seq = UInt32(bytes[2]) << 24 | UInt32(bytes[3]) << 16 | UInt32(bytes[4]) << 8 | UInt32(bytes[5])
+        let samples = Int(UInt16(bytes[6]) | UInt16(bytes[7]) << 8)
+        guard samples > 0, samples <= IMicLink.frameSamples * 2 else { throw LinkError.invalidAudio }
+        let expectedNibbleBytes = samples / 2
+        guard bytes.count == 12 + expectedNibbleBytes else { throw LinkError.invalidAudio }
+        let stepIndex = Int(bytes[10])
+        guard stepIndex <= 88, bytes[11] == 0 else { throw LinkError.invalidAudio }
+        let predictor = Int16(bitPattern: UInt16(bytes[8]) | (UInt16(bytes[9]) << 8))
+        let pcm = IMAADPCM.decode(
+            predictor: predictor,
+            initialStepIndex: stepIndex,
+            nibbles: bytes[12...],
+            sampleCount: samples
+        )
+        return AudioPacket(session: session, seq: seq, pcm: pcm)
+    }
+}
+
+/// Standard DVI/IMA 4-bit ADPCM codec for 16 kHz mono signed-16-bit PCM.
+/// Each block carries its own initial predictor (sample 0) and step index so
+/// frames remain independently decodable across audio.need replays.
+public enum IMAADPCM {
+    public static let stepTable: [Int32] = [
+        7, 8, 9, 10, 11, 12, 13, 14, 16, 17,
+        19, 21, 23, 25, 28, 31, 34, 37, 41, 45,
+        50, 55, 60, 66, 73, 80, 88, 97, 107, 118,
+        130, 143, 157, 173, 190, 209, 230, 253, 279, 307,
+        337, 371, 408, 449, 494, 544, 598, 658, 724, 796,
+        876, 963, 1060, 1166, 1282, 1411, 1552, 1707, 1878, 2066,
+        2272, 2499, 2749, 3024, 3327, 3660, 4026, 4428, 4871, 5358,
+        5894, 6484, 7132, 7845, 8630, 9493, 10442, 11487, 12635, 13899,
+        15289, 16818, 18500, 20350, 22385, 24623, 27086, 29794, 32767
+    ]
+
+    public static let indexTable: [Int] = [
+        -1, -1, -1, -1, 2, 4, 6, 8,
+        -1, -1, -1, -1, 2, 4, 6, 8
+    ]
+
+    public static func encode(pcm: Data, stepIndex: inout Int) -> Data {
+        let count = pcm.count / 2
+        guard count > 0 else { return Data() }
+        var index = min(max(stepIndex, 0), 88)
+        let nibbleBytes = count / 2
+        var out = Data(capacity: 4 + nibbleBytes)
+
+        let first: Int16 = pcm.withUnsafeBytes { raw in
+            Int16(littleEndian: raw.loadUnaligned(fromByteOffset: 0, as: Int16.self))
+        }
+        let firstBits = UInt16(bitPattern: first)
+        out.append(UInt8(firstBits & 0xff))
+        out.append(UInt8((firstBits >> 8) & 0xff))
+        out.append(UInt8(index))
+        out.append(0)
+
+        var predictor = Int32(first)
+        var currentByte: UInt8 = 0
+        var highNibble = false
+
+        pcm.withUnsafeBytes { raw in
+            for i in 1..<count {
+                let sample = Int32(Int16(littleEndian: raw.loadUnaligned(fromByteOffset: i * 2, as: Int16.self)))
+                var diff = sample - predictor
+                var code: UInt8 = 0
+                if diff < 0 {
+                    code = 8
+                    diff = -diff
+                }
+                var step = stepTable[index]
+                var vpdiff = step >> 3
+                if diff >= step {
+                    code |= 4
+                    diff -= step
+                    vpdiff += step
+                }
+                step >>= 1
+                if diff >= step {
+                    code |= 2
+                    diff -= step
+                    vpdiff += step
+                }
+                step >>= 1
+                if diff >= step {
+                    code |= 1
+                    vpdiff += step
+                }
+                predictor += (code & 8) != 0 ? -vpdiff : vpdiff
+                if predictor > 32767 { predictor = 32767 }
+                else if predictor < -32768 { predictor = -32768 }
+                index += indexTable[Int(code)]
+                if index < 0 { index = 0 }
+                else if index > 88 { index = 88 }
+
+                if highNibble {
+                    currentByte |= (code << 4)
+                    out.append(currentByte)
+                    currentByte = 0
+                    highNibble = false
+                } else {
+                    currentByte = code & 0x0f
+                    highNibble = true
+                }
+            }
+        }
+        if highNibble {
+            out.append(currentByte)
+        }
+        stepIndex = index
+        return out
+    }
+
+    public static func decode(
+        predictor initialPredictor: Int16,
+        initialStepIndex: Int,
+        nibbles: ArraySlice<UInt8>,
+        sampleCount: Int
+    ) -> Data {
+        var out = Data(capacity: sampleCount * 2)
+        func appendSample(_ s: Int16) {
+            let bits = UInt16(bitPattern: s)
+            out.append(UInt8(bits & 0xff))
+            out.append(UInt8((bits >> 8) & 0xff))
+        }
+        appendSample(initialPredictor)
+        guard sampleCount > 1 else { return out }
+
+        var predictor = Int32(initialPredictor)
+        var index = min(max(initialStepIndex, 0), 88)
+        var produced = 1
+
+        for byte in nibbles {
+            let lo = byte & 0x0f
+            predictor = stepDecode(nibble: lo, predictor: predictor, index: &index)
+            appendSample(Int16(predictor))
+            produced += 1
+            if produced >= sampleCount { break }
+
+            let hi = (byte >> 4) & 0x0f
+            predictor = stepDecode(nibble: hi, predictor: predictor, index: &index)
+            appendSample(Int16(predictor))
+            produced += 1
+            if produced >= sampleCount { break }
+        }
+        return out
+    }
+
+    @inline(__always)
+    private static func stepDecode(nibble code: UInt8, predictor: Int32, index: inout Int) -> Int32 {
+        let step = stepTable[index]
+        var vpdiff = step >> 3
+        if (code & 4) != 0 { vpdiff += step }
+        if (code & 2) != 0 { vpdiff += step >> 1 }
+        if (code & 1) != 0 { vpdiff += step >> 2 }
+        var next = predictor + ((code & 8) != 0 ? -vpdiff : vpdiff)
+        if next > 32767 { next = 32767 }
+        else if next < -32768 { next = -32768 }
+        index += indexTable[Int(code)]
+        if index < 0 { index = 0 }
+        else if index > 88 { index = 88 }
+        return next
+    }
 }
 
 public struct LinkPolishPreferences: Codable, Equatable, Sendable {
@@ -200,11 +400,66 @@ public struct LinkPolishPreferences: Codable, Equatable, Sendable {
     }
 }
 
+public struct DeviceTelemetry: Equatable, Sendable {
+    public var deviceType: String?
+    public var hwRev: String?
+    public var fwVersion: String?
+    public var batteryMV: Int?
+    public var batteryPct: Int?
+    public var usbPowered: Bool?
+    public var chargingState: String?
+    public var hostSlot: Int?
+    public var pairedSlots: Int?
+
+    public init(
+        deviceType: String? = nil,
+        hwRev: String? = nil,
+        fwVersion: String? = nil,
+        batteryMV: Int? = nil,
+        batteryPct: Int? = nil,
+        usbPowered: Bool? = nil,
+        chargingState: String? = nil,
+        hostSlot: Int? = nil,
+        pairedSlots: Int? = nil
+    ) {
+        self.deviceType = deviceType
+        self.hwRev = hwRev
+        self.fwVersion = fwVersion
+        self.batteryMV = batteryMV
+        self.batteryPct = batteryPct
+        self.usbPowered = usbPowered
+        self.chargingState = chargingState
+        self.hostSlot = hostSlot
+        self.pairedSlots = pairedSlots
+    }
+
+    public mutating func merge(from message: LinkMessage) {
+        if let v = message.deviceType { deviceType = v }
+        if let v = message.hwRev { hwRev = v }
+        if let v = message.fwVersion { fwVersion = v }
+        if let v = message.batteryMV { batteryMV = v }
+        if let v = message.batteryPct { batteryPct = v }
+        if let v = message.usbPowered { usbPowered = v }
+        if let v = message.chargingState { chargingState = v }
+        if let v = message.hostSlot { hostSlot = v }
+        if let v = message.pairedSlots { pairedSlots = v }
+    }
+}
+
 public struct LinkMessage: Codable, Equatable {
     public var t: String
     public var v: Int?
     public var deviceID: String?
     public var deviceName: String?
+    public var deviceType: String?
+    public var hwRev: String?
+    public var fwVersion: String?
+    public var batteryMV: Int?
+    public var batteryPct: Int?
+    public var usbPowered: Bool?
+    public var chargingState: String?
+    public var hostSlot: Int?
+    public var pairedSlots: Int?
     public var publicKey: String?
     public var hasToken: Bool?
     public var macID: String?
@@ -234,6 +489,15 @@ public struct LinkMessage: Codable, Equatable {
         case t, v
         case deviceID = "device_id"
         case deviceName = "device_name"
+        case deviceType = "device_type"
+        case hwRev = "hw_rev"
+        case fwVersion = "fw_version"
+        case batteryMV = "battery_mv"
+        case batteryPct = "battery_pct"
+        case usbPowered = "usb_powered"
+        case chargingState = "charging_state"
+        case hostSlot = "host_slot"
+        case pairedSlots = "paired_slots"
         case publicKey = "public_key"
         case hasToken = "has_token"
         case macID = "mac_id"
@@ -246,6 +510,15 @@ public struct LinkMessage: Codable, Equatable {
         v = try container.decodeIfPresent(Int.self, forKey: .v)
         deviceID = try container.decodeIfPresent(String.self, forKey: .deviceID)
         deviceName = try container.decodeIfPresent(String.self, forKey: .deviceName)
+        deviceType = try container.decodeIfPresent(String.self, forKey: .deviceType)
+        hwRev = try container.decodeIfPresent(String.self, forKey: .hwRev)
+        fwVersion = try container.decodeIfPresent(String.self, forKey: .fwVersion)
+        batteryMV = try container.decodeIfPresent(Int.self, forKey: .batteryMV)
+        batteryPct = try container.decodeIfPresent(Int.self, forKey: .batteryPct)
+        usbPowered = try container.decodeIfPresent(Bool.self, forKey: .usbPowered)
+        chargingState = try container.decodeIfPresent(String.self, forKey: .chargingState)
+        hostSlot = try container.decodeIfPresent(Int.self, forKey: .hostSlot)
+        pairedSlots = try container.decodeIfPresent(Int.self, forKey: .pairedSlots)
         publicKey = try container.decodeIfPresent(String.self, forKey: .publicKey)
         hasToken = try container.decodeIfPresent(Bool.self, forKey: .hasToken)
         macID = try container.decodeIfPresent(String.self, forKey: .macID)
@@ -276,7 +549,7 @@ public struct LinkMessage: Codable, Equatable {
             guard let seq, seq >= 0 else { throw LinkError.decodingFailed }
         }
         if t == "input.result" {
-            guard action == "clear", let seq, seq >= 0, status == "applied" || status == "rejected" else {
+            guard (action == "clear" || action == "return"), let seq, seq >= 0, status == "applied" || status == "rejected" else {
                 throw LinkError.decodingFailed
             }
         }
@@ -322,11 +595,27 @@ public struct LinkMessage: Codable, Equatable {
         }
     }
 
-    public static func hello(deviceID: String, deviceName: String, publicKey: String, hasToken: Bool) -> LinkMessage {
+    public static func hello(
+        deviceID: String,
+        deviceName: String,
+        publicKey: String,
+        hasToken: Bool,
+        deviceType: String? = nil,
+        telemetry: DeviceTelemetry? = nil
+    ) -> LinkMessage {
         var m = LinkMessage(t: "hello")
         m.v = IMicLink.version
         m.deviceID = deviceID
         m.deviceName = deviceName
+        m.deviceType = deviceType ?? telemetry?.deviceType
+        m.hwRev = telemetry?.hwRev
+        m.fwVersion = telemetry?.fwVersion
+        m.batteryMV = telemetry?.batteryMV
+        m.batteryPct = telemetry?.batteryPct
+        m.usbPowered = telemetry?.usbPowered
+        m.chargingState = telemetry?.chargingState
+        m.hostSlot = telemetry?.hostSlot
+        m.pairedSlots = telemetry?.pairedSlots
         m.publicKey = publicKey
         m.hasToken = hasToken
         return m
@@ -410,9 +699,9 @@ public struct LinkMessage: Codable, Equatable {
         return m
     }
 
-    public static func inputResult(revision: Int, applied: Bool, code: String? = nil, message: String? = nil) -> LinkMessage {
+    public static func inputResult(revision: Int, applied: Bool, action: String = "clear", code: String? = nil, message: String? = nil) -> LinkMessage {
         var m = LinkMessage(t: "input.result")
-        m.action = "clear"
+        m.action = action
         m.seq = revision
         m.status = applied ? "applied" : "rejected"
         m.code = code
@@ -527,9 +816,15 @@ public struct LinkMessage: Codable, Equatable {
         return m
     }
 
-    public static func pong(_ ts: Double) -> LinkMessage {
+    public static func pong(_ ts: Double, telemetry: DeviceTelemetry? = nil) -> LinkMessage {
         var m = LinkMessage(t: "pong")
         m.ts = ts
+        m.batteryMV = telemetry?.batteryMV
+        m.batteryPct = telemetry?.batteryPct
+        m.usbPowered = telemetry?.usbPowered
+        m.chargingState = telemetry?.chargingState
+        m.hostSlot = telemetry?.hostSlot
+        m.pairedSlots = telemetry?.pairedSlots
         return m
     }
 

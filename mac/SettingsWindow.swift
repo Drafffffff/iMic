@@ -1,4 +1,5 @@
 import AppKit
+import AVFoundation
 import ServiceManagement
 import ApplicationServices
 import CoreBluetooth
@@ -6,14 +7,14 @@ import CryptoKit
 
 // The tab bar is owned by AppKit, with keyboard shortcuts handled by the window.
 enum SettingsPane: String, CaseIterable {
-    // Grouped by workflow: core general, speech/polish service + vocabulary, iPhone, permissions, then Advanced last.
-    case general, bailian, vocabulary, iphone, permissions, advanced
+    // Grouped by workflow: core general, speech/polish service + vocabulary, Devices & Inputs, permissions, then Advanced last.
+    case general, bailian, vocabulary, devices, permissions, advanced
     var title: String {
         switch self {
         case .general: return L10n.text("General")
         case .bailian: return L10n.text("Model Studio")
         case .vocabulary: return L10n.text("Vocabulary")
-        case .iphone: return "iPhone"
+        case .devices: return L10n.text("Devices & Inputs")
         case .permissions: return L10n.text("Permissions")
         case .advanced: return L10n.text("Advanced")
         }
@@ -23,7 +24,7 @@ enum SettingsPane: String, CaseIterable {
         case .general: return "gearshape"
         case .bailian: return "key"
         case .vocabulary: return "character.book.closed"
-        case .iphone: return "iphone"
+        case .devices: return "mic.badge.plus"
         case .permissions: return "lock.shield"
         case .advanced: return "slider.horizontal.3"
         }
@@ -61,8 +62,14 @@ final class SettingsWindowCoordinator: NSObject, NSWindowDelegate {
     private let detectedService = NSTextField(wrappingLabelWithString: "")
     private let activeProvider = NSTextField(wrappingLabelWithString: "")
     private var accessStatus: NSTextField!
+    private var microphoneStatus: NSTextField!
+    private var microphoneActionButton: NSButton!
     private var screenStatus: NSTextField!
     private var bluetoothStatus: NSTextField!
+    private var keyMetaLabel: NSTextField?
+    private var keySlotLabels: [NSTextField] = []
+    private var macMicPermissionNote: NSTextField?
+    private var macMicUIDs: [String?] = []
     private var updateChecks: NSButton?
     private var updateInstalls: NSButton?
     private var qwenNoteCheck: NSButton?
@@ -116,10 +123,12 @@ final class SettingsWindowCoordinator: NSObject, NSWindowDelegate {
         tabs.changed = { [weak self] in self?.selectionChanged() }
         (window as? SettingsPanel)?.selectPane = { [weak self] in self?.tabs.selectedTabViewItemIndex = $0 }
         let first: SettingsPane = resolved(.bailian) == nil ? .bailian : .general
-        select(SettingsPane(rawValue: defaults.string(forKey: "settings.selectedPane") ?? "") ?? first)
+        let savedRaw = defaults.string(forKey: "settings.selectedPane") ?? ""
+        let mappedRaw = savedRaw == "iphone" ? SettingsPane.devices.rawValue : savedRaw
+        select(SettingsPane(rawValue: mappedRaw) ?? first)
         observers.append(NotificationCenter.default.addObserver(forName: NSApplication.didBecomeActiveNotification,
-            object: NSApp, queue: .main) { [weak self] _ in self?.refreshPermissions(); self?.refreshLoginState(); self?.refreshQwenNoteState() })
-        refreshCredentials(); refreshPermissions(); refreshLoginState(); refreshQwenNoteState()
+            object: NSApp, queue: .main) { [weak self] _ in self?.refreshPermissions(); self?.refreshDevicesAndInputs(); self?.refreshLoginState(); self?.refreshQwenNoteState() })
+        refreshCredentials(); refreshPermissions(); refreshDevicesAndInputs(); refreshLoginState(); refreshQwenNoteState()
         window.center()
     }
     deinit { for token in observers { NotificationCenter.default.removeObserver(token) } }
@@ -133,6 +142,7 @@ final class SettingsWindowCoordinator: NSObject, NSWindowDelegate {
         let pane = SettingsPane.allCases[tabs.selectedTabViewItemIndex]
         defaults.set(pane.rawValue, forKey: "settings.selectedPane")
         if pane == .permissions { refreshPermissions() }
+        if pane == .devices { refreshDevicesAndInputs() }
         if pane == .general { refreshLoginState(); refreshUpdates() }
         if pane == .vocabulary { vocabularySettings?.reload() }
         if pane == .advanced { refreshQwenNoteState() }
@@ -155,7 +165,7 @@ final class SettingsWindowCoordinator: NSObject, NSWindowDelegate {
         }
         window.setFrame(frame, display: true, animate: window.isVisible)
     }
-    func show() { refreshCredentials(); refreshPermissions(); refreshLoginState(); refreshUpdates(); refreshQwenNoteState(); resize() }
+    func show() { refreshCredentials(); refreshPermissions(); refreshDevicesAndInputs(); refreshLoginState(); refreshUpdates(); refreshQwenNoteState(); resize() }
 
     private func column(_ views: [NSView], spacing: CGFloat = 12) -> NSStackView {
         let stack = app!.column(views, spacing: spacing); stack.detachesHiddenViews = true
@@ -183,7 +193,7 @@ final class SettingsWindowCoordinator: NSObject, NSWindowDelegate {
         switch pane {
         case .general: return general()
         case .bailian: return bailian()
-        case .iphone: return iphone()
+        case .devices: return devicesAndInputs()
         case .permissions: return permissions()
         case .advanced: return advanced()
         case .vocabulary: return vocabularyPane()
@@ -318,8 +328,56 @@ final class SettingsWindowCoordinator: NSObject, NSWindowDelegate {
     @objc private func toggleBailianAdvanced(_ sender: NSButton) {
         bailianAdvanced?.isHidden.toggle(); resize()
     }
-    private func iphone() -> NSStackView {
+    private func devicesAndInputs() -> NSStackView {
         let app = app!
+
+        // 1. VoxChord Hardware (Serial / 3 Slots / Battery / Firmware / USB Pair & UF2 Upgrade)
+        let keyCard = NSStackView()
+        keyCard.orientation = .vertical
+        keyCard.alignment = .leading
+        keyCard.spacing = 10
+        keyCard.edgeInsets = NSEdgeInsets(top: 12, left: 14, bottom: 12, right: 14)
+        keyCard.wantsLayer = true
+        keyCard.layer?.backgroundColor = NSColor.imicCard.cgColor
+        keyCard.layer?.cornerRadius = 10
+        keyCard.layer?.borderWidth = 1
+        keyCard.layer?.borderColor = NSColor.imicHairline.cgColor
+
+        let metaField = note("")
+        metaField.font = .monospacedSystemFont(ofSize: 11, weight: .regular)
+        metaField.textColor = .imicIvory
+        keyMetaLabel = metaField
+
+        keySlotLabels = []
+        var slotViews: [NSView] = []
+        for idx in 1...3 {
+            let slotLabel = app.label("SLOT \(idx)", size: 10, color: .imicMuted, mono: true, weight: .medium)
+            slotLabel.alignment = .center
+            slotLabel.wantsLayer = true
+            slotLabel.layer?.backgroundColor = NSColor.imicInk.cgColor
+            slotLabel.layer?.cornerRadius = 6
+            slotLabel.layer?.borderWidth = 1
+            slotLabel.layer?.borderColor = NSColor.imicHairline.cgColor
+            slotLabel.heightAnchor.constraint(equalToConstant: 32).isActive = true
+            keySlotLabels.append(slotLabel)
+            slotViews.append(slotLabel)
+        }
+        let slotRow = NSStackView(views: slotViews)
+        slotRow.orientation = .horizontal
+        slotRow.distribution = .fillEqually
+        slotRow.spacing = 8
+
+        let usbPairBtn = action(L10n.text("USB Pair / Re-pair…"), #selector(openHardwareUSBWizard))
+        let uf2Btn = action(L10n.text("Upgrade Firmware (UF2)…"), #selector(openHardwareUSBWizard))
+        let keyActions = app.row([usbPairBtn, uf2Btn], spacing: 10)
+
+        for v in [metaField, slotRow, keyActions] as [NSView] {
+            keyCard.addArrangedSubview(v)
+            v.translatesAutoresizingMaskIntoConstraints = false
+            v.widthAnchor.constraint(equalTo: keyCard.widthAnchor, constant: -28).isActive = true
+        }
+
+        // 2. iPhone (Paired devices / Gestures / BLE Fallback)
         app.pairedList = app.column([], spacing: 12); app.rebuildPairedList()
         let devices = NSScrollView(frame: NSRect(x: 0, y: 0, width: 512, height: 92))
         devices.drawsBackground = false; devices.hasVerticalScroller = true; devices.autohidesScrollers = true
@@ -339,11 +397,169 @@ final class SettingsWindowCoordinator: NSObject, NSWindowDelegate {
         app.pullDeleteCheck = app.checkbox(L10n.text("Pull up to delete"), #selector(AppDelegate.togglePullDelete), key: "pullDelete", defaultValue: true)
         app.swipeCursorCheck = app.checkbox(L10n.text("Slide left or right to move the cursor##3a8df390"), #selector(AppDelegate.toggleSwipeCursor), key: "swipeCursor", defaultValue: true)
         app.bleFallbackCheck = app.checkbox(L10n.text("Use Bluetooth when the local network is unavailable"), #selector(AppDelegate.toggleBLEFallback), key: "bleFallback", defaultValue: true)
-        return column([heading("PAIRED DEVICES"), devices, pair, code, actions, app.divider(), heading("STRING GESTURES"),
-            app.snapReturnCheck, app.pullDeleteCheck, app.swipeCursorCheck, app.divider(), heading("CONNECTION"),
-            app.bleFallbackCheck, note(L10n.text("Bluetooth has lower bandwidth. Long recordings may keep uploading.")), app.linkButton(L10n.text("Open Bluetooth Settings…"), #selector(AppDelegate.openBluetoothSettings))], spacing: 10)
+
+        // 3. Mac Local Microphone (Enable / Mic Picker / Hotkey / Hold vs Tap Mode)
+        app.macDirectCheck = app.checkbox(
+            L10n.text("Enable Mac direct recording"),
+            #selector(AppDelegate.toggleMacDirectRecording),
+            key: MacDirectMicConfig.enabledKey,
+            defaultValue: true
+        )
+        let micRowLabel = app.label(L10n.text("Microphone"), size: 12, color: .imicIvory)
+        app.macMicPicker = NSPopUpButton(frame: .zero, pullsDown: false)
+        app.macMicPicker.target = self
+        app.macMicPicker.action = #selector(changeMacMicrophone(_:))
+        app.macMicPicker.setAccessibilityLabel(L10n.text("Microphone"))
+        let micRow = app.row([micRowLabel, app.macMicPicker], spacing: 12)
+        micRowLabel.widthAnchor.constraint(equalToConstant: 120).isActive = true
+
+        let hotkeyRowLabel = app.label(L10n.text("Shortcut"), size: 12, color: .imicIvory)
+        app.macHotkeyPicker = NSPopUpButton(frame: .zero, pullsDown: false)
+        app.macHotkeyPicker.addItems(withTitles: MacDirectHotkey.allCases.map(\.title))
+        app.macHotkeyPicker.selectItem(at: MacDirectHotkey.allCases.firstIndex(of: MacDirectMicConfig.hotkey()) ?? 0)
+        app.macHotkeyPicker.target = self
+        app.macHotkeyPicker.action = #selector(changeMacHotkey(_:))
+        app.macHotkeyPicker.setAccessibilityLabel(L10n.text("Shortcut"))
+        let hotkeyRow = app.row([hotkeyRowLabel, app.macHotkeyPicker], spacing: 12)
+        hotkeyRowLabel.widthAnchor.constraint(equalToConstant: 120).isActive = true
+
+        let triggerRowLabel = app.label(L10n.text("Trigger mode"), size: 12, color: .imicIvory)
+        app.macTriggerModeButtons = NSSegmentedControl(
+            labels: MacDirectTriggerMode.allCases.map(\.title),
+            trackingMode: .selectOne,
+            target: self,
+            action: #selector(changeMacTriggerMode(_:))
+        )
+        app.macTriggerModeButtons.segmentStyle = .rounded
+        app.macTriggerModeButtons.segmentDistribution = .fillEqually
+        app.macTriggerModeButtons.selectedSegmentBezelColor = .imicOrange
+        app.macTriggerModeButtons.font = .systemFont(ofSize: 11)
+        app.macTriggerModeButtons.heightAnchor.constraint(equalToConstant: 26).isActive = true
+        app.macTriggerModeButtons.selectedSegment = MacDirectTriggerMode.allCases.firstIndex(of: MacDirectMicConfig.triggerMode()) ?? 0
+        app.macTriggerModeButtons.setAccessibilityLabel(L10n.text("Trigger mode"))
+        let triggerRow = app.row([triggerRowLabel, app.macTriggerModeButtons], spacing: 12)
+        triggerRowLabel.widthAnchor.constraint(equalToConstant: 120).isActive = true
+
+        let micNote = note("")
+        macMicPermissionNote = micNote
+
+        return column([
+            heading("VOXCHORD HARDWARE"),
+            keyCard,
+            app.divider(),
+            heading("IPHONE"),
+            devices, pair, code, actions,
+            heading("STRING GESTURES"),
+            app.snapReturnCheck, app.pullDeleteCheck, app.swipeCursorCheck,
+            heading("CONNECTION"),
+            app.bleFallbackCheck,
+            note(L10n.text("Bluetooth has lower bandwidth. Long recordings may keep uploading.")),
+            app.linkButton(L10n.text("Open Bluetooth Settings…"), #selector(AppDelegate.openBluetoothSettings)),
+            app.divider(),
+            heading("MAC MICROPHONE"),
+            app.macDirectCheck, micRow, hotkeyRow, triggerRow, micNote
+        ], spacing: 10)
     }
-    private func permissionRow(_ title: String, _ detail: String, _ selector: Selector) -> (NSView, NSTextField) {
+
+    func refreshDevicesAndInputs() {
+        guard let app else { return }
+        let sources = app.currentThreeSourceSnapshot()
+
+        // Update VoxChord Hardware metadata card
+        if let keyMetaLabel {
+            let key = sources.key
+            let serial = key.serialNumber ?? L10n.text("Not detected")
+            let fw = key.firmwareVersion ?? L10n.text("Unknown")
+            let bat = key.batteryBadgeText ?? L10n.text("—")
+            keyMetaLabel.stringValue = L10n.text("SN: %@ · FW: %@ · Battery: %@", L10n.argument(serial), L10n.argument(fw), L10n.argument(bat))
+        }
+        for idx in 0..<min(keySlotLabels.count, sources.key.slots.count) {
+            let slot = sources.key.slots[idx]
+            let isActive = (idx + 1) == sources.key.activeSlot && sources.key.isReady
+            let statusText: String
+            if let macID = slot.macID {
+                statusText = macID == app.store.macID ? L10n.text("This Mac") : (slot.macName ?? L10n.text("Paired"))
+            } else {
+                statusText = L10n.text("Empty")
+            }
+            let label = keySlotLabels[idx]
+            label.stringValue = "S\(idx + 1) · \(statusText)"
+            label.textColor = isActive ? .imicOrange : (slot.isOccupied ? .imicIvory : .imicMuted)
+            label.layer?.borderColor = isActive
+                ? NSColor.imicOrange.withAlphaComponent(0.75).cgColor
+                : NSColor.imicHairline.cgColor
+        }
+
+        // Update Mac microphone controls
+        app.macDirectCheck?.state = MacDirectMicConfig.isEnabled() ? .on : .off
+        if let picker = app.macMicPicker {
+            let savedUID = MacDirectMicConfig.microphoneUID()
+            let available = preview ? [MacAudioInputDevice(uid: "built-in-preview", name: "MacBook Pro Microphone")] : MacDirectMicConfig.availableInputDevices()
+            picker.removeAllItems()
+            macMicUIDs = [nil]
+            picker.addItem(withTitle: L10n.text("System Default"))
+            for dev in available {
+                macMicUIDs.append(dev.uid)
+                picker.addItem(withTitle: dev.name)
+            }
+            if let savedUID, let index = macMicUIDs.firstIndex(of: savedUID) {
+                picker.selectItem(at: index)
+            } else {
+                picker.selectItem(at: 0)
+            }
+            picker.isEnabled = MacDirectMicConfig.isEnabled()
+        }
+        if let hotkeyPicker = app.macHotkeyPicker {
+            hotkeyPicker.selectItem(at: MacDirectHotkey.allCases.firstIndex(of: MacDirectMicConfig.hotkey()) ?? 0)
+            hotkeyPicker.isEnabled = MacDirectMicConfig.isEnabled()
+        }
+        if let modeButtons = app.macTriggerModeButtons {
+            modeButtons.selectedSegment = MacDirectTriggerMode.allCases.firstIndex(of: MacDirectMicConfig.triggerMode()) ?? 0
+            modeButtons.isEnabled = MacDirectMicConfig.isEnabled()
+        }
+        if let micNote = macMicPermissionNote {
+            let status = sources.macMic.permission
+            if status == .authorized {
+                micNote.textColor = .imicMuted
+                micNote.stringValue = L10n.text("Microphone authorized · Ready with %@.", L10n.argument(sources.macMic.hotkey.shortName))
+            } else {
+                micNote.textColor = .imicOrange
+                micNote.stringValue = L10n.text("Microphone permission required for Mac direct recording. Allow it in Permissions.")
+            }
+        }
+    }
+
+    @objc private func openHardwareUSBWizard() {
+        app?.showHardwareUSBWizard()
+    }
+
+    @objc private func changeMacMicrophone(_ sender: NSPopUpButton) {
+        let idx = sender.indexOfSelectedItem
+        guard macMicUIDs.indices.contains(idx) else { return }
+        MacDirectMicConfig.setMicrophoneUID(macMicUIDs[idx])
+        IMicLog.write("mac.settings", "macMicUID=\(macMicUIDs[idx] ?? "default")")
+        app?.refreshUI()
+    }
+
+    @objc private func changeMacHotkey(_ sender: NSPopUpButton) {
+        let idx = sender.indexOfSelectedItem
+        guard MacDirectHotkey.allCases.indices.contains(idx) else { return }
+        let hotkey = MacDirectHotkey.allCases[idx]
+        MacDirectMicConfig.setHotkey(hotkey)
+        IMicLog.write("mac.settings", "macHotkey=\(hotkey.rawValue)")
+        app?.refreshUI()
+    }
+
+    @objc private func changeMacTriggerMode(_ sender: NSSegmentedControl) {
+        let idx = sender.selectedSegment
+        guard MacDirectTriggerMode.allCases.indices.contains(idx) else { return }
+        let mode = MacDirectTriggerMode.allCases[idx]
+        MacDirectMicConfig.setTriggerMode(mode)
+        IMicLog.write("mac.settings", "macTriggerMode=\(mode.rawValue)")
+        app?.refreshUI()
+    }
+
+    private func permissionRow(_ title: String, _ detail: String, _ selector: Selector) -> (NSView, NSTextField, NSButton) {
         let status = note("○"); status.widthAnchor.constraint(equalToConstant: 18).isActive = true
         let text = column([app!.label(title, size: 12, color: .imicIvory), note(detail)], spacing: 4)
         let button = action(L10n.text("Open Settings…"), selector); button.setAccessibilityLabel(L10n.text("Open %@ Settings", L10n.argument(title)))
@@ -351,19 +567,21 @@ final class SettingsWindowCoordinator: NSObject, NSWindowDelegate {
         button.setContentHuggingPriority(.required, for: .horizontal)
         button.setContentCompressionResistancePriority(.required, for: .horizontal)
         text.widthAnchor.constraint(equalTo: row.widthAnchor,
-            constant: -(38 + button.fittingSize.width)).isActive = true
+            constant: -(38 + max(120, button.fittingSize.width))).isActive = true
         text.setContentHuggingPriority(.init(1), for: .horizontal)
-        return (row, status)
+        return (row, status, button)
     }
     private func permissions() -> NSStackView {
         let app = app!
         let access = permissionRow(L10n.text("Accessibility"), L10n.text("Required · Type recognized text into the active app."), #selector(openAccessibility))
+        let mic = permissionRow(L10n.text("Microphone"), L10n.text("Optional · Capture voice directly with your Mac shortcut."), #selector(authorizeMicrophone))
         let screen = permissionRow(L10n.text("Screen Recording"), L10n.text("Optional · Locate the polish highlight. Processed only on this Mac."), #selector(openScreenRecording))
-        let bluetooth = permissionRow(L10n.text("Bluetooth"), L10n.text("Optional · Connect when the local network is unavailable."), #selector(openBluetoothPrivacy))
-        accessStatus = access.1; screenStatus = screen.1; bluetoothStatus = bluetooth.1
+        let bluetooth = permissionRow(L10n.text("Bluetooth"), L10n.text("Optional · Connect VoxChord Key or iPhone over Bluetooth."), #selector(openBluetoothPrivacy))
+        accessStatus = access.1; microphoneStatus = mic.1; microphoneActionButton = mic.2
+        screenStatus = screen.1; bluetoothStatus = bluetooth.1
         app.polishSweepCheck = app.checkbox(L10n.text("Highlight text after polish"), #selector(AppDelegate.togglePolishSweep), key: "polishSweep", defaultValue: true)
         app.polishSweepHint = note(L10n.text("Requires macOS 14+ and Screen Recording permission. Locates text on this Mac without saving screenshots. Typing still works if location fails."))
-        return column([heading("PERMISSIONS"), access.0, screen.0, bluetooth.0, app.divider(), heading("POLISH SWEEP"), app.polishSweepCheck, app.polishSweepHint], spacing: 18)
+        return column([heading("PERMISSIONS"), access.0, mic.0, screen.0, bluetooth.0, app.divider(), heading("POLISH SWEEP"), app.polishSweepCheck, app.polishSweepHint], spacing: 18)
     }
     private func advanced() -> NSStackView {
         let app = app!
@@ -403,6 +621,8 @@ final class SettingsWindowCoordinator: NSObject, NSWindowDelegate {
             field("asr.endpoint", L10n.text("Recognition service address"), app.endpoint.stringValue),
             note(L10n.text("Only Model Studio inference addresses are supported. Must match the Key's region or workspace.")),
             app.divider(), heading("QWENNOTE A2"), qwenCheck, qwenHint,
+            app.divider(), heading("DEVELOPER"),
+            app.linkButton(L10n.text("Debug Playground… (⌘D)"), #selector(AppDelegate.showDebugPlayground)),
             app.divider(), app.linkButton(L10n.text("Reopen setup…"), #selector(AppDelegate.showSetupAction)),
             app.linkButton(L10n.text("VoxChord website ↗"), #selector(AppDelegate.openWebsite))], spacing: 10)
     }
@@ -738,26 +958,43 @@ final class SettingsWindowCoordinator: NSObject, NSWindowDelegate {
         guard accessStatus != nil else { return }
         app?.refreshInputPermission(); app?.refreshStatusMenu()
         let access = preview || app?.inputAllowed() == true
+        let micStatus: AVAuthorizationStatus = preview ? .authorized : MacDirectMicConfig.microphoneAuthorizationStatus()
+        let micAllowed = micStatus == .authorized
         let capture = !preview && CGPreflightScreenCaptureAccess()
         let ble = !preview && CBManager.authorization == .allowedAlways
-        for (field, allowed) in [(accessStatus, access), (screenStatus, capture), (bluetoothStatus, ble)] {
+        for (field, allowed) in [(accessStatus, access), (microphoneStatus, micAllowed), (screenStatus, capture), (bluetoothStatus, ble)] {
             field?.stringValue = allowed ? "●" : "○"
             field?.textColor = allowed ? .imicOrange : .imicMuted
             field?.setAccessibilityLabel(allowed ? L10n.text("Allowed") : L10n.text("Not allowed yet"))
         }
+        if let micButton = microphoneActionButton {
+            micButton.title = micStatus == .notDetermined ? L10n.text("Allow Microphone") : L10n.text("Open Settings…")
+        }
     }
     @objc private func openAccessibility() { open(SetupLinks.accessibility) }
+    @objc private func authorizeMicrophone() {
+        guard !preview else { return }
+        if MacDirectMicConfig.microphoneAuthorizationStatus() == .notDetermined {
+            MacDirectMicConfig.requestMicrophoneAccess { [weak self] _ in
+                self?.refreshPermissions()
+                self?.refreshDevicesAndInputs()
+                self?.app?.refreshUI()
+            }
+        } else {
+            open(SetupLinks.microphone)
+        }
+    }
     @objc private func openScreenRecording() { open(SetupLinks.screenCapture) }
     @objc private func openBluetoothPrivacy() {
         open(URL(string: "x-apple.systempreferences:com.apple.preference.security?Privacy_Bluetooth")!)
     }
     private func open(_ url: URL) { if !preview { NSWorkspace.shared.open(url) } }
     @objc private func showPairCode() {
-        guard let stack = stacks[.iphone], let label = stack.arrangedSubviews.first(where: { $0.identifier?.rawValue == "settingsPairCode" }) as? NSTextField else { return }
+        guard let stack = stacks[.devices], let label = stack.arrangedSubviews.first(where: { $0.identifier?.rawValue == "settingsPairCode" }) as? NSTextField else { return }
         label.stringValue = L10n.text("Pairing code: %@", PairingCode.formatted(app!.store.currentCode())); label.isHidden = false; resize()
     }
     func refreshPairCode() {
-        (stacks[.iphone]?.arrangedSubviews.first(where: { $0.identifier?.rawValue == "settingsPairCode" }) as? NSTextField)?.stringValue = L10n.text("Pairing code: %@", PairingCode.formatted(app!.store.currentCode()))
+        (stacks[.devices]?.arrangedSubviews.first(where: { $0.identifier?.rawValue == "settingsPairCode" }) as? NSTextField)?.stringValue = L10n.text("Pairing code: %@", PairingCode.formatted(app!.store.currentCode()))
     }
     @objc private func toggleShowMain(_ sender: NSButton) { defaults.set(sender.state == .on, forKey: "showMainWindowOnLaunch") }
     func refreshLoginState() {

@@ -17,4 +17,10 @@ for name in names:
 for kind, salt in [("PAIR", "salt"), ("SESSION", "token")]:
     info = one(r'salt: ' + salt + r', info: "([^"]+)"')
     lines.append(f'#define VK_{kind}_INFO "{info}"')
+adpcm_shift = one(r'audioADPCMFeature\s*=\s*1\s*<<\s*(\d+)')
+lines.append(f"#define VK_AUDIO_ADPCM_FEATURE (1 << {adpcm_shift})")
+ble_prefix = one(r'bleNamePrefix\s*=\s*"([^"]+)"')
+lines.append(f'#define VK_BLE_NAME_PREFIX "{ble_prefix}"')
+lines.append('#define VK_HW_REV "rev-b"')
+lines.append('#define VK_FW_VERSION "0.3.0"')
 Path(sys.argv[1]).write_text("\n".join(lines) + "\n")

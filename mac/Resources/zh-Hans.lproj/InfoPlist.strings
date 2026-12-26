@@ -2,4 +2,6 @@
 "NSBluetoothAlwaysUsageDescription" = "VoxChord 在局域网不可用时通过蓝牙点对点连接 iPhone。";
 "NSHumanReadableCopyright" = "VoxChord · 语音输入，少一步。";
 "NSLocalNetworkUsageDescription" = "VoxChord 通过本地网络或点对点链路与你的 iPhone 建立加密语音连接。";
+"NSMicrophoneUsageDescription" = "VoxChord 需要使用你的 Mac 麦克风，以便按下快捷键时直接语音输入。";
 "NSScreenCaptureUsageDescription" = "VoxChord 仅在本机识别目标输入框的文字位置，用于润色完成时的扫光效果，不保存或上传截图。";
+"NSSpeechRecognitionUsageDescription" = "VoxChord 仅在 Mac 本地使用 Apple Speech 生成说话时的实时预览文字，最终正文仍由你配置的模型校准。";

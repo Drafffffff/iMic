@@ -2,7 +2,32 @@ import Foundation
 import Network
 import CryptoKit
 
-/// iMic 在局域网中作为 Bonjour 服务端出现；一台 Mac 同一时刻只服务一台 iPhone。
+struct LinkPeerSnapshot: Equatable {
+    let deviceID: String
+    let name: String
+    let isHardwareKey: Bool
+    let endpoint: String
+    let isLoopbackBLE: Bool
+    let isPrimary: Bool
+    let isSessionOwner: Bool
+    let lastReceiveAge: TimeInterval
+    let telemetry: DeviceTelemetry
+
+    var deviceType: String? { telemetry.deviceType }
+    var transport: String { isLoopbackBLE ? "BLE" : "WIFI" }
+}
+
+struct LinkDebugSnapshot: Equatable {
+    let localPort: UInt16?
+    let pendingCount: Int
+    let peers: [LinkPeerSnapshot]
+    let activeSessionID: Int?
+    let busyRejectCount: Int
+    let lastAudioCodec: String
+}
+
+/// iMic 在局域网与蓝牙通道上作为服务端出现；支持多台已配对设备并发在线，
+/// 录音会话按先发先得独占，活跃录音期间禁止空闲重连或后发音源抢占。
 /// 所有链路状态都在私有串行队列上读写，UI 回调统一切回主线程。
 final class LinkServer {
     enum State: Equatable {
@@ -33,6 +58,7 @@ final class LinkServer {
         var peerPublicKey: String?
         var deviceID: String?
         var name: String?
+        var telemetry = DeviceTelemetry()
         var pairAttempts = 0
         var authenticatedAt: TimeInterval?
         var lastReceiveAt = Date()
@@ -53,12 +79,22 @@ final class LinkServer {
     private var listenerRestartWork: DispatchWorkItem?
     private var listenerRestartAttempts = 0
     private var running = false
-    private var active: Peer?
+    private var readyPeers: [Peer] = []
+    private var primary: Peer?
+    private var sessionPeer: Peer?
+    private var activeAudioSessionID: Int?
+    private var busyRejectCount = 0
+    private var lastAudioCodec = "PCM16"
+    private var rejectedChallengerSessions: [ObjectIdentifier: Set<Int>] = [:]
     private var pending: [Peer] = []
     private var heartbeat: DispatchSourceTimer?
     private var listenerPort: UInt16?
 
     var onState: ((State) -> Void)?
+    /// 当已有活跃录音会话时，其他已配对设备完成并发认证后触发，便于同步设置而不打断当前录音。
+    var onPeerReady: (() -> Void)?
+    /// 当在线设备池变化或收到设备遥测更新时触发（主线程）。
+    var onPeersChange: (() -> Void)?
     var onMessage: ((LinkMessage) -> Void)?
     /// 第二个参数是 iPhone 在 `polish.settings` 中声明的能力位。
     var onPolishPreferences: ((LinkPolishPreferences, Int) -> Void)?
@@ -67,25 +103,106 @@ final class LinkServer {
     var onDisconnect: (() -> Void)?
 
     var connectedDeviceName: String? {
-        queue.sync { active?.name }
+        queue.sync { (sessionPeer ?? primary)?.name }
     }
 
     var connectedDeviceID: String? {
-        queue.sync { active?.deviceID }
+        queue.sync { (sessionPeer ?? primary)?.deviceID }
     }
 
     var isConnected: Bool {
-        queue.sync { active != nil }
+        queue.sync { !readyPeers.isEmpty }
     }
 
-    /// The one-button key can have up to four seconds of PCM from before authentication.
-    /// The fixed product label/ID prefix only enables a more conservative input policy.
+    var connectedDeviceCount: Int {
+        queue.sync { readyPeers.count }
+    }
+
+    var hasActiveAudioSession: Bool {
+        queue.sync { sessionPeer != nil }
+    }
+
+    func debugSnapshot() -> LinkDebugSnapshot {
+        queue.sync {
+            let now = Date()
+            let list = readyPeers.map { peer -> LinkPeerSnapshot in
+                let id = peer.deviceID ?? "-"
+                let name = peer.name ?? "Unknown"
+                let endpoint = String(describing: peer.connection.endpoint)
+                let isHW = peer.telemetry.deviceType == "voxchord_key"
+                    || name == "VoxChord Key"
+                    || id.lowercased().hasPrefix("88902f54-466b-4800-")
+                let isLoopback = endpoint.hasPrefix("127.0.0.1:") || endpoint.hasPrefix("::1.") || endpoint.hasPrefix("[::1]:")
+                return LinkPeerSnapshot(
+                    deviceID: id,
+                    name: name,
+                    isHardwareKey: isHW,
+                    endpoint: endpoint,
+                    isLoopbackBLE: isLoopback,
+                    isPrimary: peer === primary,
+                    isSessionOwner: peer === sessionPeer,
+                    lastReceiveAge: max(0, now.timeIntervalSince(peer.lastReceiveAt)),
+                    telemetry: peer.telemetry
+                )
+            }
+            return LinkDebugSnapshot(
+                localPort: listenerPort,
+                pendingCount: pending.count,
+                peers: list,
+                activeSessionID: activeAudioSessionID,
+                busyRejectCount: busyRejectCount,
+                lastAudioCodec: lastAudioCodec
+            )
+        }
+    }
+
+    private static func isHardwareKey(_ peer: Peer) -> Bool {
+        peer.telemetry.deviceType == "voxchord_key"
+            || (peer.name == "VoxChord Key"
+                && peer.deviceID?.lowercased().hasPrefix("88902f54-466b-4800-") == true)
+    }
+
+    var primaryIsHardwareKey: Bool {
+        queue.sync { primary.map(Self.isHardwareKey) ?? false }
+    }
+
+    /// Alias kept for 3-source VoiceSessionCoordinator integration.
+    var isVoxChordKeyPeer: Bool { primaryIsHardwareKey }
+
+    var connectedDeviceType: String? {
+        queue.sync {
+            guard let peer = sessionPeer ?? primary else { return nil }
+            if let explicit = peer.telemetry.deviceType { return explicit }
+            return Self.isHardwareKey(peer) ? "voxchord_key" : "iphone"
+        }
+    }
+
+    var sessionSourceIsHardwareKey: Bool {
+        queue.sync {
+            guard let peer = sessionPeer ?? primary else { return false }
+            return Self.isHardwareKey(peer)
+        }
+    }
+
+    /// The one-button key can have up to four seconds of PCM from before authentication
+    /// on a cold connect. On a persistent hot connection (>= 4.5 s after auth), audio.start
+    /// arrives immediately on button press with no pre-auth buffer, so normal capture applies.
     func canCaptureInputTarget(lastActivation: TimeInterval) -> Bool {
         queue.sync {
-            guard let peer = active, peer.name == "VoxChord Key",
-                  peer.deviceID?.lowercased().hasPrefix("88902f54-466b-4800-") == true else { return true }
+            guard let peer = sessionPeer ?? primary else { return true }
+            guard Self.isHardwareKey(peer) else { return true }
             guard let ready = peer.authenticatedAt else { return false }
+            if ProcessInfo.processInfo.systemUptime - ready >= 4.5 { return true }
             return lastActivation < ready - 4
+        }
+    }
+
+    /// 释放当前活跃录音会话锁（会话结束、取消或中止后由上层调用）。
+    func clearActiveSession() {
+        queue.async {
+            self.sessionPeer = nil
+            self.activeAudioSessionID = nil
+            self.rejectedChallengerSessions.removeAll()
         }
     }
 
@@ -135,32 +252,36 @@ final class LinkServer {
     func handleSystemDidWake() {
         queue.async {
             guard self.running else { return }
-            IMicLog.write("mac.link", "system did wake listener=\(self.listener != nil) active=\(self.active != nil)")
+            IMicLog.write("mac.link", "system did wake listener=\(self.listener != nil) readyPeers=\(self.readyPeers.count)")
             self.listenerRestartAttempts = 0
             if self.listener == nil {
                 self.startLocked()
-            } else if let peer = self.active {
-                if Date().timeIntervalSince(peer.lastReceiveAt) > 40 {
-                    self.sendErrorAndClose(peer, "connection_timeout", L10n.text("Connection expired"))
-                } else {
-                    self.sendActiveAsync(.ping(Date().timeIntervalSince1970))
+            } else {
+                let now = Date()
+                for peer in Array(self.readyPeers) {
+                    if now.timeIntervalSince(peer.lastReceiveAt) > 40 {
+                        self.sendErrorAndClose(peer, "connection_timeout", L10n.text("Connection expired"))
+                    } else {
+                        do { try self.sendLocked(.ping(now.timeIntervalSince1970), to: peer) }
+                        catch { self.sendErrorAndClose(peer, "protocol_send", L10n.text("Connection send failed")) }
+                    }
                 }
             }
         }
     }
 
-    /// 主动断开当前 iPhone（例如用户在设置里解除配对）。
+    /// 主动断开全部已连接设备（例如用户在设置里解除全部配对）。
     func disconnect() {
         queue.async { self.closeAllLocked(notify: true) }
     }
 
     func disconnect(deviceID: String) {
         queue.async {
-            for peer in self.pending where peer.deviceID == deviceID {
+            for peer in Array(self.pending) where peer.deviceID == deviceID {
                 self.closeLocked(peer, notify: false)
             }
-            if let active = self.active, active.deviceID == deviceID {
-                self.closeLocked(active, notify: true)
+            for peer in Array(self.readyPeers) where peer.deviceID == deviceID {
+                self.closeLocked(peer, notify: true)
             }
         }
     }
@@ -242,7 +363,7 @@ final class LinkServer {
     }
 
     private func accept(_ connection: NWConnection) {
-        IMicLog.write("mac.link", "accept candidate peer=\(connection.endpoint) pending=\(pending.count) active=\(active != nil)")
+        IMicLog.write("mac.link", "accept candidate peer=\(connection.endpoint) pending=\(pending.count) ready=\(readyPeers.count) recording=\(sessionPeer != nil)")
         if pending.count >= Self.maxPendingPeers {
             closeLocked(pending[0], notify: false)
         }
@@ -265,7 +386,7 @@ final class LinkServer {
     }
 
     private func isCurrent(_ peer: Peer) -> Bool {
-        active === peer || pending.contains { $0 === peer }
+        readyPeers.contains { $0 === peer } || pending.contains { $0 === peer }
     }
 
     private func armHandshakeTimeout(_ peer: Peer) {
@@ -322,9 +443,38 @@ final class LinkServer {
             }
             let plaintext = try cipher.open(frame.payload)
             switch frame.kind {
-            case .sealedAudio:
-                let packet = try AudioPacket.decode(plaintext)
-                DispatchQueue.main.async { [weak self] in self?.onAudio?(packet) }
+            case .sealedAudio, .sealedAudioADPCM:
+                let packet: AudioPacket
+                if frame.kind == .sealedAudioADPCM {
+                    packet = try AudioPacket.decodeADPCM(plaintext)
+                    lastAudioCodec = "ADPCM 4:1"
+                } else {
+                    packet = try AudioPacket.decode(plaintext)
+                    lastAudioCodec = "PCM16"
+                }
+                if let owner = sessionPeer, owner !== peer {
+                    let key = ObjectIdentifier(peer)
+                    let sid = Int(packet.session)
+                    if rejectedChallengerSessions[key]?.contains(sid) != true {
+                        rejectedChallengerSessions[key, default: []].insert(sid)
+                        busyRejectCount += 1
+                        IMicLog.write("mac.link", "reject audio packet challenger=\(peer.name ?? "-") owner=\(owner.name ?? "-") session=\(sid)")
+                        try sendLocked(.failure(session: sid, code: "source_busy", message: L10n.text("Another device is currently recording")), to: peer)
+                    }
+                    return
+                }
+                if sessionPeer == nil {
+                    sessionPeer = peer
+                    activeAudioSessionID = Int(packet.session)
+                    if primary !== peer {
+                        primary = peer
+                        emit(.connected(peer.name ?? "iPhone"))
+                    }
+                }
+                DispatchQueue.main.async { [weak self] in
+                    guard let self, self.queue.sync(execute: { self.sessionPeer === peer }) else { return }
+                    self.onAudio?(packet)
+                }
             case .sealedJSON:
                 let message = try LinkMessage.decode(plaintext)
                 if message.t == "audio.end" {
@@ -339,16 +489,93 @@ final class LinkServer {
                     // 将能力位一并交给 Mac 保存层，旧手机只能改开关，不覆盖新选项。
                     let features = message.features ?? 0
                     DispatchQueue.main.async { [weak self] in
-                        guard let self, self.queue.sync(execute: { self.active === peer }) else { return }
+                        guard let self, self.queue.sync(execute: { self.readyPeers.contains { $0 === peer } }) else { return }
                         self.onPolishPreferences?(preferences, features)
                     }
                 } else if ["polish.saved", "settings", "input.state", "input.result", "text.delivered"].contains(message.t) {
                     sendErrorAndClose(peer, "protocol_settings_direction", L10n.text("An iPhone cannot send Mac settings state"))
                 } else if message.t == "ping" {
                     try sendLocked(.pong(message.ts ?? 0), to: peer)
+                } else if message.t == "pong" {
+                    peer.telemetry.merge(from: message)
+                    emitPeersChange()
+                    DispatchQueue.main.async { [weak self] in
+                        guard let self, self.queue.sync(execute: { self.primary === peer || self.sessionPeer === peer }) else { return }
+                        self.onMessage?(message)
+                    }
+                } else if message.t == "audio.start" {
+                    let sid = message.session ?? 0
+                    if let owner = sessionPeer, owner !== peer {
+                        busyRejectCount += 1
+                        IMicLog.write("mac.link", "reject audio.start challenger=\(peer.name ?? "-") owner=\(owner.name ?? "-") session=\(sid)")
+                        try sendLocked(.failure(session: sid, code: "source_busy", message: L10n.text("Another device is currently recording")), to: peer)
+                        return
+                    }
+                    sessionPeer = peer
+                    activeAudioSessionID = sid
+                    if primary !== peer {
+                        primary = peer
+                        emit(.connected(peer.name ?? "iPhone"))
+                    }
+                    DispatchQueue.main.async { [weak self] in
+                        guard let self, self.queue.sync(execute: { self.sessionPeer === peer }) else { return }
+                        self.onMessage?(message)
+                    }
+                } else if ["audio.end", "audio.cancel", "preview"].contains(message.t) {
+                    if let owner = sessionPeer, owner !== peer {
+                        IMicLog.write("mac.link", "ignore \(message.t) from non-owner=\(peer.name ?? "-") owner=\(owner.name ?? "-")")
+                        return
+                    }
+                    DispatchQueue.main.async { [weak self] in
+                        guard let self, self.queue.sync(execute: { self.sessionPeer === peer || (self.sessionPeer == nil && self.primary === peer) }) else { return }
+                        self.onMessage?(message)
+                    }
+                } else if message.t == "text.deliver" {
+                    if let owner = sessionPeer, owner !== peer {
+                        IMicLog.write("mac.link", "reject text.deliver challenger=\(peer.name ?? "-") owner=\(owner.name ?? "-")")
+                        try sendLocked(.textDelivered(
+                            seq: message.seq ?? 0,
+                            action: message.action ?? "type",
+                            applied: false,
+                            pasted: false,
+                            code: "source_busy",
+                            message: L10n.text("Another device is currently recording")
+                        ), to: peer)
+                        return
+                    }
+                    if primary !== peer {
+                        primary = peer
+                        emit(.connected(peer.name ?? "iPhone"))
+                    }
+                    DispatchQueue.main.async { [weak self] in
+                        guard let self, self.queue.sync(execute: { self.primary === peer }) else { return }
+                        self.onMessage?(message)
+                    }
+                } else if message.t == "input" {
+                    if let owner = sessionPeer, owner !== peer {
+                        if let seq = message.seq,
+                           message.action == "clear" || (message.action == "return" && Self.isHardwareKey(peer)) {
+                            try sendLocked(.inputResult(
+                                revision: seq,
+                                applied: false,
+                                action: message.action ?? "clear",
+                                code: "source_busy",
+                                message: L10n.text("Another device is currently recording")
+                            ), to: peer)
+                        }
+                        return
+                    }
+                    if primary !== peer {
+                        primary = peer
+                        emit(.connected(peer.name ?? "iPhone"))
+                    }
+                    DispatchQueue.main.async { [weak self] in
+                        guard let self, self.queue.sync(execute: { self.primary === peer }) else { return }
+                        self.onMessage?(message)
+                    }
                 } else {
                     DispatchQueue.main.async { [weak self] in
-                        guard let self, self.queue.sync(execute: { self.active === peer }) else { return }
+                        guard let self, self.queue.sync(execute: { self.primary === peer || self.sessionPeer === peer }) else { return }
                         self.onMessage?(message)
                     }
                 }
@@ -448,6 +675,7 @@ final class LinkServer {
             }
             peer.deviceID = deviceID
             peer.name = String(name.prefix(64))
+            peer.telemetry.merge(from: message)
             peer.peerPublicKey = peerPublic
             let key = LinkCrypto.makePrivateKey()
             peer.privateKey = key
@@ -490,20 +718,35 @@ final class LinkServer {
     }
 
     private func becomeReady(_ peer: Peer) {
-        IMicLog.write("mac.link", "become ready device=\(peer.name ?? "-") replacing=\(active != nil)")
+        let sameDevice = readyPeers.first { $0.deviceID == peer.deviceID }
+        IMicLog.write("mac.link", "become ready device=\(peer.name ?? "-") replacingSameDevice=\(sameDevice != nil) readyCount=\(readyPeers.count) recording=\(sessionPeer != nil)")
         pending.removeAll { $0 === peer }
-        // 只有通过认证的新连接才替换旧链路；旧连接按断开处理，会话状态由上层清理。
-        if let previous = active {
-            closeLocked(previous, notify: true)
+        // 同设备重连时替换其旧连接；不同已配对设备并发共存，绝不踢掉正在录音的先发音源。
+        if let previous = sameDevice {
+            closeLocked(previous, notify: previous === sessionPeer)
         }
         peer.authenticatedAt = ProcessInfo.processInfo.systemUptime
         peer.phase = .ready
         peer.handshakeTimeout?.cancel()
         peer.handshakeTimeout = nil
-        active = peer
-        emit(.connected(peer.name ?? "iPhone"))
-        sendActiveAsync(.ready())
-        startHeartbeat()
+        readyPeers.append(peer)
+        do { try sendLocked(.ready(), to: peer) }
+        catch {
+            sendErrorAndClose(peer, "protocol_send", L10n.text("Connection send failed"))
+            return
+        }
+        if sessionPeer == nil {
+            primary = peer
+            emit(.connected(peer.name ?? "iPhone"))
+        } else {
+            DispatchQueue.main.async { [weak self] in self?.onPeerReady?() }
+        }
+        emitPeersChange()
+        if heartbeat == nil { startHeartbeat() }
+    }
+
+    private func emitPeersChange() {
+        DispatchQueue.main.async { [weak self] in self?.onPeersChange?() }
     }
 
     private func startHeartbeat() {
@@ -511,21 +754,27 @@ final class LinkServer {
         let timer = DispatchSource.makeTimerSource(queue: queue)
         timer.schedule(deadline: .now() + 10, repeating: 10)
         timer.setEventHandler { [weak self] in
-            guard let self = self, let peer = self.active else { return }
-            if Date().timeIntervalSince(peer.lastReceiveAt) > 40 {
-                self.sendErrorAndClose(peer, "connection_timeout", L10n.text("Connection expired"))
-                return
+            guard let self else { return }
+            let now = Date()
+            for peer in Array(self.readyPeers) {
+                if now.timeIntervalSince(peer.lastReceiveAt) > 40 {
+                    self.sendErrorAndClose(peer, "connection_timeout", L10n.text("Connection expired"))
+                    continue
+                }
+                do { try self.sendLocked(.ping(now.timeIntervalSince1970), to: peer) }
+                catch { self.sendErrorAndClose(peer, "protocol_send", L10n.text("Connection send failed")) }
             }
-            self.sendActiveAsync(.ping(Date().timeIntervalSince1970))
         }
         heartbeat = timer
         timer.resume()
     }
 
     private func closeLocked(_ peer: Peer, notify: Bool) {
-        let wasActive = active === peer
-        guard wasActive || pending.contains(where: { $0 === peer }) else { return }
-        IMicLog.write("mac.link", "close connection notify=\(notify) active=\(wasActive) phase=\(String(describing: peer.phase))")
+        let wasReady = readyPeers.contains { $0 === peer }
+        let wasPrimary = primary === peer
+        let wasSession = sessionPeer === peer
+        guard wasReady || pending.contains(where: { $0 === peer }) else { return }
+        IMicLog.write("mac.link", "close connection notify=\(notify) ready=\(wasReady) session=\(wasSession) phase=\(String(describing: peer.phase))")
         peer.handshakeTimeout?.cancel()
         peer.handshakeTimeout = nil
         peer.connection.stateUpdateHandler = nil
@@ -534,21 +783,41 @@ final class LinkServer {
         peer.cipher = nil
         peer.sessionToken = nil
         peer.privateKey = nil
-        if wasActive {
-            active = nil
+        rejectedChallengerSessions.removeValue(forKey: ObjectIdentifier(peer))
+        readyPeers.removeAll { $0 === peer }
+        pending.removeAll { $0 === peer }
+        if wasSession {
+            sessionPeer = nil
+            activeAudioSessionID = nil
+        }
+        guard wasReady else { return }
+        if readyPeers.isEmpty {
+            primary = nil
             heartbeat?.cancel()
             heartbeat = nil
             if notify {
                 DispatchQueue.main.async { [weak self] in self?.onDisconnect?() }
             }
-        } else {
-            pending.removeAll { $0 === peer }
+        } else if wasSession {
+            primary = readyPeers.last
+            if notify {
+                DispatchQueue.main.async { [weak self] in self?.onDisconnect?() }
+            }
+            if let remaining = primary {
+                emit(.connected(remaining.name ?? "iPhone"))
+            }
+        } else if wasPrimary {
+            primary = sessionPeer ?? readyPeers.last
+            if let remaining = primary {
+                emit(.connected(remaining.name ?? "iPhone"))
+            }
         }
+        emitPeersChange()
     }
 
     private func closeAllLocked(notify: Bool) {
-        pending.forEach { closeLocked($0, notify: false) }
-        if let active { closeLocked(active, notify: notify) }
+        for peer in Array(pending) { closeLocked(peer, notify: false) }
+        for peer in Array(readyPeers) { closeLocked(peer, notify: notify) }
     }
 
     private func sendErrorAndClose(_ peer: Peer, _ code: String, _ message: String) {
@@ -573,7 +842,20 @@ final class LinkServer {
 
     private func sendActiveAsync(_ message: LinkMessage) {
         queue.async {
-            guard let peer = self.active, peer.cipher != nil else { return }
+            if ["settings", "polish.saved", "input.state"].contains(message.t) {
+                for peer in Array(self.readyPeers) where peer.cipher != nil {
+                    do { try self.sendLocked(message, to: peer) }
+                    catch { self.sendErrorAndClose(peer, "protocol_send", L10n.text("Connection send failed")) }
+                }
+                return
+            }
+            let target: Peer?
+            if ["state", "result", "failure", "audio.need"].contains(message.t) {
+                target = self.sessionPeer ?? self.primary
+            } else {
+                target = self.primary ?? self.readyPeers.last
+            }
+            guard let peer = target, peer.cipher != nil else { return }
             do { try self.sendLocked(message, to: peer) }
             catch { self.sendErrorAndClose(peer, "protocol_send", L10n.text("Connection send failed")) }
         }

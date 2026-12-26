@@ -25,7 +25,8 @@ u32 length   // 大端，仅负载长度
 u8  kind
    1 = 明文 JSON      （仅握手）
    2 = 加密 JSON      （AES-GCM combined）
-   3 = 加密音频帧
+   3 = 加密音频帧     （16 kHz mono PCM16）
+   4 = 加密压缩音频帧 （IMA-ADPCM 4:1，按 bit9 能力协商）
 payload[length]
 ```
 
@@ -70,7 +71,7 @@ TCP 与 BLE 均复用 `LinkFrameDecoder`：每次追加可以返回多帧，完�
 
 | `t` | 方向 | 字段 | 说明 |
 | --- | --- | --- | --- |
-| `hello` | 双向 | `v, device_id, device_name, public_key, has_token, mac_id, name, status` | 握手 |
+| `hello` | 双向 | `v, device_id, device_name, public_key, has_token, mac_id, name, status, device_type?, hw_rev?, fw_version?, battery_mv?, battery_pct?, usb_powered?, charging_state?, host_slot?, paired_slots?` | 握手；可选硬件身份与电量/槽位遥测字段（旧端省略仍 100% 兼容） |
 | `auth` | iPhone → Mac | — | 令牌认证 |
 | `pair` | iPhone → Mac | `device_id, device_name, token` | 首次配对 |
 | `paired` | Mac → iPhone | `mac_id, name` | 配对确认 |
@@ -81,11 +82,11 @@ TCP 与 BLE 均复用 `LinkFrameDecoder`：每次追加可以返回多帧，完�
 | `audio.end` | iPhone → Mac | `session, samples, frames` | 结束并提交识别 |
 | `audio.cancel` | iPhone → Mac | `session` | 取消 |
 | `audio.need` | Mac → iPhone | `session, seq` | 请求从 `seq` 开始补发本会话音频 |
-| `input` | iPhone → Mac | `action` | 中心弦手势：`return` / `delete` / `left` / `right`；新端可带 `seq` 就绪代际，`clear` 必须带代际 |
+| `input` | iPhone / 硬件 → Mac | `action, seq?` | 中心弦手势：`return` / `delete` / `left` / `right` / `clear`；硬件快双击发送也复用 `action=return` 并附带 `seq` 请求序号 |
 | `input.state` | Mac → iPhone | `seq, status` | bit5 能力：`ready` / `busy`，权威手势就绪租约 |
-| `input.result` | Mac → iPhone | `seq, action, status, message` | 清空确认：`action=clear`，`applied` / `rejected` |
+| `input.result` | Mac → iPhone / 硬件 | `seq, action, status, code?, message?` | 手势/按键确认：`action=clear`（清空）或 `action=return`（仅回复硬件端 `voxchord_key` 的带 `seq` 回车请求，不向旧版 iPhone 发送），`applied` / `rejected` |
 | `preview` | iPhone → Mac | `text` | Apple Speech 的临时转写；Mac 实时预览开启且可用范围核验或已授权的键盘兼容模式时逐字投递目标应用，否则仅在 Mac 窗口显示。此为 Mac 本地输入策略，不改变消息字段与加密格式 |
-| `settings` | Mac → iPhone | `features, polish` | 完整功能状态；bit0 预览、bit1 回车、bit2 删除、bit3 光标、bit4 润色偏好设置、bit5 手势就绪与清空、bit6 润色输出模式、bit7 润色模式/语气/语言、bit8 焦点丢失保留与重发 |
+| `settings` | Mac → iPhone | `features, polish` | 完整功能状态；bit0 预览、bit1 回车、bit2 删除、bit3 光标、bit4 润色偏好设置、bit5 手势就绪与清空、bit6 润色输出模式、bit7 润色模式/语气/语言、bit8 焦点丢失保留与重发、bit9 IMA-ADPCM 4:1 音频压缩 |
 | `polish.settings` | iPhone → Mac | `polish, features?` | 请求当前 Mac 保存完整润色偏好；仅认证完成后的加密链路可用。`features` 声明手机理解的偏好字段（bit6） |
 | `polish.saved` | Mac → iPhone | `features, polish` | 本次保存请求的明确确认，携带实际保存值；不以普通状态广播代替确认 |
 | `state` | Mac → iPhone | `session, phase` | `listening` / `transcribing` |
@@ -93,7 +94,7 @@ TCP 与 BLE 均复用 `LinkFrameDecoder`：每次追加可以返回多帧，完�
 | `text.deliver` | iPhone → Mac | `seq, text, action?` | bit8 能力：将手机弦上因焦点丢失保留的完整文字重新填入当前 Mac 输入框；`action` 为 `type`（仅填入，默认）或 `type_and_return`（填入成功后发送回车） |
 | `text.delivered` | Mac → iPhone | `seq, action?, status, pasted, target?, code?, message?, copied?` | 重发确认：`status` 为 `applied` / `rejected`，`pasted` 为权威是否已写入标记；iPhone 禁止伪造此消息 |
 | `failure` | Mac → iPhone | `session, code, message` | 识别失败 |
-| `ping` / `pong` | 双向 | `ts` | 10 秒心跳，40 秒无数据断开 |
+| `ping` / `pong` | 双向 | `ts, battery_mv?, battery_pct?, usb_powered?, charging_state?, host_slot?, paired_slots?` | 10 秒心跳，40 秒无数据断开；硬件端可在 `pong` 附带最新电量、供电/充电状态与槽位遥测 |
 
 ### 润色偏好与能力协商
 
@@ -122,7 +123,7 @@ TCP 与 BLE 均复用 `LinkFrameDecoder`：每次追加可以返回多帧，完�
 
 - `IMicLink.gestureControlFeature = 1 << 5`。声明后 Mac 在连接完成、会话开始及最终结束/取消时发送加密 `input.state(seq, status)`；每次发布状态都推进 `seq`，租约仅在 `ready` 时有效。手机还要求本地不在录音/上传/识别中，才接受拉弦。旧 Mac 不声明 bit5 时手机停用弦控制并提示更新，不用计时猜测已完成。
 - Mac 的 `busy` 覆盖录音、百炼、润色、OCR 定位、扫光动画、最终输入/确认以及写后释放收尾动画。只有这些处理清理完成、`result` 或 `failure` 已发送后才发布 `ready`；清空在执行期间也撤销租约。两端均拦截忙碌、旧代际及跨连接的手势；处理期间开始的触摸必须抬手后重新开始，不能等解锁后自动续拉。
-- 新手机的全部 `input` 带当前 `seq`；`clear` 缺少非负 `seq` 拒绝解码。旧手机的四种单键命令仍可解码，但 Mac 忙碌时同样拒绝。`input.state` 缺少代际、代际为负或状态非法均拒绝；`input.result` 只接受 `clear`、非负 `seq` 和 `applied/rejected`。iPhone 不得伪造 Mac 的状态和确认。
+- 新手机的全部 `input` 带当前 `seq`；`clear` 缺少非负 `seq` 拒绝解码。旧手机的四种单键命令仍可解码，但 Mac 忙碌时同样拒绝。`input.state` 缺少代际、代际为负或状态非法均拒绝；`input.result` 接受 `action=clear` 或 `action=return`、非负 `seq` 和 `applied/rejected`（Mac 仅对 `device_type=voxchord_key` 的带 `seq` 回车请求回发 `input.result(action=return)`，保证旧版 iPhone 零兼容破坏）。iPhone 不得伪造 Mac 的状态和确认。
 - 用户上拉进入屏幕顶部清空区后，一次触摸只发送一次 `input(action=clear, seq)`。Mac 先撤销旧租约，只对当前前台、焦点未变化、内容可读且可编辑的文本控件执行整框清空。优先写空 AXValue；编辑器不支持或忽略写值时，发送全选后先核验选区从 0 开始、长度等于完整原文的 UTF-16 长度、原文仍未变化，才发送删除，并核验结果为空。这是用户明确请求的手动全框操作，与实时预览的尾部修订分离；用户按键、点击或切换应用会中止。拒绝密码框、只读字段、窗口、页面、终端输出区及不可核验的选区；无法核验时返回 `rejected`。读取到输入框为空后才返回 `applied`；手机仅处理与本次在途代际一致的确认，收到成功才清掉手机视觉文字，并等新 `ready` 再开放手势。
 - 手势消息继续使用 AES-GCM combined 格式及逐帧随机 nonce；不修改配对、密钥或帧边界。断线清除租约和在途状态，不重发清空命令。
 
@@ -144,7 +145,7 @@ TCP 与 BLE 均复用 `LinkFrameDecoder`：每次追加可以返回多帧，完�
 
 ## 音频帧
 
-解密后的负载：
+解密后的负载（`kind = 3`，PCM16）：
 
 ```
 u16 session
@@ -152,6 +153,20 @@ u32 seq        // 从 0 开始，必须严格连续
 u16 samples    // PCM16 样本数
 i16 pcm[samples] // 小端
 ```
+
+当 Mac 在 `settings.features` 声明 `IMicLink.audioADPCMFeature = 1 << 9` 时，发送端可选用 `kind = 4`（AES-GCM combined，同样逐帧随机 nonce）发送 IMA-ADPCM 4:1 音频帧，解密后负载：
+
+```
+u16 session
+u32 seq        // 从 0 开始，必须严格连续
+u16 samples    // 解码后的 PCM16 样本数（如 320）
+i16 predictor  // 样本 0 原始值（小端）
+u8  step_index // 初始步长索引（0..88）
+u8  reserved   // 必须为 0
+u8  nibbles[samples / 2] // 低 4 位先、高 4 位后，编码样本 1..samples-1
+```
+
+每帧自包含 `predictor` 与 `step_index`，重发（`audio.need`）时可独立解码且保持与 `audio.end` 相同的样本计数校验；单帧 320 样本含帧头与加密仅 205 字节，可装入单个 244 字节 BLE ATT 写入包，持续上行带宽需求由 ~34 KB/s 降至 ~10.3 KB/s。旧 Mac 不声明 bit9 时自动回退 `kind = 3` PCM16。
 
 固定 16 kHz、单声道、20ms（320 样本 / 640 字节）。iPhone 在按下时启动 AVAudioEngine，转换到 16 kHz PCM16，按 20ms 切帧；松开时把尾部不足一帧的偶数样本也发出，然后发 `audio.end`。
 
@@ -180,7 +195,7 @@ iPhone                         Mac
 
 当 Bonjour/TCP 不可用时，iPhone 可以切换到纯 BLE GATT 字节隧道。它不改变 iMic Link：
 
-- UUID 统一定义在 `shared/iMicLink.swift`：服务 `7E570000-7F4A-4C7E-9A2B-1C0D5E6F7A80`，上行 `…0001`（write / writeWithoutResponse），下行 `…0002`（notify），身份 `…0003`（只读 Mac UUID）。
+- UUID 统一定义在 `shared/iMicLink.swift`：服务 `7E570000-7F4A-4C7E-9A2B-1C0D5E6F7A80`，上行 `…0001`（write / writeWithoutResponse），下行 `…0002`（notify），身份 `…0003`（只读 Mac UUID）。Mac 扫描响应 `LocalName` 使用 `VoxChord:<8位大写HEX>`（取本机 `mac_id` 前 4 字节指纹），供多槽位硬件在主动扫描阶段即精准匹配活跃槽位或自动回连附近已配对主机，无需逐台建连试探；旧 Mac 无此后缀时自动回退读取 `…0003` 身份特征，信任仍严格依赖后续 Curve25519 + 令牌/配对码握手。
 - iPhone 读取身份后才订阅，只接受当前明确选择的 Mac。身份特征仅用于筛选，不建立信任；仍须完成原有六位码或令牌握手。旧 Mac 缺少身份特征时须同步更新，不退化为连接任意外设。
 - 音频按 `maximumWriteValueLength(for:)` 分片，允许无响应写入时持续排空；控制消息有序使用响应写入，最后分片收到 ATT 确认后才完成。Mac 串行向回环 TCP 写入后回复 ATT，不能在仅入队时假称送达。
 - 下行按 `CBCentral.maximumUpdateValueLength` 分片，遇 `updateValue == false` 暂停，等待 ready 回调恢复；字节序列仍由同一个 `LinkFrameDecoder` 解析。EOF 前已收到的末尾数据先排空。
@@ -206,4 +221,4 @@ iPhone                         Mac
 
 兼容测试覆盖新增 clear code 编解码、旧 Mac 无 code 回复、未来未知 code、旧 iPhone 读取 message 与两种语言的独立选择。识别文本、用户设备名称保持用户数据，不翻译。
 
-握手/链路显示码进一步区分：`handshake_timeout`、`protocol_data`、`protocol_plaintext`、`protocol_key_missing`、`audio_end_invalid`、`protocol_settings_direction`、`handshake_frame`、`pair_invalid`、`pair_save_failed`、`handshake_required`、`handshake_invalid`、`connection_timeout`、`protocol_send`；占用状态区分 `clear_in_progress` 与 `input_in_progress`。影响旧客户端行为的 `auth`、`pair_code`、`pair_locked` 保持原值，确保旧 iPhone 能继续清除失效令牌并重新配对。
+握手/链路显示码进一步区分：`handshake_timeout`、`protocol_data`、`protocol_plaintext`、`protocol_key_missing`、`audio_end_invalid`、`protocol_settings_direction`、`handshake_frame`、`pair_invalid`、`pair_save_failed`、`handshake_required`、`handshake_invalid`、`connection_timeout`、`protocol_send`；占用状态区分 `clear_in_progress`、`input_in_progress` 与多音源互斥拒绝码 `source_busy`（Mac 正在通过其他音源录音时返回，不中断已有健康连接，iPhone 与硬件收到后立即停止录音并提示）。影响旧客户端行为的 `auth`、`pair_code`、`pair_locked` 保持原值，确保旧 iPhone 能继续清除失效令牌并重新配对。

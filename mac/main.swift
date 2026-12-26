@@ -1,8 +1,11 @@
 import AppKit
 import ApplicationServices
+import AVFoundation
+import Speech
 
 private let launchArguments = CommandLine.arguments
 private let headlessMode = launchArguments.contains("--headless")
+private let playgroundMode = launchArguments.contains("--playground")
 private let previewMode = launchArguments.first { $0.hasPrefix("--ui-preview=") }
     .map { String($0.dropFirst("--ui-preview=".count)) } ?? (MacUpdater.testing ? "settings-general" : nil)
 private let pairCodeArgument = launchArguments.first { $0.hasPrefix("--pair-code=") }
@@ -23,19 +26,26 @@ enum SingleInstance {
 final class AppDelegate: NSObject, NSApplicationDelegate, NSWindowDelegate {
     let store = PairingStore(directory: previewMode == nil ? PairingStore.defaultDirectory : FileManager.default.temporaryDirectory.appendingPathComponent("iMic-preview-\(UUID().uuidString)"))
     lazy var link = LinkServer(store: store, port: portArgument)
+    lazy var hardwareKeyStore = HardwareKeyMetadataStore(persist: preview == nil && !headless)
+    lazy var hardwareUSB = HardwareUSBManager(disabled: preview != nil || headless)
 
     var statusItem: NSStatusItem!
     var window: NSWindow!
     var settingsWindow: NSWindow!
     var settingsCoordinator: SettingsWindowCoordinator?
     var setupWizard: SetupWizard?
+    var hardwareUSBWizard: HardwareUSBWizardController?
+    var debugPlayground: DebugPlaygroundWindowController?
+    let debugAudioCapture = DebugAudioCapture()
     var instanceLock: SingleInstanceLock?
     lazy var macUpdater = MacUpdater(app: self)
     /// Fake wizard state for --ui-preview=setup-*; never used with real permissions.
     var previewSetup: SetupSnapshot?
     var statusMenu: NSMenu!
 
-    let stateLabel = NSTextField(labelWithString: "NO LINK")
+    let stateLabel = NSTextField(labelWithString: "READY")
+    var sourceBarView: ThreeSourceStatusBar!
+    let activeSourceBadge = NSTextField(labelWithString: "")
     let pairPanel = NSStackView()
     let pairCodeLabel = NSTextField(labelWithString: "000 000")
     let pairHint = NSTextField(labelWithString: "")
@@ -45,6 +55,11 @@ final class AppDelegate: NSObject, NSApplicationDelegate, NSWindowDelegate {
     let pairedNames = NSTextField(wrappingLabelWithString: "")
     let firstPairSteps = NSTextField(wrappingLabelWithString: "")
     var menuStatusItem: NSMenuItem!
+    var menuKeyStatusItem: NSMenuItem!
+    var menuPhoneStatusItem: NSMenuItem!
+    var menuMacStatusItem: NSMenuItem!
+    var menuMacDirectItem: NSMenuItem!
+    var menuHardwareWizardItem: NSMenuItem!
     var menuPolishItem: NSMenuItem!
     var menuModeItems: [NSMenuItem] = []
     var menuVoiceSendItem: NSMenuItem!
@@ -109,18 +124,32 @@ final class AppDelegate: NSObject, NSApplicationDelegate, NSWindowDelegate {
     var polishDeadlineWork: DispatchWorkItem?
     var polishTask: PolishRequestHandle?
     var bleFallbackCheck: NSButton!
+    var macDirectCheck: NSButton!
+    var macMicPicker: NSPopUpButton!
+    var macHotkeyPicker: NSPopUpButton!
+    var macTriggerModeButtons: NSSegmentedControl!
+    var activeRecordingSource: VoiceInputSource?
+    var lastRecordingSource: VoiceInputSource?
+    enum PreviewSource: String {
+        case none, phone, local, cloud
+    }
+
     var pendingPreview = ""
     var previewWork: DispatchWorkItem?
     var lastPreviewApplied = Date.distantPast
     var recognitionFinalReceived = false
-    var asrPreviewActive = false
-    var phonePreviewActive = false
+    var previewSource: PreviewSource = .none
+    var localPreviewStarted = false
+    var localPreviewBufferedText = ""
+    var localPreviewFallbackWork: DispatchWorkItem?
+    var inputAllowedAtStart = true
     var confirmedTranscript = ""
     var committedInputText = ""
     var liveInputBlocked = false
     var inputTarget: InputTarget?
     var inputWork: DispatchWorkItem?
     var inputMismatchSince: Date?
+    let localSpeechPreview = SpeechPreview(logCategory: "mac.speech", requireOnDevice: true)
 
     // Session state.
     var gestureLease = LinkGestureLease()
@@ -203,6 +232,14 @@ final class AppDelegate: NSObject, NSApplicationDelegate, NSWindowDelegate {
 
     var bleBridge: BLEBridge?
     var sleepWakeObservers: [NSObjectProtocol] = []
+    /// Unified 3-source voice session engine (Key / iPhone / Mac built-in).
+    lazy var voiceHUD = VoiceHUDPanel(headless: headless)
+    let localMic = LocalMicCapture()
+    let hotkeyMonitor = GlobalHotkeyMonitor()
+    lazy var voiceCoordinator: VoiceSessionCoordinator = makeVoiceCoordinator()
+    private var voiceEngineConfigured = false
+    private var lastLinkSource: VoiceSource = .iphone
+    private var configObservers: [NSObjectProtocol] = []
     var preview: String? { previewMode }
     var headless: Bool { headlessMode }
 
@@ -229,7 +266,13 @@ final class AppDelegate: NSObject, NSApplicationDelegate, NSWindowDelegate {
         guard !launched else { return }
         launched = true
         if let code = pairCodeArgument { store.overrideCode(code) }
-        store.onChange = { [weak self] in self?.refreshUI() }
+        hardwareKeyStore.syncWithPairingStore(store)
+        hardwareKeyStore.onChange = { [weak self] in self?.refreshUI() }
+        store.onChange = { [weak self] in
+            guard let self else { return }
+            self.hardwareKeyStore.syncWithPairingStore(self.store)
+            self.refreshUI()
+        }
         key.stringValue = MicCredentials.load()
 
         if headless {
@@ -272,8 +315,11 @@ final class AppDelegate: NSObject, NSApplicationDelegate, NSWindowDelegate {
         ASRConfiguration.migrateDefaults()
 
         installLinkHandlers()
+        installHardwareUSBHandlers()
+        configureVoiceEngine(enableLocalHotkey: true)
         installSleepWakeObservers()
         link.start()
+        hardwareUSB.start()
         if !headless && preview == nil {
             let bridge = ExternalTextBridge { [weak self] request, reply in
                 self?.submitExternalText(request, completion: reply)
@@ -282,6 +328,7 @@ final class AppDelegate: NSObject, NSApplicationDelegate, NSWindowDelegate {
             externalTextBridge = bridge
         }
         presentLaunchWindows(needsSetup: shouldShowSetupOnLaunch())
+        if playgroundMode { showDebugPlayground() }
         macUpdater.start()
 
         watchdog = Timer.scheduledTimer(withTimeInterval: 0.5, repeats: true) { [weak self] _ in
@@ -305,13 +352,22 @@ final class AppDelegate: NSObject, NSApplicationDelegate, NSWindowDelegate {
     func applicationWillTerminate(_ notification: Notification) {
         IMicLog.write("mac.app", "willTerminate")
         removeSleepWakeObservers()
+        removeConfigObservers()
         watchdog?.invalidate()
+        hotkeyMonitor.stop()
+        localMic.stop(flushTail: false)
+        stopLocalPreview()
+        voiceHUD.hide()
+        voiceCoordinator.abortActiveSession(
+            notifySource: false,
+            reason: .captureFailed(code: "terminated", message: L10n.text("This input was canceled"))
+        )
         asr?.cancel()
         link.stop()
+        hardwareUSB.stop()
         bleBridge?.stop()
         externalTextBridge?.stop()
         instanceLock?.release()
-        externalTextBridge?.stop()
     }
 
     // MARK: - Link
@@ -327,9 +383,12 @@ final class AppDelegate: NSObject, NSApplicationDelegate, NSWindowDelegate {
             case .advertising:
                 if self.connectedName != nil { self.connectedName = nil }
                 self.startBLEBridge()
-                self.setStatus(self.key.stringValue.isEmpty ? L10n.text("Configure your Model Studio API Key first##b5e24567") : L10n.text("Waiting for your iPhone"))
+                self.syncHardwareKeyTelemetryFromLink()
+                self.setStatus(self.defaultIdleStatusText())
             case .connected(let name):
                 self.connectedName = name
+                self.lastLinkSource = self.link.isVoxChordKeyPeer ? .voxchordKey : .iphone
+                self.syncHardwareKeyTelemetryFromLink()
                 if self.link.hasPendingPair {
                     self.setStatus(L10n.text("Enter the pairing code on your iPhone"))
                 } else {
@@ -349,17 +408,32 @@ final class AppDelegate: NSObject, NSApplicationDelegate, NSWindowDelegate {
         link.onPairRequest = { [weak self] in
             self?.handlePairRequest()
         }
+        link.onPeerReady = { [weak self] in
+            self?.sendFeatureSettings()
+            self?.syncHardwareKeyTelemetryFromLink()
+        }
+        link.onPeersChange = { [weak self] in
+            self?.syncHardwareKeyTelemetryFromLink()
+        }
         link.onDisconnect = { [weak self] in
             guard let self = self else { return }
             IMicLog.write("mac.link", "disconnected")
+            let disconnectedSource = self.lastLinkSource
             self.connectedName = nil
+            self.syncHardwareKeyTelemetryFromLink()
             self.rejectActiveTextDeliveryIfNeeded(
                 code: "disconnected",
                 message: L10n.text("Disconnected from your Mac. Held text is still on the string."),
                 notifyLink: false
             )
-            self.abortSession(notifyPhone: false, message: L10n.text("iPhone disconnected"))
-            self.setStatus(self.pairingRequested ? L10n.text("Enter the pairing code on your iPhone") : L10n.text("iPhone disconnected"))
+            self.voiceCoordinator.abortActiveSession(
+                for: disconnectedSource,
+                notifySource: false,
+                reason: .captureFailed(code: "disconnected", message: L10n.text("Device disconnected"))
+            )
+            if self.voiceCoordinator.activeSource == nil {
+                self.setStatus(self.pairingRequested ? L10n.text("Enter the pairing code on your iPhone") : self.defaultIdleStatusText())
+            }
             self.refreshUI()
             self.updateStatusBar()
         }
@@ -378,6 +452,7 @@ final class AppDelegate: NSObject, NSApplicationDelegate, NSWindowDelegate {
 
     private func startHeadless() {
         installLinkHandlers()
+        configureVoiceEngine(enableLocalHotkey: false)
         link.onState = { [weak self] state in
             guard let self = self else { return }
             switch state {
@@ -386,6 +461,7 @@ final class AppDelegate: NSObject, NSApplicationDelegate, NSWindowDelegate {
                 self.emit("LISTENING")
             case .connected(let name):
                 self.connectedName = name
+                self.lastLinkSource = self.link.isVoxChordKeyPeer ? .voxchordKey : .iphone
                 self.emit("CONNECTED \(name)")
                 self.sendFeatureSettings()
             case .failed(let message):
@@ -396,30 +472,60 @@ final class AppDelegate: NSObject, NSApplicationDelegate, NSWindowDelegate {
         }
         link.onPairRequest = { [weak self] in self?.emit("PAIR_REQUEST") }
         link.onDisconnect = { [weak self] in
-            self?.rejectActiveTextDeliveryIfNeeded(code: "disconnected", message: "disconnected", notifyLink: false)
-            self?.abortSession(notifyPhone: false, message: "disconnected")
-            self?.emit("DISCONNECTED")
+            guard let self else { return }
+            self.rejectActiveTextDeliveryIfNeeded(code: "disconnected", message: "disconnected", notifyLink: false)
+            self.voiceCoordinator.abortActiveSession(
+                for: self.lastLinkSource,
+                notifySource: false,
+                reason: .captureFailed(code: "disconnected", message: "disconnected")
+            )
+            self.emit("DISCONNECTED")
         }
         automatic.state = .off
         emit("PAIR_CODE=\(store.currentCode())")
         emit("MAC_ID=\(store.macID)")
         link.start()
+        watchdog = Timer.scheduledTimer(withTimeInterval: 0.5, repeats: true) { [weak self] _ in
+            self?.tick()
+        }
         emit("HEADLESS_READY")
     }
 
     private var lastAppActivation = ProcessInfo.processInfo.systemUptime
+    private var lastActivatedPID: pid_t = NSWorkspace.shared.frontmostApplication?.processIdentifier ?? 0
+
+    func requestLocalSpeechPermission(completion: ((SFSpeechRecognizerAuthorizationStatus) -> Void)? = nil) {
+        let current = SFSpeechRecognizer.authorizationStatus()
+        guard current == .notDetermined else {
+            completion?(current)
+            return
+        }
+        SFSpeechRecognizer.requestAuthorization { status in
+            IMicLog.write("mac.speech", "speech permission=\(status.rawValue)")
+            DispatchQueue.main.async {
+                completion?(status)
+            }
+        }
+    }
 
     private func installSleepWakeObservers() {
         guard !headless, preview == nil, sleepWakeObservers.isEmpty else { return }
         let center = NSWorkspace.shared.notificationCenter
-        let activation = center.addObserver(forName: NSWorkspace.didActivateApplicationNotification, object: nil, queue: .main) { [weak self] _ in
-            self?.lastAppActivation = ProcessInfo.processInfo.systemUptime
+        let activation = center.addObserver(forName: NSWorkspace.didActivateApplicationNotification, object: nil, queue: .main) { [weak self] note in
+            guard let self else { return }
+            let app = note.userInfo?[NSWorkspace.applicationUserInfoKey] as? NSRunningApplication
+            let pid = app?.processIdentifier ?? NSWorkspace.shared.frontmostApplication?.processIdentifier ?? 0
+            if pid != self.lastActivatedPID {
+                self.lastActivatedPID = pid
+                self.lastAppActivation = ProcessInfo.processInfo.systemUptime
+            }
         }
         let willSleep = center.addObserver(forName: NSWorkspace.willSleepNotification, object: nil, queue: .main) { [weak self] _ in
             self?.bleBridge?.handleSystemWillSleep()
         }
         let didWake = center.addObserver(forName: NSWorkspace.didWakeNotification, object: nil, queue: .main) { [weak self] _ in
             self?.lastAppActivation = ProcessInfo.processInfo.systemUptime
+            self?.lastActivatedPID = 0
             self?.link.handleSystemDidWake()
             self?.bleBridge?.handleSystemDidWake()
         }
@@ -448,33 +554,67 @@ final class AppDelegate: NSObject, NSApplicationDelegate, NSWindowDelegate {
         fflush(stdout)
     }
 
+    private func currentLinkVoiceSource() -> VoiceSource {
+        let source: VoiceSource = link.sessionSourceIsHardwareKey ? .voxchordKey : .iphone
+        lastLinkSource = source
+        return source
+    }
+
     private func handle(_ message: LinkMessage) {
         IMicLog.write("mac.session", "message=\(message.t) session=\(message.session ?? -1) frames=\(message.frames ?? -1) samples=\(message.samples ?? -1) chars=\(message.text?.count ?? 0)")
         switch message.t {
         case "audio.start":
-            startSession(message.session ?? 0)
+            let session = message.session ?? 0
+            let source = currentLinkVoiceSource()
+            if activeTextDelivery != nil, !voiceCoordinator.isActive {
+                rejectActiveTextDeliveryIfNeeded(
+                    code: "cancelled",
+                    message: L10n.text("Resend was canceled on your Mac. Text is still held on the string.")
+                )
+            }
+            let result = voiceCoordinator.beginSession(
+                source: source,
+                externalSessionID: session,
+                canCaptureTarget: link.canCaptureInputTarget(lastActivation: lastAppActivation)
+            )
+            switch result {
+            case .started, .alreadyActive:
+                link.send(.state(session: session, phase: "listening"))
+            case .rejected:
+                link.clearActiveSession()
+            }
         case "audio.end":
-            endSession(message)
+            let session = message.session ?? 0
+            voiceCoordinator.endSequencedSession(
+                source: currentLinkVoiceSource(),
+                externalSessionID: session,
+                expectedFrames: message.frames,
+                expectedSamples: message.samples
+            )
         case "audio.cancel":
-            if let session = message.session, currentSession == session {
-                abortSession(notifyPhone: false, message: L10n.text("This input was canceled"))
-                setStatus(L10n.text("This input was canceled"), transient: true)
-                refreshUI()
+            if let session = message.session {
+                voiceCoordinator.cancelSession(
+                    for: currentLinkVoiceSource(),
+                    externalSessionID: session,
+                    notifySource: false,
+                    message: L10n.text("This input was canceled")
+                )
             }
         case "input":
             handleInput(message)
         case "text.deliver":
             handleDeliverText(message)
+        case "pong":
+            syncHardwareKeyTelemetryFromLink()
         case "preview":
-            if livePreviewEnabled {
-                let text = message.text ?? ""
-                if !text.isEmpty, !phonePreviewActive {
-                    phonePreviewActive = true
-                    cancelPreview()
-                    IMicLog.write("mac.preview", "source=phone until session ends")
-                }
-                handlePreview(text)
+            let source = currentLinkVoiceSource()
+            if source == .iphone, !(message.text ?? "").isEmpty {
+                stopLocalPreview()
             }
+            voiceCoordinator.submitDevicePreview(
+                source: source,
+                text: message.text ?? ""
+            )
         default:
             break
         }
@@ -509,6 +649,7 @@ final class AppDelegate: NSObject, NSApplicationDelegate, NSWindowDelegate {
             | IMicLink.polishOutputFeature
             | IMicLink.polishModesFeature
             | IMicLink.resendTextFeature
+            | IMicLink.audioADPCMFeature
     }
 
     private var polishPreferences: LinkPolishPreferences {
@@ -573,38 +714,68 @@ final class AppDelegate: NSObject, NSApplicationDelegate, NSWindowDelegate {
         }
     }
 
-    /// 中心弦手势映射到当前前台应用的按键。设置关闭时完全不投递。
+    /// 中心弦手势及硬件快双击发送映射到当前前台应用的按键。
     private func handleInput(_ message: LinkMessage) {
         let action = message.action ?? ""
         if action == "clear" { clearInput(message); return }
+        let reqSeq = message.seq
+        let isHardwareReturn = action == "return" && link.primaryIsHardwareKey && reqSeq != nil
+        func replyHardwareReturn(applied: Bool, code: String? = nil, message text: String? = nil) {
+            guard isHardwareReturn, let seq = reqSeq else { return }
+            link.send(.inputResult(revision: seq, applied: applied, action: "return", code: code, message: text))
+        }
         guard !disableInput, currentSession == nil, !inserting, !clearingInput, !polishEffect.blocksGestures,
-              message.seq == nil || gestureLease.permits(message.seq) else { return }
+              isHardwareReturn || message.seq == nil || gestureLease.permits(message.seq) else {
+            replyHardwareReturn(applied: false, code: "clear_busy", message: L10n.text("Mac is busy or the text field is unavailable"))
+            return
+        }
         guard inputAllowed() else {
             IMicLog.write("mac.input", "ignored action=\(action) permission=false")
             refreshInputPermission()
-            setStatus(L10n.text("Accessibility permission is required for gestures"), transient: true)
+            let msg = L10n.text("Accessibility permission is required for gestures")
+            setStatus(msg, transient: true)
+            replyHardwareReturn(applied: false, code: "permission_required", message: msg)
             return
         }
         let front = NSWorkspace.shared.frontmostApplication
         let pid: pid_t?
+        let appName: String
         if let front, front.processIdentifier != getpid() {
             pid = front.processIdentifier
+            appName = front.localizedName ?? "-"
         } else if let targetPID {
             pid = targetPID
+            appName = targetAppName ?? "-"
         } else {
             pid = nil
+            appName = "-"
         }
         guard let pid else {
             IMicLog.write("mac.input", "ignored action=\(action) no target")
-            setStatus(L10n.text("No app available for typing"), transient: true)
+            let msg = L10n.text("No app available for typing")
+            setStatus(msg, transient: true)
+            replyHardwareReturn(applied: false, code: "focus_lost", message: msg)
+            return
+        }
+        if action == "return" {
+            guard isHardwareReturn || snapReturnEnabled else { return }
+            guard postReturnKey(to: pid) else {
+                IMicLog.write("mac.input", "event create failed action=return")
+                replyHardwareReturn(applied: false, code: "input_failed")
+                return
+            }
+            if currentSession != nil { liveInputBlocked = true }
+            IMicLog.write("mac.input", "action=\(isHardwareReturn ? "hardware_return" : "return") pid=\(pid) app=\(appName)")
+            setStatus(L10n.text("Return"), transient: true)
+            if isHardwareReturn {
+                voiceHUD.showSent(source: .voxchordKey)
+            }
+            replyHardwareReturn(applied: true)
             return
         }
         let key: CGKeyCode
         let label: String
         switch action {
-        case "return":
-            guard snapReturnEnabled else { return }
-            key = 36; label = L10n.text("Return")
         case "delete":
             guard pullDeleteEnabled else { return }
             key = 51; label = L10n.text("Delete")
@@ -631,330 +802,69 @@ final class AppDelegate: NSObject, NSApplicationDelegate, NSWindowDelegate {
         up.flags = []
         down.postToPid(pid)
         up.postToPid(pid)
-        IMicLog.write("mac.input", "action=\(action) pid=\(pid) app=\(front?.localizedName ?? "-")")
+        IMicLog.write("mac.input", "action=\(action) pid=\(pid) app=\(appName)")
         setStatus(label, transient: true)
     }
 
     private func handle(_ packet: AudioPacket) {
-        let packetSession = Int(packet.session)
-        if currentSession == nil {
-            IMicLog.write("mac.session", "implicit start session=\(packetSession) seq=\(packet.seq) bytes=\(packet.pcm.count)")
-            startSession(packetSession, implicit: true)
-            guard currentSession == packetSession else {
-                IMicLog.write("mac.session", "implicit start rejected session=\(packetSession)")
-                return
-            }
+        let source = currentLinkVoiceSource()
+        let wasIdle = !voiceCoordinator.isActive
+        debugAudioCapture.append(pcm: packet.pcm)
+        if localPreviewStarted, voiceCoordinator.activeSource == source {
+            localSpeechPreview.append(pcm16le: packet.pcm)
         }
-        guard let session = currentSession, packetSession == session, !broken else {
-            IMicLog.write("mac.session", "packet ignored session=\(packetSession) current=\(currentSession ?? -1) broken=\(broken)")
-            return
-        }
-
-        let seq = Int(packet.seq)
-        let expected = frames
-        if let waiting = waitingForSeq {
-            if seq < waiting {
-                IMicLog.write("mac.session", "duplicate while waiting seq=\(seq) waiting=\(waiting)")
-                return
-            }
-            if seq > waiting {
-                IMicLog.write("mac.session", "assumed gap still open seq=\(seq) waiting=\(waiting) frames=\(expected)")
-                requestAudioNeed(from: waiting)
-                return
-            }
-            waitingForSeq = nil
-            IMicLog.write("mac.session", "replay filled seq=\(seq) frames=\(expected) samples=\(samples)")
-        }
-
-        if seq > expected {
-            IMicLog.write("mac.session", "gap session=\(session) expected=\(expected) received=\(seq) missing=\(seq - expected)")
-            requestAudioNeed(from: expected)
-            return
-        }
-        if seq < expected {
-            IMicLog.write("mac.session", "duplicate/late seq=\(seq) expected=\(expected) ignored")
-            return
-        }
-
-        frames += 1
-        samples += packet.pcm.count / 2
-        receivedPackets += 1
-        lastPacketAt = Date()
-        if receivedPackets == 1 || receivedPackets % 25 == 0 {
-            IMicLog.write("mac.session", "audio seq=\(seq) packets=\(receivedPackets) frames=\(frames) samples=\(samples) bytes=\(packet.pcm.count)")
-        }
-        if samples > IMicLink.sampleRate * IMicLink.maxSessionSeconds {
-            abortSession(notifyPhone: true, code: "recording_limit", message: L10n.text("Recordings can be up to %@ minutes", L10n.argument(IMicLink.maxSessionSeconds / 60)))
-            return
-        }
-        do {
-            if let accepted = try gate.append(packet.pcm) {
-                if asr == nil { startRecognition(session) }
-                guard currentSession == session, !broken else { return }
-                asr?.append(accepted)
-            }
-        } catch {
-            abortSession(notifyPhone: true, code: "audio_incomplete", message: L10n.text("Audio data incomplete. This input was canceled."))
-            return
-        }
-        var energy = 0.0
-        packet.pcm.withUnsafeBytes { bytes in
-            for index in stride(from: 0, to: bytes.count, by: 2) {
-                let value = Double(Int16(littleEndian: bytes.loadUnaligned(fromByteOffset: index, as: Int16.self)))
-                energy += value * value
-            }
-        }
-        let count = max(1, packet.pcm.count / 2)
-        meter.doubleValue = min(1, sqrt(energy / Double(count)) / 7000)
-        if stopAt == nil { elapsedLabel.stringValue = String(format: "%.1f s", locale: L10n.locale, Double(samples) / 16000) }
-
-        if let pending = pendingEndMessage,
-           pending.frames == frames, pending.samples == samples {
-            pendingEndMessage = nil
-            IMicLog.write("mac.session", "replay completed end session=\(session) frames=\(frames) samples=\(samples)")
-            completeEnd(pending)
+        voiceCoordinator.appendSequencedPacket(
+            source: source,
+            externalSessionID: Int(packet.session),
+            seq: Int(packet.seq),
+            pcm: packet.pcm,
+            canCaptureTarget: link.canCaptureInputTarget(lastActivation: lastAppActivation)
+        )
+        if wasIdle, let activeToken = voiceCoordinator.activeToken,
+           activeToken.source == source,
+           activeToken.externalSessionID == Int(packet.session) {
+            link.send(.state(session: Int(packet.session), phase: "listening"))
         }
     }
 
-    private func startSession(_ session: Int, implicit: Bool = false) {
-        guard !clearingInput else {
-            link.send(.failure(session: session, code: "clear_in_progress", message: L10n.text("Clearing the text field. Please retry shortly.")))
-            return
-        }
-        if activeTextDelivery != nil {
-            rejectActiveTextDeliveryIfNeeded(
-                code: "cancelled",
-                message: L10n.text("Resend was canceled on your Mac. Text is still held on the string.")
+    private func startLocalPreview(source: VoiceSource, tokenID: Int) {
+        guard !headless, preview == nil, livePreviewEnabled else { return }
+        let hotwords = vocabularyForRecognition
+            ? Array(Vocabulary.hotwords(vocabulary.entries, mode: DeepSeekConfiguration.options.mode).keys) : []
+        let started = MainActor.assumeIsolated {
+            localSpeechPreview.start(
+                contextualStrings: hotwords,
+                onExhausted: { [weak self] in
+                    guard let self, self.voiceCoordinator.activeToken?.id == tokenID else { return }
+                    self.localPreviewStarted = false
+                },
+                onText: { [weak self] text in
+                    guard let self, self.voiceCoordinator.activeToken?.id == tokenID,
+                          !text.isEmpty else { return }
+                    self.voiceCoordinator.submitDevicePreview(source: source, text: text)
+                }
             )
         }
-        if currentSession == session {
-            IMicLog.write("mac.session", "duplicate start session=\(session) frames=\(frames) samples=\(samples) implicit=\(implicit)")
-            link.send(.state(session: session, phase: "listening"))
-            return
-        }
-        if let previous = currentSession, previous != session {
-            guard !inserting else {
-                IMicLog.write("mac.session", "start rejected session=\(session) previous=\(previous) inserting=true")
-                link.send(.failure(session: session, code: "input_in_progress", message: L10n.text("Previous text is still being typed. Please retry shortly.")))
-                return
-            }
-            // 用户已经开始新会话：旧的 ASR 不能继续占用单会话状态，否则
-            // 新音频会被全部丢弃，最后只能看到旧结果或尾段。
-            IMicLog.write("mac.session", "replace previous session=\(previous) with=\(session) frames=\(frames) samples=\(samples)")
-            discardUnconfirmedInput()
-            asr?.cancel()
-            asr = nil
-            gate.reset()
-            waitingForSeq = nil
-            pendingEndMessage = nil
-            stopAt = nil
-            currentSession = nil
-        }
-        guard !key.stringValue.isEmpty else {
-            IMicLog.write("mac.session", "start rejected key missing session=\(session)")
-            link.send(.failure(session: session, code: "key", message: L10n.text("No Model Studio API Key configured on your Mac")))
-            showSetup(at: .key)
-            polishEffect.cancel()
-            polishTask?.cancel(); polishTask = nil
-            sendGestureState()
-            return
-        }
-        cancelPreview()
-        lastPreviewApplied = .distantPast
-        polishEffect.beginSession()
-        polishDeadlineWork?.cancel()
-        polishTask?.cancel()
-        polishTask = nil
-        polishFinalChoice = PolishFinalChoice()
-        recognitionFinalReceived = false
-        asrPreviewActive = false
-        phonePreviewActive = false
-        confirmedTranscript = ""
-        committedInputText = ""
-        liveInputBlocked = false
-        inputMismatchSince = nil
-        inserting = false
-        clearCloudFailure()
-        currentSession = session
-        pairPanelVisible = false
-        pairingRequested = false
-        pendingPairPresentation = false
-        sendGestureState()
-        frames = 0
-        samples = 0
-        broken = false
-        waitingForSeq = nil
-        pendingEndMessage = nil
-        lastAudioNeedAt = .distantPast
-        audioNeedCount = 0
-        receivedPackets = 0
-        lastLoggedFrame = -1
-        startAt = Date()
-        lastPacketAt = Date()
-        stopAt = nil
-        asr = nil
-        gate.reset()
-        transcriptText = ""
-        lastLatencyMS = 0
-        lastInsertSucceeded = false
-        lastInsertFailureCode = nil
-        lastFocusLossCopied = false
-        targetPID = nil
-        targetAppName = nil
-        targetBundleID = nil
-        sessionPolish = nil
-        inputTarget = nil
-        if link.canCaptureInputTarget(lastActivation: lastAppActivation),
-           let app = NSWorkspace.shared.frontmostApplication, app.processIdentifier != getpid() {
-            targetPID = app.processIdentifier
-            targetAppName = app.localizedName
-            targetBundleID = app.bundleIdentifier
-        }
-        if let targetPID { inputTarget = InputTarget.capture(pid: targetPID) }
-        targetIsTerminal = inputTarget?.isTerminal ?? false
-        IMicLog.write("mac.session", "start session=\(session) implicit=\(implicit) target=\(targetAppName ?? "-") terminal=\(targetIsTerminal)")
-        IMicLog.write("mac.input", "target pid=\(targetPID ?? -1) streaming=\(inputTarget?.allowsStreaming == true) mode=\(inputTarget?.mode.rawValue ?? "unavailable")")
-        link.send(.state(session: session, phase: "listening"))
-        setStatus(L10n.text("Listening…"))
-        refreshUI()
-        updateStatusBar()
-    }
-
-    /// 请求 iPhone 从 seq 开始补发本会话音频。等待期间忽略后续帧，
-    /// 避免把缺口之后的内容先送进 ASR，造成只能在结果里看到尾段。
-    private func requestAudioNeed(from seq: Int) {
-        guard let session = currentSession, seq >= 0 else { return }
-        waitingForSeq = seq
-        lastAudioNeedAt = Date()
-        audioNeedCount += 1
-        IMicLog.write("mac.session", "audio.need session=\(session) from=\(seq) frames=\(frames) samples=\(samples) attempt=\(audioNeedCount)")
-        if headless { emit("AUDIO_NEED session=\(session) from=\(seq) frames=\(frames)") }
-        link.send(.audioNeed(session: session, from: seq))
-    }
-
-    private func startRecognition(_ session: Int) {
-        guard currentSession == session, asr == nil, gate.isOpen else { return }
-        IMicLog.write("mac.session", "recognition start session=\(session) gateOpen=\(gate.isOpen) frames=\(frames) samples=\(samples)")
-        let recognizer = BailianASR()
-        asr = recognizer
-        recognizer.previewEnabled = true
-        recognizer.onPreview = { [weak self] text in
-            self?.handleASRPreview(text, session: session)
-        }
-        recognizer.onConfirmed = { [weak self] text in
-            self?.handleConfirmedText(text, session: session)
-        }
-        recognizer.onFinal = { [weak self] text, latency in
-            self?.finishSession(session, text: text, latency: latency)
-        }
-        recognizer.onFailure = { [weak self] failure in
-            guard let self, self.currentSession == session else { return }
-            self.showCloudFailure(failure, provider: .bailian, recognition: true)
-        }
-        recognizer.onError = { [weak self, weak recognizer] message in
-            guard let self = self, self.currentSession == session else { return }
-            if self.cloudFailure == nil { self.showCloudFailure(.service, provider: .bailian, recognition: true) }
-            self.abortSession(notifyPhone: true, code: recognizer?.failureCode ?? "asr", message: message)
-        }
-        let hotwords = vocabularyForRecognition
-            ? Vocabulary.hotwords(vocabulary.entries, mode: DeepSeekConfiguration.options.mode) : [:]
-        if headless { emit("VOCABULARY recognition=\(hotwords.count)") }
-        recognizer.onVocabularyRejected = { [weak self] in
-            guard let self else { return }
-            IMicLog.write("mac.asr", "vocabulary rejected; recognized without vocabulary session=\(session)")
-            if self.headless { self.emit("VOCABULARY rejected") }
-            guard !self.headless else { return }
-            MacPreferences.defaults.set(true, forKey: "vocabulary.lastRejected")
-            NotificationCenter.default.post(name: VocabularyStore.didChange, object: nil)
-        }
-        recognizer.start(
-            key: key.stringValue,
-            endpoint: endpoint.stringValue,
-            model: ASRConfiguration.model,
-            vocabulary: hotwords
-        )
-    }
-
-    private func endSession(_ message: LinkMessage) {
-        guard let session = currentSession, message.session == session else {
-            IMicLog.write("mac.session", "end ignored session=\(message.session ?? -1) current=\(currentSession ?? -1)")
-            return
-        }
-        let expectedFrames = message.frames ?? -1
-        let expectedSamples = message.samples ?? -1
-        IMicLog.write("mac.session", "end session=\(session) frames=\(frames)/\(expectedFrames) samples=\(samples)/\(expectedSamples)")
-        if expectedFrames == frames, expectedSamples == samples {
-            completeEnd(message)
-            return
-        }
-        pendingEndMessage = message
-        if expectedFrames > frames {
-            requestAudioNeed(from: frames)
-        } else if expectedFrames < frames {
-            IMicLog.write("mac.session", "end is behind received frames; completing with received audio")
-            pendingEndMessage = nil
-            completeEnd(message)
-        } else {
-            // 帧数一致但样本数不同，说明最后一帧的长度记录有偏差；已有的帧都已收到，
-            // 继续识别，避免重发最后一帧造成序号回退卡死。
-            IMicLog.write("mac.session", "sample count differs at same frame count; completing with received audio")
-            pendingEndMessage = nil
-            completeEnd(message)
+        localPreviewStarted = started
+        if started {
+            IMicLog.write("mac.preview", "local on-device speech armed source=\(source.rawValue) token=\(tokenID)")
         }
     }
 
-    private func completeEnd(_ message: LinkMessage) {
-        guard let session = currentSession, message.session == session else { return }
-        pendingEndMessage = nil
-        if waitingForSeq != nil {
-            IMicLog.write("mac.session", "end with replay still pending session=\(session) waiting=\(waitingForSeq ?? -1)")
-            return
-        }
-        guard gate.isOpen else {
-            cancelPreview()
-            discardUnconfirmedInput()
-            currentSession = nil
-            inputTarget = nil
-            transcriptText = ""
-            gate.reset()
-            link.send(.result(session: session, text: "", latency: 0, pasted: false, target: targetAppName))
-            sendGestureState()
-            setStatus(L10n.text("Recording too short. Ignored."), transient: true)
-            refreshUI()
-            updateStatusBar()
-            presentPendingPairRequestIfNeeded()
-            return
-        }
-        // 先补齐节流队列，保留已输入的文字；最终识别和润色不阻塞实时尾部。
-        previewWork?.cancel()
-        previewWork = nil
-        if !pendingPreview.isEmpty { applyPreview(pendingPreview) }
-        stopAt = Date()
-        IMicLog.write("mac.session", "transcribing session=\(session) frames=\(frames) samples=\(samples)")
-        link.send(.state(session: session, phase: "transcribing"))
-        setStatus(L10n.text("Preparing text…"))
-        if asr == nil { startRecognition(session) }
-        asr?.end()
-        refreshUI()
-        updateStatusBar()
+    private func finishLocalPreview() {
+        localPreviewFallbackWork?.cancel()
+        localPreviewFallbackWork = nil
+        guard localPreviewStarted else { return }
+        localPreviewStarted = false
+        MainActor.assumeIsolated { localSpeechPreview.finish() }
     }
 
-    private func handleASRPreview(_ text: String, session: Int) {
-        guard currentSession == session, !recognitionFinalReceived, !text.isEmpty,
-              !phonePreviewActive else { return }
-        if !asrPreviewActive {
-            cancelPreview()
-            asrPreviewActive = true
-        }
-        handlePreview(text)
-    }
-
-    private func handleConfirmedText(_ text: String, session: Int) {
-        guard currentSession == session, !recognitionFinalReceived else { return }
-        confirmedTranscript = text
-        // A completed cloud sentence is not a live-preview source takeover.
-        // Phone hypotheses continue across pauses until the utterance is finalized.
-        if !phonePreviewActive { handleASRPreview(text, session: session) }
+    private func stopLocalPreview() {
+        localPreviewFallbackWork?.cancel()
+        localPreviewFallbackWork = nil
+        localPreviewStarted = false
+        localPreviewBufferedText = ""
+        MainActor.assumeIsolated { localSpeechPreview.stop() }
     }
 
     private func submitExternalText(_ request: ExternalTextRequest, completion: @escaping (ExternalTextResponse) -> Void) {
@@ -966,7 +876,7 @@ final class AppDelegate: NSObject, NSApplicationDelegate, NSWindowDelegate {
             ))
             return
         }
-        guard currentSession == nil, !inserting, !clearingInput else {
+        guard !voiceCoordinator.isActive, currentSession == nil, !inserting, !clearingInput else {
             IMicLog.write("mac.external", "rejected busy source=\(request.source ?? "-")")
             completion(ExternalTextResponse(
                 ok: false, pasted: false, targetApp: nil,
@@ -983,8 +893,8 @@ final class AppDelegate: NSObject, NSApplicationDelegate, NSWindowDelegate {
         polishTask?.cancel(); polishTask = nil
         polishFinalChoice = PolishFinalChoice()
         recognitionFinalReceived = false
-        asrPreviewActive = false
-        phonePreviewActive = false
+        stopLocalPreview()
+        previewSource = .none
         confirmedTranscript = ""
         committedInputText = ""
         liveInputBlocked = false
@@ -1065,6 +975,8 @@ final class AppDelegate: NSObject, NSApplicationDelegate, NSWindowDelegate {
     private func finishSession(_ session: Int, text: String, latency: Double) {
         guard currentSession == session, !recognitionFinalReceived else { return }
         let raw = text.trimmingCharacters(in: .whitespacesAndNewlines)
+        debugAudioCapture.recordASRResult(raw)
+        if debugAudioCapture.frameCount > 0 { _ = try? debugAudioCapture.writeWAV() }
         // Headless test runs print the raw recognition so vocabulary effects can be told apart from polish.
         if headless { emit("ASR_RAW \(raw)") }
         guard !raw.isEmpty else {
@@ -1073,6 +985,7 @@ final class AppDelegate: NSObject, NSApplicationDelegate, NSWindowDelegate {
         }
         // Freeze what the user already sees. Neither raw ASR nor the polished
         // candidate is presented until the final choice and one visual handoff.
+        stopLocalPreview()
         cancelPreview()
         recognitionFinalReceived = true
         confirmedTranscript = raw
@@ -1168,9 +1081,11 @@ final class AppDelegate: NSObject, NSApplicationDelegate, NSWindowDelegate {
         }
         let clean = text.trimmingCharacters(in: .whitespacesAndNewlines)
         pendingPreview = clean
+        let pureAppend = transcriptText.isEmpty || clean.hasPrefix(transcriptText)
+        let cadence: TimeInterval = pureAppend ? 0.10 : 0.22
         let now = Date()
         let interval = now.timeIntervalSince(lastPreviewApplied)
-        if interval >= 0.22 {
+        if interval >= cadence {
             applyPreview(clean)
         } else if previewWork == nil {
             let work = DispatchWorkItem { [weak self] in
@@ -1179,7 +1094,7 @@ final class AppDelegate: NSObject, NSApplicationDelegate, NSWindowDelegate {
                 self.applyPreview(self.pendingPreview)
             }
             previewWork = work
-            DispatchQueue.main.asyncAfter(deadline: .now() + (0.22 - interval), execute: work)
+            DispatchQueue.main.asyncAfter(deadline: .now() + (cadence - interval), execute: work)
         }
     }
 
@@ -1189,9 +1104,10 @@ final class AppDelegate: NSObject, NSApplicationDelegate, NSWindowDelegate {
             transcriptText = text
             lastPreviewApplied = Date()
             refreshUI()
-            IMicLog.write("mac.preview", "displayed chars=\(text.count)")
+            IMicLog.write("mac.preview", "displayed chars=\(text.count) source=\(previewSource.rawValue)")
         }
-        if automatic.state == .on, !disableInput, inputTarget?.allowsStreaming == true,
+        if automatic.state == .on, !disableInput, inputAllowedAtStart,
+           inputTarget?.allowsStreaming == true,
            !text.isEmpty || !committedInputText.isEmpty {
             requestInput(text)
         }
@@ -1232,18 +1148,10 @@ final class AppDelegate: NSObject, NSApplicationDelegate, NSWindowDelegate {
             setStatus(L10n.text("Active app changed · Text kept"), transient: true)
             return false
         }
-        guard let source = CGEventSource(stateID: .privateState),
-              let down = CGEvent(keyboardEventSource: source, virtualKey: 36, keyDown: true),
-              let up = CGEvent(keyboardEventSource: source, virtualKey: 36, keyDown: false) else {
+        guard postReturnKey(to: pid) else {
             IMicLog.write("mac.input", "voice_send event create failed")
             return false
         }
-        down.setIntegerValueField(.eventSourceUserData, value: InputTarget.keyboardEventTag)
-        up.setIntegerValueField(.eventSourceUserData, value: InputTarget.keyboardEventTag)
-        down.flags = []
-        up.flags = []
-        down.postToPid(pid)
-        up.postToPid(pid)
         IMicLog.write("mac.input", "action=voice_send_return pid=\(pid) app=\(targetAppName ?? "-")")
         setStatus(L10n.text("Return"), transient: true)
         return true
@@ -1305,6 +1213,7 @@ final class AppDelegate: NSObject, NSApplicationDelegate, NSWindowDelegate {
                 pasted: sent,
                 target: target
             ))
+            link.clearActiveSession()
         }
         sendGestureState()
         if headless {
@@ -1429,6 +1338,7 @@ final class AppDelegate: NSObject, NSApplicationDelegate, NSWindowDelegate {
                 message: failureMessage,
                 copied: copiedToClipboard
             ))
+            link.clearActiveSession()
         }
         sendGestureState()
         if headless {
@@ -1464,6 +1374,7 @@ final class AppDelegate: NSObject, NSApplicationDelegate, NSWindowDelegate {
         }
         IMicLog.write("mac.session", "abort session=\(session) notify=\(notifyPhone) frames=\(frames) samples=\(samples) waiting=\(waitingForSeq ?? -1) pendingEnd=\(pendingEndMessage != nil) reason=\(message)")
         let retainedPreview = pendingPreview.isEmpty ? transcriptText : pendingPreview
+        stopLocalPreview()
         cancelPreview()
         discardUnconfirmedInput()
         // On failure keep the latest local transcript available for copying,
@@ -1498,6 +1409,7 @@ final class AppDelegate: NSObject, NSApplicationDelegate, NSWindowDelegate {
         if notifyPhone {
             link.send(.failure(session: session, code: code, message: message))
         }
+        link.clearActiveSession()
         sendGestureState()
         if headless { emit("FAILURE \(message)") }
         setStatus(message)
@@ -1508,28 +1420,12 @@ final class AppDelegate: NSObject, NSApplicationDelegate, NSWindowDelegate {
 
     private func tick() {
         if !headless { refreshInputPermission() }
-        guard let session = currentSession else { return }
-        if let waiting = waitingForSeq {
-            let sinceRequest = Date().timeIntervalSince(lastAudioNeedAt)
-            if sinceRequest > 0.8 {
-                requestAudioNeed(from: waiting)
+        if voiceCoordinator.isActive {
+            voiceCoordinator.tick()
+            if voiceCoordinator.activeStopAt == nil {
+                elapsedLabel.stringValue = String(format: "%.1f s", locale: L10n.locale, Double(voiceCoordinator.activeSamples) / 16000)
             }
-            if Date().timeIntervalSince(lastPacketAt) > 12 {
-                abortSession(notifyPhone: true, code: "audio_resend_timeout", message: L10n.text("Audio resend timed out. This input was canceled."))
-            }
-            elapsedLabel.stringValue = String(format: "%.1f s", locale: L10n.locale, Double(samples) / 16000)
-            return
         }
-        if stopAt == nil {
-            if Date().timeIntervalSince(lastPacketAt) > 6 {
-                abortSession(notifyPhone: true, code: "audio_transfer_timeout", message: L10n.text("Audio transfer timed out. This input was canceled."))
-            } else {
-                elapsedLabel.stringValue = String(format: "%.1f s", locale: L10n.locale, Double(samples) / 16000)
-            }
-        } else if let deadline = asr?.completionDeadline, Date() > deadline {
-            abortSession(notifyPhone: true, code: "recognition_timeout", message: L10n.text("Timed out waiting for recognition"))
-        }
-        _ = session
     }
 
     // MARK: - Insertion
@@ -2103,6 +1999,184 @@ final class AppDelegate: NSObject, NSApplicationDelegate, NSWindowDelegate {
         textHistoryWindow?.present()
     }
 
+    @objc func showHardwareUSBWizard() {
+        guard !headless else { return }
+        if hardwareUSBWizard == nil {
+            hardwareUSBWizard = HardwareUSBWizardController(app: self)
+        }
+        hardwareUSBWizard?.present()
+    }
+
+    @objc func showDebugPlayground() {
+        if debugPlayground == nil { debugPlayground = DebugPlaygroundWindowController(app: self) }
+        DockPresence.willShowWindow()
+        debugPlayground?.show()
+    }
+
+    @objc func toggleMacDirectRecording() {
+        let enabled = macDirectCheck.state == .on
+        MacDirectMicConfig.setEnabled(enabled)
+        IMicLog.write("mac.settings", "macDirectRecording=\(enabled)")
+        settingsCoordinator?.refreshDevicesAndInputs()
+        refreshUI()
+    }
+
+    func installHardwareUSBHandlers() {
+        hardwareUSB.onStateChange = { [weak self] _ in
+            self?.hardwareUSBWizard?.refresh()
+            self?.refreshUI()
+        }
+        hardwareUSB.onSerialDeviceChanged = { [weak self] device in
+            guard let self else { return }
+            if let device {
+                self.hardwareKeyStore.recordUSBDetected(serialNumber: device.serialNumber)
+            } else {
+                self.hardwareKeyStore.recordUSBDisconnected()
+            }
+            self.hardwareUSBWizard?.refresh()
+            self.refreshUI()
+        }
+        hardwareUSB.onDeviceInfo = { [weak self] info, serial in
+            guard let self else { return }
+            let charging = info.usbPowered == true
+                || info.chargingState == "charging_est"
+                || info.chargingState == "full_est"
+            self.hardwareKeyStore.updateLiveTelemetry(
+                batteryPercent: info.batteryPct,
+                isCharging: charging,
+                activeSlot: info.hostSlot,
+                pairedSlotsMask: info.pairedSlots,
+                slotMacIDs: info.slots,
+                currentMacID: self.store.macID,
+                currentMacName: self.store.macName,
+                firmwareVersion: info.fwVersion,
+                serialNumber: serial
+            )
+            self.hardwareUSBWizard?.refresh()
+            self.refreshUI()
+        }
+        hardwareUSB.onProvisionSent = { [weak self] slot, serial in
+            guard let self else { return }
+            self.hardwareKeyStore.recordUSBProvision(
+                slot: slot,
+                macID: self.store.macID,
+                macName: self.store.macName,
+                serialNumber: serial
+            )
+            self.hardwareUSBWizard?.refresh()
+            self.refreshUI()
+        }
+        hardwareUSB.onFirmwareFlashed = { [weak self] version in
+            self?.hardwareKeyStore.recordFirmwareUpdated(version: version)
+            self?.hardwareUSBWizard?.refresh()
+            self?.refreshUI()
+        }
+    }
+
+    func syncHardwareKeyTelemetryFromLink() {
+        let peers = link.debugSnapshot().peers
+        if let keyPeer = peers.first(where: {
+            $0.deviceType == "voxchord_key"
+                || ($0.name == "VoxChord Key" && $0.deviceID.lowercased().hasPrefix("88902f54-466b-4800-"))
+        }) {
+            let t = keyPeer.telemetry
+            let charging: Bool? = {
+                if let state = t.chargingState {
+                    return state == "charging_est" || state == "full_est"
+                }
+                return t.usbPowered
+            }()
+            hardwareKeyStore.updateLiveTelemetry(
+                hotLinked: true,
+                recording: voiceCoordinator.activeSource == .voxchordKey,
+                batteryPercent: t.batteryPct,
+                isCharging: charging,
+                activeSlot: t.hostSlot,
+                pairedSlotsMask: t.pairedSlots,
+                currentMacID: store.macID,
+                currentMacName: store.macName,
+                firmwareVersion: t.fwVersion
+            )
+        } else if hardwareKeyStore.snapshot.linkState == .hotLinked || hardwareKeyStore.snapshot.linkState == .recording {
+            hardwareKeyStore.updateLiveTelemetry(hotLinked: false, recording: false)
+        }
+        refreshUI()
+        updateStatusBar()
+    }
+
+    /// Unified snapshot of all three first-class sources (VoxChord Key, iPhone, Mac Mic).
+    func currentThreeSourceSnapshot() -> ThreeSourceSnapshot {
+        var keySnap = hardwareKeyStore.snapshot
+        if hardwareUSB.detectedSerialDevice != nil || hardwareUSB.detectedBootloaderVolume != nil {
+            if keySnap.linkState == .unpaired {
+                keySnap.linkState = .usbConnected
+            }
+            keySnap.isCharging = true
+        }
+        if activeRecordingSource == .voxchordKey && currentSession != nil {
+            keySnap.linkState = .recording
+        }
+
+        let peers = link.debugSnapshot().peers
+        let livePhone = peers.first {
+            $0.deviceType != "voxchord_key"
+                && !($0.name == "VoxChord Key" && $0.deviceID.lowercased().hasPrefix("88902f54-466b-4800-"))
+        }
+        let phoneName: String?
+        let phoneTransport: IPhoneTransport
+        if let livePhone {
+            phoneName = livePhone.name
+            phoneTransport = livePhone.transport == "BLE" ? .ble : .wifi
+        } else if let name = connectedName, link.connectedDeviceType != "voxchord_key" {
+            phoneName = name
+            phoneTransport = .wifi
+        } else {
+            phoneName = nil
+            phoneTransport = .none
+        }
+        let pairedPhones = store.devices.filter {
+            $0.name != "VoxChord Key" && !$0.id.lowercased().hasPrefix("88902f54-466b-4800-")
+        }.count
+        let phoneSnap = IPhoneSourceSnapshot(
+            connectedName: phoneName,
+            transport: phoneTransport,
+            pairedCount: pairedPhones,
+            isRecording: activeRecordingSource == .iphone && currentSession != nil
+        )
+
+        let micPermission: AVAuthorizationStatus = preview != nil ? .authorized : MacDirectMicConfig.microphoneAuthorizationStatus()
+        let macSnap = MacMicSourceSnapshot(
+            enabled: MacDirectMicConfig.isEnabled(),
+            permission: micPermission,
+            hotkey: MacDirectMicConfig.hotkey(),
+            triggerMode: MacDirectMicConfig.triggerMode(),
+            microphoneName: preview != nil ? L10n.text("System Default") : MacDirectMicConfig.selectedMicrophoneName(),
+            isRecording: activeRecordingSource == .macMic && currentSession != nil
+        )
+
+        return ThreeSourceSnapshot(
+            key: keySnap,
+            iphone: phoneSnap,
+            macMic: macSnap,
+            activeSource: currentSession != nil ? activeRecordingSource : nil,
+            lastSource: lastRecordingSource
+        )
+    }
+
+    func defaultIdleStatusText() -> String {
+        if key.stringValue.isEmpty {
+            return L10n.text("Configure your Model Studio API Key first##b5e24567")
+        }
+        let sources = currentThreeSourceSnapshot()
+        if let name = connectedName {
+            return L10n.text("Connected to %@", L10n.argument(name))
+        }
+        if sources.anyReady {
+            return L10n.text("Ready · %@/3 sources", L10n.argument(sources.readyCount))
+        }
+        return L10n.text("No input source ready")
+    }
+
     @objc func showSettings() {
         refreshInputPermission()
         rebuildPairedList()
@@ -2327,8 +2401,17 @@ final class AppDelegate: NSObject, NSApplicationDelegate, NSWindowDelegate {
     }
 
     private func performQuit() {
+        hotkeyMonitor.stop()
+        localMic.stop(flushTail: false)
+        stopLocalPreview()
+        voiceHUD.hide()
+        voiceCoordinator.abortActiveSession(
+            notifySource: false,
+            reason: .captureFailed(code: "quit", message: L10n.text("This input was canceled"))
+        )
         asr?.cancel()
         link.stop()
+        hardwareUSB.stop()
         bleBridge?.stop()
         externalTextBridge?.stop()
         NSApp.terminate(nil)
@@ -2346,10 +2429,8 @@ final class AppDelegate: NSObject, NSApplicationDelegate, NSWindowDelegate {
                 guard let self = self else { return }
                 if self.pairingRequested, self.currentSession == nil {
                     self.setStatus(L10n.text("Enter the pairing code on your iPhone"))
-                } else if let name = self.connectedName {
-                    self.setStatus(L10n.text("Connected to %@", L10n.argument(name)))
                 } else {
-                    self.setStatus(L10n.text("Waiting for your iPhone"))
+                    self.setStatus(self.defaultIdleStatusText())
                 }
             }
             statusResetWork = work
@@ -2385,11 +2466,13 @@ final class AppDelegate: NSObject, NSApplicationDelegate, NSWindowDelegate {
             pairHint.stringValue = L10n.text("Enter this pairing code on your iPhone##preview")
         case "paired-waiting":
             try? store.trust(deviceID: UUID().uuidString, name: "iPhone 17 Pro", token: Data(repeating: 0x42, count: 32))
-            setStatus(L10n.text("Waiting for your iPhone"))
+            setStatus(defaultIdleStatusText())
         case "ready":
+            hardwareKeyStore.updateLiveTelemetry(hotLinked: true, batteryPercent: 86, isCharging: false, activeSlot: 1, firmwareVersion: "0.3.0", serialNumber: "VK-B-0042")
             setStatus(L10n.text("Connected to iPhone 17 Pro"))
         case "listening":
             setStatus(L10n.text("Listening…"))
+            activeRecordingSource = .iphone
             currentSession = 1
             samples = 12_800
             frames = 40
@@ -2398,30 +2481,60 @@ final class AppDelegate: NSObject, NSApplicationDelegate, NSWindowDelegate {
             elapsedLabel.stringValue = "0.8 s"
         case "processing":
             setStatus(L10n.text("Preparing text…"))
+            activeRecordingSource = .iphone
             currentSession = 1
             stopAt = Date()
             samples = 22_400
         case "result":
             setStatus(L10n.text("Typed · Craft"))
+            lastRecordingSource = .iphone
             transcriptText = L10n.text("Turn today's discussion about interaction details into a one-page brief. Keep the rhythm of hold to speak, release to type.##b37bdbc1")
             lastInsertSucceeded = true
             samples = 51_200
         case let name where name.hasPrefix("setup"):
             previewSetup = previewSetupSnapshot(name)
-            setStatus(L10n.text("Waiting for your iPhone"))
+            setStatus(defaultIdleStatusText())
         case "permission":
             setStatus(L10n.text("Text kept · Allow automatic typing"))
             transcriptText = L10n.text("Recognition is complete. Copy the text to use it now.")
             automatic.state = .on
+        case "usb-wizard":
+            hardwareUSB.setPreviewState(.serialReady(USBSerialKeyDevice(
+                calloutPath: "/dev/cu.usbmodemVOXKEY01",
+                serialNumber: "VK-B-0042",
+                productName: "VoxChord Key B",
+                vendorID: HardwareUSBProtocol.keyVendorID,
+                productID: HardwareUSBProtocol.keyProductID
+            )))
+            setStatus(defaultIdleStatusText())
+        case "hud-listening":
+            voiceHUD.showListening(source: .macBuiltIn)
+            voiceHUD.updateLevel(0.62)
+            setStatus(L10n.text("Listening…"))
+        case "hud-polishing":
+            voiceHUD.showPolishing(source: .voxchordKey)
+            setStatus(L10n.text("Polishing…"))
+        case "hud-done":
+            voiceHUD.showDone(source: .iphone, pasted: true, autoHideDelay: 30)
+            setStatus(L10n.text("Typed"))
+        case "hud-sent":
+            voiceHUD.showSent(source: .voxchordKey, autoHideDelay: 30)
+            setStatus(L10n.text("Return"))
+        case "hud-busy":
+            voiceHUD.showBusy(activeSource: .iphone, requestedSource: .macBuiltIn, autoDismissDelay: 30)
+            setStatus(VoiceStrings.text("Other device is recording"))
         default:
-            setStatus(L10n.text("Waiting for your iPhone"))
+            setStatus(defaultIdleStatusText())
         }
         store.overrideCode("482916")
         refreshUI()
         updateStatusBar()
         show()
+        if preview == "usb-wizard" { showHardwareUSBWizard() }
         if preview == "settings" || preview.hasPrefix("settings-") {
-            if let pane = SettingsPane(rawValue: String(preview.dropFirst("settings-".count))) { settingsCoordinator?.select(pane) }
+            let rawPane = String(preview.dropFirst("settings-".count))
+            let mapped = rawPane == "iphone" ? "devices" : rawPane
+            if let pane = SettingsPane(rawValue: mapped) { settingsCoordinator?.select(pane) }
             showSettings()
         }
         if preview == "history" { showTextHistory() }
@@ -2509,7 +2622,7 @@ extension AppDelegate: SetupWizardHost {
 
     private func keyChanged() {
         updateKeySource()
-        if connectedName == nil { setStatus(L10n.text("Waiting for your iPhone")) }
+        if connectedName == nil { setStatus(defaultIdleStatusText()) }
         refreshUI()
     }
 
@@ -2537,6 +2650,669 @@ extension AppDelegate: SetupWizardHost {
     @objc func openBailianConsole() {
         guard preview == nil else { return }
         NSWorkspace.shared.open(SetupLinks.bailianKeys)
+    }
+}
+
+// MARK: - 3-Source Voice Engine
+
+private final class AppDelegatePolishVisualEngine: VoicePolishVisualEngine {
+    weak var app: AppDelegate?
+    init(app: AppDelegate) { self.app = app }
+
+    func beginSession() {
+        app?.polishEffect.beginSession()
+    }
+
+    func prepareForDelivery(
+        sessionID: Int,
+        committedText: String,
+        allowed: @escaping () -> Bool,
+        interrupted: @escaping () -> Void
+    ) {
+        guard let app, !app.headless, app.automatic.state == .on, !disableInput,
+              let target = app.inputTarget, target.allowsStreaming, let pid = app.targetPID else {
+            return
+        }
+        app.polishEffect.prepare(
+            pid: pid,
+            element: target.visualElement,
+            text: committedText,
+            allowed: { [weak app, weak target] in
+                guard let app, let target else { return false }
+                return allowed()
+                    && app.inputTarget === target
+                    && !app.liveInputBlocked
+                    && target.permitsVisualEffect
+            },
+            interrupted: interrupted
+        )
+    }
+
+    func deliverAfterSweep(_ action: @escaping () -> Void) {
+        guard let app else { action(); return }
+        app.polishEffect.deliverAfterSweep(action)
+    }
+
+    func finishDelivery(succeeded: Bool, finalText: String, verified: Bool) {
+        app?.polishEffect.finishDelivery(succeeded: succeeded, finalText: finalText, verified: verified)
+    }
+
+    func cancel() {
+        app?.polishEffect.cancel()
+    }
+}
+
+private final class AppDelegateInputDeliveryEngine: VoiceInputDeliveryEngine {
+    weak var app: AppDelegate?
+    init(app: AppDelegate) { self.app = app }
+
+    var committedInputText: String { app?.committedInputText ?? "" }
+    var targetAppName: String? { app?.targetAppName }
+    var targetBundleID: String? { app?.targetBundleID }
+    var allowsStreamingPreview: Bool {
+        guard let app else { return false }
+        return app.automatic.state == .on && !disableInput && app.inputTarget?.allowsStreaming == true
+    }
+
+    func captureTarget(source: VoiceSource, canCaptureTarget: Bool) {
+        app?.voiceCaptureTarget(source: source, canCaptureTarget: canCaptureTarget)
+    }
+
+    func deliverLivePreview(_ text: String) {
+        app?.voiceDeliverLivePreview(text)
+    }
+
+    func cancelPendingInputWork() {
+        app?.voiceCancelPendingInputWork()
+    }
+
+    func discardUnconfirmedInput(confirmedTranscript: String) {
+        app?.voiceDiscardUnconfirmedInput(confirmedTranscript: confirmedTranscript)
+    }
+
+    func deliverVoiceSendReturn(completion: @escaping (Bool, String?) -> Void) {
+        guard let app else { completion(false, nil); return }
+        app.voiceDeliverSendReturn(completion: completion)
+    }
+
+    func deliverFinalText(_ text: String, completion: @escaping (VoiceDeliveryOutcome) -> Void) {
+        guard let app else {
+            completion(VoiceDeliveryOutcome(
+                pasted: false, targetAppName: nil, targetBundleID: nil,
+                failureCode: "unavailable", failureMessage: nil, copiedToClipboard: false, verified: false
+            ))
+            return
+        }
+        app.voiceDeliverFinalText(text, completion: completion)
+    }
+
+    func markLiveInputBlocked() {
+        app?.liveInputBlocked = true
+    }
+
+    func releaseTarget() {
+        app?.voiceReleaseTarget()
+    }
+}
+
+extension AppDelegate {
+    private static func uiSource(for source: VoiceSource) -> VoiceInputSource {
+        switch source {
+        case .voxchordKey: return .voxchordKey
+        case .iphone: return .iphone
+        case .macBuiltIn: return .macMic
+        }
+    }
+
+    func makeVoiceCoordinator() -> VoiceSessionCoordinator {
+        let visual = AppDelegatePolishVisualEngine(app: self)
+        let delivery = AppDelegateInputDeliveryEngine(app: self)
+        let polish = DeepSeekVoicePolishEngine()
+        let coordinator = VoiceSessionCoordinator(
+            configProvider: { [weak self] in
+                guard let self else {
+                    return VoiceSessionConfiguration(
+                        apiKey: "",
+                        polish: VoicePolishRequestConfig(
+                            enabled: false, provider: .bailian, key: "", model: "", endpoint: "",
+                            options: PolishOptions(), glossary: [], hardDeadlineSeconds: 15
+                        )
+                    )
+                }
+                let options = DeepSeekConfiguration.options
+                let provider = DeepSeekConfiguration.provider
+                let polishKey = PolishCredentials.load(for: provider)
+                let hotwords = self.vocabularyForRecognition
+                    ? Vocabulary.hotwords(self.vocabulary.entries, mode: options.mode)
+                    : [:]
+                if self.headless { self.emit("VOCABULARY recognition=\(hotwords.count)") }
+                let glossary = self.vocabularyForPolish
+                    ? Vocabulary.glossary(self.vocabulary.entries, mode: options.mode)
+                    : []
+                let polishConfig = VoicePolishRequestConfig(
+                    enabled: DeepSeekConfiguration.enabled,
+                    provider: provider,
+                    key: polishKey,
+                    model: DeepSeekConfiguration.modelName(for: provider),
+                    endpoint: DeepSeekConfiguration.endpoint(for: provider),
+                    options: options,
+                    glossary: glossary,
+                    hardDeadlineSeconds: DeepSeekClient.hardDeadline(for: String(repeating: "a", count: 400), options: options)
+                )
+                return VoiceSessionConfiguration(
+                    apiKey: self.key.stringValue,
+                    asrEndpoint: self.endpoint.stringValue,
+                    asrModel: ASRConfiguration.model,
+                    recognitionHotwords: hotwords,
+                    livePreviewEnabled: self.livePreviewEnabled,
+                    voiceSendCommandEnabled: self.voiceSendCommandEnabled,
+                    polish: polishConfig
+                )
+            },
+            asrFactory: { BailianVoiceASRSession() },
+            polishEngine: polish,
+            visualEngine: visual,
+            deliveryEngine: delivery,
+            historyStoreProvider: { [weak self] in self?.textHistory }
+        )
+        coordinator.isClearingInput = { [weak self] in self?.clearingInput == true }
+        coordinator.isExternalTextBusy = { [weak self] in self?.externalSessionActive == true }
+        return coordinator
+    }
+
+    func configureVoiceEngine(enableLocalHotkey: Bool) {
+        guard !voiceEngineConfigured else { return }
+        voiceEngineConfigured = true
+
+        voiceCoordinator.registerAdapter(localMic)
+        installConfigObservers()
+
+        voiceCoordinator.onPhaseChanged = { [weak self] phase, source in
+            guard let self else { return }
+            switch phase {
+            case .listening(let src):
+                let tokenID = self.voiceCoordinator.activeToken?.id ?? 0
+                self.currentSession = tokenID
+                self.stopAt = nil
+                self.recognitionFinalReceived = false
+                self.pairPanelVisible = false
+                self.pairingRequested = false
+                self.pendingPairPresentation = false
+                self.clearCloudFailure()
+                self.transcriptText = ""
+                self.lastLatencyMS = 0
+                self.lastInsertSucceeded = false
+                self.lastInsertFailureCode = nil
+                self.lastFocusLossCopied = false
+                self.frames = 0
+                self.samples = 0
+                let mapped = Self.uiSource(for: src)
+                self.activeRecordingSource = mapped
+                self.lastRecordingSource = mapped
+                if src == .voxchordKey {
+                    self.hardwareKeyStore.updateLiveTelemetry(recording: true)
+                }
+                self.debugAudioCapture.begin(session: tokenID, source: src.displayName)
+                if src == .voxchordKey || src == .macBuiltIn {
+                    self.startLocalPreview(source: src, tokenID: tokenID)
+                }
+                self.sendGestureState()
+                self.voiceHUD.showListening(source: src)
+                self.setStatus(L10n.text("Listening…"))
+                self.refreshUI()
+                self.updateStatusBar()
+
+            case .transcribing(let src):
+                self.finishLocalPreview()
+                self.stopAt = self.voiceCoordinator.activeStopAt ?? Date()
+                if let ext = self.voiceCoordinator.activeToken?.externalSessionID {
+                    self.link.send(.state(session: ext, phase: "transcribing"))
+                }
+                self.voiceHUD.showPolishing(source: src)
+                self.setStatus(L10n.text("Preparing text…"))
+                self.refreshUI()
+                self.updateStatusBar()
+
+            case .polishing(let src):
+                self.stopLocalPreview()
+                self.recognitionFinalReceived = true
+                self.voiceHUD.showPolishing(source: src)
+                self.setStatus(L10n.text("Polishing…"))
+                self.refreshUI()
+                self.updateStatusBar()
+
+            case .delivering:
+                self.stopLocalPreview()
+                self.recognitionFinalReceived = true
+                if !self.headless { self.setStatus(L10n.text("Finishing typing…")) }
+
+            case .idle:
+                self.stopLocalPreview()
+                let wasKey = self.activeRecordingSource == .voxchordKey
+                self.activeRecordingSource = nil
+                self.currentSession = nil
+                self.stopAt = nil
+                self.inserting = false
+                self.link.clearActiveSession()
+                if wasKey {
+                    self.syncHardwareKeyTelemetryFromLink()
+                }
+                self.sendGestureState()
+                self.refreshUI()
+                self.updateStatusBar()
+                self.presentPendingPairRequestIfNeeded()
+            }
+            _ = source
+        }
+
+        voiceCoordinator.onAudioLevel = { [weak self] _, level, elapsed, totalSamples in
+            guard let self else { return }
+            self.samples = totalSamples
+            self.frames = self.voiceCoordinator.activeFrames
+            self.meter.doubleValue = level
+            if self.stopAt == nil {
+                self.elapsedLabel.stringValue = String(format: "%.1f s", locale: L10n.locale, elapsed)
+            }
+            self.voiceHUD.updateLevel(level)
+        }
+
+        voiceCoordinator.onTranscriptChanged = { [weak self] text, _ in
+            guard let self else { return }
+            if self.transcriptText != text {
+                self.transcriptText = text
+                self.refreshUI()
+            }
+        }
+
+        voiceCoordinator.onSourceRejected = { [weak self] reason, externalSessionID in
+            guard let self else { return }
+            switch reason {
+            case .sourceBusy(let activeSource, let requestedSource):
+                self.voiceHUD.showBusy(activeSource: activeSource, requestedSource: requestedSource)
+                if requestedSource == .macBuiltIn {
+                    self.hotkeyMonitor.resetActiveSession()
+                }
+                if let ext = externalSessionID {
+                    self.link.send(.failure(session: ext, code: reason.code, message: reason.localizedMessage))
+                }
+            case .missingAPIKey:
+                if let ext = externalSessionID {
+                    self.link.send(.failure(session: ext, code: reason.code, message: reason.localizedMessage))
+                }
+                self.hotkeyMonitor.resetActiveSession()
+                self.showSetup(at: .key)
+            default:
+                if let ext = externalSessionID {
+                    self.link.send(.failure(session: ext, code: reason.code, message: reason.localizedMessage))
+                }
+                self.hotkeyMonitor.resetActiveSession()
+            }
+        }
+
+        voiceCoordinator.onSessionCompleted = { [weak self] summary in
+            guard let self else { return }
+            if summary.token.source == .macBuiltIn {
+                self.hotkeyMonitor.resetActiveSession()
+            }
+            self.transcriptText = summary.finalText
+            self.lastLatencyMS = summary.latencyMS
+            self.lastInsertSucceeded = summary.pasted
+            self.polishFallback = summary.polishFallback
+            self.polishFallbackIsCommand = summary.polishFallbackIsCommand
+            self.refreshCloudFailure()
+
+            if summary.isShortClip {
+                self.voiceHUD.handleSessionCleared()
+                if let ext = summary.token.externalSessionID {
+                    self.link.send(.result(
+                        session: ext, text: "", latency: 0, pasted: false, target: summary.targetAppName
+                    ))
+                }
+                self.setStatus(L10n.text("Recording too short. Ignored."), transient: true)
+            } else if summary.isVoiceSendCommand {
+                if summary.pasted {
+                    self.voiceHUD.showSent(source: summary.token.source)
+                } else {
+                    self.voiceHUD.showDone(source: summary.token.source, pasted: false)
+                }
+                if let ext = summary.token.externalSessionID {
+                    self.link.send(.result(
+                        session: ext, text: "", latency: summary.latencyMS,
+                        pasted: summary.pasted, target: summary.targetAppName
+                    ))
+                }
+                if self.headless {
+                    self.emit("RESULT_BEGIN")
+                    self.emit("")
+                    self.emit("RESULT_END latency_ms=\(Int(summary.latencyMS)) pasted=\(summary.pasted)")
+                }
+            } else {
+                if !summary.finalText.isEmpty {
+                    self.voiceHUD.showDone(source: summary.token.source, pasted: summary.pasted)
+                } else {
+                    self.voiceHUD.handleSessionCleared()
+                }
+                if let ext = summary.token.externalSessionID {
+                    self.link.send(.result(
+                        session: ext,
+                        text: summary.finalText,
+                        latency: summary.latencyMS,
+                        pasted: summary.pasted,
+                        target: summary.targetAppName,
+                        code: summary.failureCode,
+                        message: summary.failureMessage,
+                        copied: summary.copiedToClipboard
+                    ))
+                }
+                if self.headless {
+                    self.emit("RESULT_BEGIN")
+                    self.emit(summary.finalText)
+                    self.emit("RESULT_END latency_ms=\(Int(summary.latencyMS)) pasted=\(summary.pasted)")
+                }
+            }
+            self.refreshUI()
+            self.updateStatusBar()
+        }
+
+        voiceCoordinator.onSessionAborted = { [weak self] token, reason, notifySource, recoveredText in
+            guard let self else { return }
+            self.stopLocalPreview()
+            if token.source == .macBuiltIn {
+                self.hotkeyMonitor.resetActiveSession()
+            }
+            self.voiceHUD.handleSessionCleared()
+            self.transcriptText = recoveredText
+            self.meter.doubleValue = 0
+            if notifySource, let ext = token.externalSessionID {
+                self.link.send(.failure(session: ext, code: reason.code, message: reason.localizedMessage))
+            }
+            if self.headless { self.emit("FAILURE \(reason.localizedMessage)") }
+            self.setStatus(reason.localizedMessage, transient: reason.code == "cancelled")
+            self.refreshUI()
+            self.updateStatusBar()
+        }
+
+        voiceCoordinator.onAudioNeed = { [weak self] token, fromSeq in
+            guard let self, let ext = token.externalSessionID else { return }
+            if self.headless {
+                self.emit("AUDIO_NEED session=\(ext) from=\(fromSeq) frames=\(self.voiceCoordinator.activeFrames)")
+            }
+            self.link.send(.audioNeed(session: ext, from: fromSeq))
+        }
+
+        voiceCoordinator.onCloudFailure = { [weak self] failure, provider, isRecognition in
+            guard let self else { return }
+            if isRecognition && self.cloudFailure != nil { return }
+            self.showCloudFailure(failure, provider: provider, recognition: isRecognition)
+        }
+
+        voiceCoordinator.onPolishConfigError = { [weak self] description in
+            self?.settingsCoordinator?.showServiceError(description)
+        }
+
+        voiceCoordinator.onVocabularyRejected = { [weak self] in
+            guard let self else { return }
+            if self.headless { self.emit("VOCABULARY rejected"); return }
+            MacPreferences.defaults.set(true, forKey: "vocabulary.lastRejected")
+            NotificationCenter.default.post(name: VocabularyStore.didChange, object: nil)
+        }
+
+        voiceCoordinator.onRawASR = { [weak self] raw in
+            if self?.headless == true { self?.emit("ASR_RAW \(raw)") }
+        }
+
+        localMic.onPCMFrame = { [weak self] token, pcm in
+            guard let self else { return }
+            self.debugAudioCapture.append(pcm: pcm)
+            if self.localPreviewStarted, self.voiceCoordinator.activeSource == .macBuiltIn {
+                self.localSpeechPreview.append(pcm16le: pcm)
+            }
+            self.voiceCoordinator.appendPCM(pcm, token: token)
+        }
+
+        localMic.onCaptureError = { [weak self] token, error in
+            guard let self else { return }
+            self.hotkeyMonitor.resetActiveSession()
+            self.voiceCoordinator.abortActiveSession(
+                for: token.source,
+                notifySource: false,
+                reason: .captureFailed(code: error.code, message: error.localizedMessage)
+            )
+        }
+
+        localMic.onForceStopped = { [weak self] _ in
+            self?.hotkeyMonitor.resetActiveSession()
+        }
+
+        if enableLocalHotkey {
+            hotkeyMonitor.config = MacDirectMicConfig.makeHotkeyConfig()
+            hotkeyMonitor.onAction = { [weak self] action in
+                self?.handleLocalHotkeyAction(action)
+            }
+            hotkeyMonitor.start()
+        }
+    }
+
+    private func installConfigObservers() {
+        guard configObservers.isEmpty else { return }
+        let center = NotificationCenter.default
+        let cfgObs = center.addObserver(forName: MacDirectMicConfig.didChangeNotification, object: nil, queue: .main) { [weak self] _ in
+            guard let self else { return }
+            self.hotkeyMonitor.config = MacDirectMicConfig.makeHotkeyConfig()
+            self.settingsCoordinator?.refreshDevicesAndInputs()
+            self.refreshUI()
+            self.updateStatusBar()
+        }
+        let devObs = center.addObserver(forName: LocalMicCapture.devicesDidChangeNotification, object: nil, queue: .main) { [weak self] _ in
+            guard let self else { return }
+            self.settingsCoordinator?.refreshDevicesAndInputs()
+            self.refreshUI()
+            self.updateStatusBar()
+        }
+        configObservers = [cfgObs, devObs]
+    }
+
+    private func removeConfigObservers() {
+        let center = NotificationCenter.default
+        for observer in configObservers { center.removeObserver(observer) }
+        configObservers.removeAll()
+    }
+
+    func handleLocalHotkeyAction(_ action: GlobalHotkeyAction) {
+        switch action {
+        case .none:
+            break
+        case .startRecording:
+            guard MacDirectMicConfig.isEnabled() else {
+                hotkeyMonitor.resetActiveSession()
+                return
+            }
+            if activeTextDelivery != nil, !voiceCoordinator.isActive {
+                rejectActiveTextDeliveryIfNeeded(
+                    code: "cancelled",
+                    message: L10n.text("Resend was canceled on your Mac. Text is still held on the string.")
+                )
+            }
+            let result = voiceCoordinator.beginSession(
+                source: .macBuiltIn,
+                externalSessionID: nil,
+                canCaptureTarget: true
+            )
+            switch result {
+            case .started(let token):
+                switch localMic.start(token: token) {
+                case .success:
+                    break
+                case .failure(let error):
+                    hotkeyMonitor.resetActiveSession()
+                    voiceCoordinator.abortActiveSession(
+                        for: .macBuiltIn,
+                        notifySource: false,
+                        reason: .captureFailed(code: error.code, message: error.localizedMessage)
+                    )
+                }
+            case .alreadyActive:
+                break
+            case .rejected:
+                hotkeyMonitor.resetActiveSession()
+            }
+
+        case .stopRecording:
+            localMic.stop(flushTail: true)
+            voiceCoordinator.endSession(for: .macBuiltIn)
+
+        case .cancelRecording:
+            localMic.stop(flushTail: false)
+            voiceCoordinator.cancelSession(
+                for: .macBuiltIn,
+                notifySource: false,
+                message: L10n.text("This input was canceled")
+            )
+        }
+    }
+
+    // MARK: - VoiceInputDeliveryEngine Helpers
+
+    func voiceCaptureTarget(source: VoiceSource, canCaptureTarget: Bool) {
+        committedInputText = ""
+        liveInputBlocked = false
+        inputMismatchSince = nil
+        inserting = false
+        targetPID = nil
+        targetAppName = nil
+        targetBundleID = nil
+        inputTarget = nil
+        targetIsTerminal = false
+        if canCaptureTarget,
+           let app = NSWorkspace.shared.frontmostApplication,
+           app.processIdentifier != getpid() {
+            targetPID = app.processIdentifier
+            targetAppName = app.localizedName
+            targetBundleID = app.bundleIdentifier
+        }
+        if let targetPID { inputTarget = InputTarget.capture(pid: targetPID) }
+        targetIsTerminal = inputTarget?.isTerminal ?? false
+        IMicLog.write(
+            "mac.input",
+            "source=\(source.rawValue) target=\(targetAppName ?? "-") pid=\(targetPID ?? -1) streaming=\(inputTarget?.allowsStreaming == true) mode=\(inputTarget?.mode.rawValue ?? "unavailable")"
+        )
+    }
+
+    func voiceDeliverLivePreview(_ text: String) {
+        requestInput(text)
+    }
+
+    func voiceCancelPendingInputWork() {
+        cancelInputWork()
+    }
+
+    func voiceDiscardUnconfirmedInput(confirmedTranscript: String) {
+        guard !recognitionFinalReceived, !committedInputText.isEmpty,
+              committedInputText != confirmedTranscript,
+              automatic.state == .on, !disableInput,
+              inputTarget?.allowsStreaming == true else { return }
+        _ = insert(confirmedTranscript)
+    }
+
+    func voiceDeliverSendReturn(completion: @escaping (Bool, String?) -> Void) {
+        if !committedInputText.isEmpty, automatic.state == .on, !disableInput {
+            if !inserting {
+                inputMismatchSince = nil
+                inserting = true
+            }
+            guard insert("") != nil else {
+                scheduleInput { [weak self] in
+                    self?.voiceDeliverSendReturn(completion: completion)
+                }
+                return
+            }
+        }
+        let target = targetAppName
+        let sent = deliverVoiceSendReturn()
+        inserting = false
+        completion(sent, target)
+    }
+
+    func voiceDeliverFinalText(_ clean: String, completion: @escaping (VoiceDeliveryOutcome) -> Void) {
+        let target = targetAppName
+        let bundle = targetBundleID
+        let verified = inputTarget?.requiresConfirmation == true
+        var pasted = false
+        var failureCode: String?
+        var failureMessage: String?
+        var copiedToClipboard: Bool?
+
+        if !clean.isEmpty, automatic.state == .on, !disableInput {
+            if !inserting {
+                inputMismatchSince = nil
+                inserting = true
+            }
+            guard let result = insert(clean) else {
+                scheduleInput { [weak self] in
+                    self?.voiceDeliverFinalText(clean, completion: completion)
+                }
+                return
+            }
+            pasted = result
+            if !pasted {
+                if !committedInputText.isEmpty || lastInsertFailureCode == "partial_typed" {
+                    failureCode = "partial_typed"
+                    failureMessage = L10n.text("Part of the text was already typed before focus changed. Full text is kept for copying.")
+                    lastInsertFailureCode = "partial_typed"
+                    lastFocusLossCopied = false
+                    copiedToClipboard = false
+                } else if lastInsertFailureCode == "permission_required" {
+                    failureCode = "permission_required"
+                    failureMessage = L10n.text("Allow Accessibility permission on your Mac to type automatically.")
+                    lastFocusLossCopied = false
+                    copiedToClipboard = false
+                } else if lastInsertFailureCode == "focus_lost" {
+                    let copied = applyFocusLossRetention(text: clean)
+                    failureCode = "focus_lost"
+                    failureMessage = copied
+                        ? L10n.text("No editable text field detected. Copied to Mac clipboard and kept on the string.")
+                        : L10n.text("No editable text field detected on your Mac. Text is kept on the string.")
+                    copiedToClipboard = copied
+                    lastInsertFailureCode = "focus_lost"
+                } else {
+                    failureCode = "input_unverified"
+                    failureMessage = L10n.text("Could not verify typing on your Mac. Full text is kept for copying.")
+                    lastInsertFailureCode = "input_unverified"
+                    lastFocusLossCopied = false
+                    copiedToClipboard = false
+                }
+            } else {
+                lastInsertFailureCode = nil
+                lastFocusLossCopied = false
+            }
+        } else if !clean.isEmpty {
+            failureCode = "auto_typing_off"
+            failureMessage = L10n.text("Automatic typing is turned off on your Mac.")
+            lastInsertFailureCode = "auto_typing_off"
+            lastFocusLossCopied = false
+            copiedToClipboard = false
+            setStatus(L10n.text("Recognition complete"))
+        } else {
+            lastInsertFailureCode = nil
+            lastFocusLossCopied = false
+            setStatus(L10n.text("No speech recognized"))
+        }
+
+        inserting = false
+        completion(VoiceDeliveryOutcome(
+            pasted: pasted,
+            targetAppName: target,
+            targetBundleID: bundle,
+            failureCode: failureCode,
+            failureMessage: failureMessage,
+            copiedToClipboard: copiedToClipboard,
+            verified: verified
+        ))
+    }
+
+    func voiceReleaseTarget() {
+        inputTarget = nil
+        inserting = false
     }
 }
 

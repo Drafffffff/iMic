@@ -4,14 +4,29 @@ struct MicStatusBarPresentation: Equatable {
     enum Phase: Equatable { case offline, pairing, ready, listening, processing }
 
     let phase: Phase
+    var activeSource: VoiceInputSource? = nil
+    var readySourceCount: Int = 0
+    var keyBatteryPercent: Int? = nil
+    var keyCharging: Bool = false
 
     var label: String {
         switch phase {
-        case .offline: return L10n.text("VoxChord disconnected")
-        case .pairing: return L10n.text("VoxChord awaiting pairing")
-        case .ready: return L10n.text("VoxChord connected")
-        case .listening: return L10n.text("VoxChord listening")
-        case .processing: return L10n.text("VoxChord recognizing")
+        case .offline:
+            return L10n.text("VoxChord · No active source")
+        case .pairing:
+            return L10n.text("VoxChord awaiting pairing")
+        case .ready:
+            if readySourceCount > 1 {
+                return L10n.text("VoxChord ready · %@ sources", L10n.argument(readySourceCount))
+            }
+            return L10n.text("VoxChord ready")
+        case .listening:
+            if let activeSource {
+                return L10n.text("VoxChord listening (%@)", L10n.argument(activeSource.displayName))
+            }
+            return L10n.text("VoxChord listening")
+        case .processing:
+            return L10n.text("VoxChord recognizing")
         }
     }
 
@@ -22,6 +37,28 @@ struct MicStatusBarPresentation: Equatable {
         case .processing: return "..."
         default: return ""
         }
+    }
+
+    func tooltip(connectedPhone: String?, keySlot: Int?, macHotkey: String?) -> String {
+        var lines = [label]
+        if let keySlot {
+            let bat: String
+            if let pct = keyBatteryPercent {
+                bat = keyCharging ? " · \(pct)% ⚡" : " · \(pct)%"
+            } else if keyCharging {
+                bat = " · ⚡"
+            } else {
+                bat = ""
+            }
+            lines.append("VoxChord Key · Slot \(keySlot)\(bat)")
+        }
+        if let connectedPhone {
+            lines.append("iPhone · \(connectedPhone)")
+        }
+        if let macHotkey {
+            lines.append(L10n.text("Mac Mic · %@ ready", L10n.argument(macHotkey)))
+        }
+        return lines.joined(separator: "\n")
     }
 }
 
@@ -34,7 +71,7 @@ enum MicStatusBarIcons {
             MicBrand.drawMenuMark(in: NSRect(x: 1, y: 0, width: 18, height: 18))
             switch presentation.phase {
             case .offline:
-                // 右下角的小斜线表示未连接。
+                // 右下角的小斜线表示无就绪音源。
                 let slash = NSBezierPath()
                 slash.move(to: NSPoint(x: 15.5, y: 1.5))
                 slash.line(to: NSPoint(x: 19.5, y: 5.5))
