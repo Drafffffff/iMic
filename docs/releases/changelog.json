@@ -1,5 +1,19 @@
 [
   {
+    "version": "1.7.1",
+    "date": "2026-12-27",
+    "zh": [
+      "内置 VoxChord Key Rev B 0.3.1 固件并彻底修复双电脑多槽位切换：固件严格锁定仅连接当前活跃槽位，消除切槽后漂移回旧电脑并覆盖槽位的问题；接入另一台电脑时自动读取全部 3 个槽位并预选首个空槽。",
+      "「设备与音源」与 USB 向导极简重构：清晰分离蓝牙连接状态与「USB 已接入本机」小徽标，仅在有真实读数时展示电量与固件版本；USB 配对与固件升级拆分为聚焦 2 步向导，固件升级第 2 步配备醒目橙色「按住实体键不要松手」提示块。",
+      "修复 Mac 右 Option 本机直录启动瞬间误报「音频输入设备已变化」并取消录音的问题：优化启动配置并支持采样率协商期间引擎内平滑重挂 tap 继续录音。"
+    ],
+    "en": [
+      "Bundled VoxChord Key Rev B 0.3.1 firmware and fixed multi-Mac slot switching: firmware strictly targets only the active host slot so switching never drifts back to an earlier Mac, and plugging into a second Mac automatically reads all 3 NVS slots and pre-selects the first empty slot.",
+      "Simplified Devices & Inputs and USB wizards: separated Bluetooth status from a local-only \"USB on this Mac\" badge, hid placeholder values when telemetry is unavailable, and split USB Pairing and Firmware Upgrade into focused 2-step flows with a prominent orange hold-key callout.",
+      "Fixed Mac direct recording (Right Option) immediately canceling with an audio-device-changed error on startup by avoiding redundant device resets and smoothly recovering in-place during sample-rate negotiation."
+    ]
+  },
+  {
     "version": "1.7.0",
     "date": "2026-12-27",
     "zh": [
