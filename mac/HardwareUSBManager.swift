@@ -29,6 +29,8 @@ enum HardwareUSBProtocol {
         case serialWriteFailed(Int32)
         case firmwareMissing
         case bootloaderTimeout
+        case buttonNotHeld
+        case removableVolumeDenied
 
         var errorDescription: String? {
             switch self {
@@ -44,6 +46,10 @@ enum HardwareUSBProtocol {
                 return L10n.text("Built-in application.uf2 firmware was not found. Choose a local .uf2 file.")
             case .bootloaderTimeout:
                 return L10n.text("VOXKEYBOOT drive did not appear. Hold the physical key button while in purple light mode, then try again.")
+            case .buttonNotHeld:
+                return L10n.text("Hold the VoxChord Key button down while clicking Upgrade so the bootloader can unlock.")
+            case .removableVolumeDenied:
+                return L10n.text("macOS blocked writing to VOXKEYBOOT. Allow VoxChord in System Settings → Privacy & Security → Files & Folders → Removable Volumes, then retry.")
             }
         }
     }
@@ -270,7 +276,7 @@ final class HardwareUSBManager {
     func refresh() {
         guard !disabled else { return }
         queue.async { [weak self] in
-            self?.rescanLocked()
+            self?.rescanLocked(clearError: true)
         }
     }
 
@@ -304,9 +310,11 @@ final class HardwareUSBManager {
                 return
             }
             guard !self.activeOperation else { return }
-            self.rescanLocked()
+            self.rescanLocked(clearError: true)
             guard let device = self.currentSerial else {
-                self.state = .failed(L10n.text("No VoxChord Key detected on USB. Plug in the USB-C cable and wake the key."))
+                let message = L10n.text("No VoxChord Key detected on USB. Plug in the USB-C cable and double-tap the key to enter purple mode.")
+                IMicLog.write("mac.usb", "provision aborted: no serial device")
+                self.state = .failed(message)
                 return
             }
             let useLegacy = (self.currentKeyInfo == nil && slot == 1)
@@ -314,6 +322,7 @@ final class HardwareUSBManager {
             do {
                 payload = try HardwareUSBProtocol.provisionLine(macID: macID, code: pairCode, slot: slot, legacy: useLegacy)
             } catch {
+                IMicLog.write("mac.usb", "provision payload invalid error=\(error.localizedDescription)")
                 self.state = .failed(error.localizedDescription)
                 return
             }
@@ -323,8 +332,14 @@ final class HardwareUSBManager {
                 detail: L10n.text("Sending encrypted pairing code to Slot %@…", L10n.argument(slot))
             )
             do {
-                try Self.writeSerialPort(path: device.calloutPath, data: payload)
-                IMicLog.write("mac.usb", "provision sent slot=\(slot) port=\(device.calloutPath) serial=\(device.serialNumber ?? "-")")
+                let reply = try Self.writeSerialPort(path: device.calloutPath, data: payload, readReplyTimeout: 0.20)
+                if let reply, reply.hasPrefix("ERR") {
+                    IMicLog.write("mac.usb", "provision rejected slot=\(slot) port=\(device.calloutPath) reply=\(reply)")
+                    self.activeOperation = false
+                    self.state = .failed(L10n.text("VoxChord Key rejected pairing (%@). Re-enter purple mode and try again.", L10n.argument(reply)))
+                    return
+                }
+                IMicLog.write("mac.usb", "provision sent slot=\(slot) port=\(device.calloutPath) serial=\(device.serialNumber ?? "-") reply=\(reply ?? "-")")
                 self.activeOperation = false
                 let serial = device.serialNumber
                 DispatchQueue.main.async { [weak self] in
@@ -350,21 +365,24 @@ final class HardwareUSBManager {
             }
             guard !self.activeOperation else { return }
             guard let uf2URL = customUF2URL ?? HardwareUSBProtocol.bundledUF2URL() else {
+                IMicLog.write("mac.usb", "UF2 aborted: bundled application.uf2 missing")
                 self.state = .failed(HardwareUSBProtocol.ProtocolError.firmwareMissing.localizedDescription)
                 return
             }
             guard let firmwareData = try? Data(contentsOf: uf2URL),
                   HardwareUSBProtocol.isValidUF2(firmwareData) else {
+                IMicLog.write("mac.usb", "UF2 aborted: invalid UF2 file path=\(uf2URL.path)")
                 self.state = .failed(HardwareUSBProtocol.ProtocolError.invalidUF2.localizedDescription)
                 return
             }
-            self.rescanLocked()
+            self.rescanLocked(clearError: true)
             if let volume = self.currentBootloader {
                 self.flashUF2Locked(data: firmwareData, fileName: uf2URL.lastPathComponent, to: volume)
                 return
             }
             guard let device = self.currentSerial else {
-                self.state = .failed(L10n.text("Plug in VoxChord Key via USB-C first, or enter VOXKEYBOOT mode."))
+                IMicLog.write("mac.usb", "UF2 aborted: neither VOXKEYBOOT nor serial key detected")
+                self.state = .failed(L10n.text("Double-tap VoxChord Key on USB-C to enter purple light mode, or connect in VOXKEYBOOT mode."))
                 return
             }
             self.activeOperation = true
@@ -373,9 +391,17 @@ final class HardwareUSBManager {
                 detail: L10n.text("Sent UF2 command · Waiting for VOXKEYBOOT drive…")
             )
             do {
-                try Self.writeSerialPort(path: device.calloutPath, data: HardwareUSBProtocol.uf2Command)
-                IMicLog.write("mac.usb", "UF2 trigger sent port=\(device.calloutPath)")
+                let reply = try Self.writeSerialPort(path: device.calloutPath, data: HardwareUSBProtocol.uf2Command, readReplyTimeout: 0.25)
+                if let reply, reply.localizedCaseInsensitiveContains("ERR ptt") {
+                    IMicLog.write("mac.usb", "UF2 rejected port=\(device.calloutPath) reply=\(reply)")
+                    self.activeOperation = false
+                    self.pendingUF2URL = nil
+                    self.state = .failed(HardwareUSBProtocol.ProtocolError.buttonNotHeld.localizedDescription)
+                    return
+                }
+                IMicLog.write("mac.usb", "UF2 trigger sent port=\(device.calloutPath) reply=\(reply ?? "-")")
             } catch {
+                IMicLog.write("mac.usb", "UF2 trigger failed port=\(device.calloutPath) error=\(error.localizedDescription)")
                 self.activeOperation = false
                 self.pendingUF2URL = nil
                 self.state = .failed(error.localizedDescription)
@@ -438,8 +464,9 @@ final class HardwareUSBManager {
         }
     }
 
-    private func rescanLocked() {
+    private func rescanLocked(clearError: Bool = false) {
         let previousSerial = currentSerial
+        let previousBoot = currentBootloader
         let foundSerial = Self.scanSerialKeyDevice()
         let foundBoot = Self.scanBootloaderVolume()
 
@@ -455,6 +482,9 @@ final class HardwareUSBManager {
                 IMicLog.write("mac.usb", "passive serial detected port=\(serial.calloutPath) serial=\(serial.serialNumber ?? "-")")
             }
         }
+        if previousBoot != foundBoot, let boot = foundBoot {
+            IMicLog.write("mac.usb", "bootloader mounted path=\(boot.volumeURL.path) model=\(boot.model ?? "-")")
+        }
 
         if let boot = foundBoot, let pendingURL = pendingUF2URL, activeOperation {
             bootloaderTimeoutWork?.cancel()
@@ -464,20 +494,24 @@ final class HardwareUSBManager {
                 flashUF2Locked(data: data, fileName: pendingURL.lastPathComponent, to: boot)
                 return
             }
+            IMicLog.write("mac.usb", "UF2 pending file invalid path=\(pendingURL.path)")
             activeOperation = false
             state = .failed(HardwareUSBProtocol.ProtocolError.invalidUF2.localizedDescription)
             return
         }
 
         guard !activeOperation else { return }
+        let topologyChanged = (previousSerial != foundSerial) || (previousBoot != foundBoot)
+        if !clearError && !topologyChanged {
+            if case .failed = state { return }
+            if case .completed = state { return }
+        }
         if let boot = foundBoot {
             state = .bootloaderMounted(boot)
         } else if let serial = foundSerial {
             state = .serialReady(serial)
         } else {
-            // Preserve a recent completion/error banner only while cable is still settling? No:
-            // reflect disconnection clearly once neither device is attached unless displaying completion.
-            if case .completed = state { return }
+            if !clearError, case .completed = state { return }
             state = .disconnected
         }
     }
@@ -486,6 +520,7 @@ final class HardwareUSBManager {
         bootloaderTimeoutWork?.cancel()
         let work = DispatchWorkItem { [weak self] in
             guard let self, self.activeOperation, self.pendingUF2URL != nil else { return }
+            IMicLog.write("mac.usb", "UF2 timeout waiting for VOXKEYBOOT")
             self.activeOperation = false
             self.pendingUF2URL = nil
             self.state = .failed(HardwareUSBProtocol.ProtocolError.bootloaderTimeout.localizedDescription)
@@ -507,16 +542,31 @@ final class HardwareUSBManager {
 
     private func flashUF2Locked(data: Data, fileName: String, to volume: USBBootloaderVolume) {
         activeOperation = true
-        state = .flashing(progress: 0.1, detail: L10n.text("Writing %@ to VOXKEYBOOT…", L10n.argument(fileName)))
+        state = .flashing(progress: 0.08, detail: L10n.text("Writing %@ to VOXKEYBOOT…", L10n.argument(fileName)))
         let destination = volume.volumeURL.appendingPathComponent("application.uf2")
+        let chunkSize = 8 * 1024 // 16 x 512-byte UF2 blocks
+        var written = 0
         do {
-            let fd = Darwin.open(destination.path, O_WRONLY | O_CREAT | O_TRUNC, 0o644)
+            var fd: Int32 = -1
+            var lastOpenErrno: Int32 = 0
+            for attempt in 0..<5 {
+                fd = Darwin.open(destination.path, O_WRONLY | O_CREAT | O_TRUNC, 0o644)
+                if fd >= 0 { break }
+                lastOpenErrno = errno
+                if lastOpenErrno == EPERM || lastOpenErrno == EACCES { break }
+                if attempt < 4 { usleep(150_000) }
+            }
             guard fd >= 0 else {
-                throw NSError(domain: NSPOSIXErrorDomain, code: Int(errno))
+                if lastOpenErrno == EPERM || lastOpenErrno == EACCES {
+                    IMicLog.write("mac.usb", "UF2 open permission denied errno=\(lastOpenErrno) dest=\(destination.path)")
+                    throw HardwareUSBProtocol.ProtocolError.removableVolumeDenied
+                }
+                IMicLog.write("mac.usb", "UF2 open failed errno=\(lastOpenErrno) dest=\(destination.path)")
+                throw NSError(domain: NSPOSIXErrorDomain, code: Int(lastOpenErrno))
             }
             defer { Darwin.close(fd) }
-            let chunkSize = 16 * 1024
-            var written = 0
+
+            var rebootAck = false
             try data.withUnsafeBytes { rawBuffer in
                 guard let base = rawBuffer.baseAddress else { return }
                 while written < data.count {
@@ -524,8 +574,19 @@ final class HardwareUSBManager {
                     let step = min(chunkSize, remaining)
                     let result = Darwin.write(fd, base.advanced(by: written), step)
                     if result < 0 {
-                        if errno == EINTR { continue }
-                        throw NSError(domain: NSPOSIXErrorDomain, code: Int(errno))
+                        let code = errno
+                        if code == EINTR { continue }
+                        // Adafruit nRF52 UF2 bootloader reboots immediately upon receiving the final block,
+                        // which drops USB MSD and surfaces EIO/ENXIO/ENODEV/EPIPE on macOS.
+                        let isDisconnectError = (code == EIO || code == ENXIO || code == ENODEV || code == EPIPE)
+                        if isDisconnectError && written >= max(0, data.count - chunkSize) {
+                            usleep(150_000)
+                            if Self.scanBootloaderVolume() == nil {
+                                rebootAck = true
+                                break
+                            }
+                        }
+                        throw NSError(domain: NSPOSIXErrorDomain, code: Int(code))
                     }
                     written += result
                     let progress = min(0.95, Double(written) / Double(max(1, data.count)))
@@ -535,8 +596,19 @@ final class HardwareUSBManager {
                     )
                 }
             }
-            _ = Darwin.fsync(fd)
-            IMicLog.write("mac.usb", "UF2 flashed bytes=\(data.count) dest=\(destination.path)")
+            if !rebootAck {
+                let syncResult = Darwin.fsync(fd)
+                if syncResult < 0 {
+                    let code = errno
+                    let isDisconnectError = (code == EIO || code == ENXIO || code == ENODEV || code == EPIPE)
+                    if isDisconnectError {
+                        rebootAck = true
+                    } else {
+                        IMicLog.write("mac.usb", "UF2 fsync warning errno=\(code) bytes=\(written)")
+                    }
+                }
+            }
+            IMicLog.write("mac.usb", "UF2 flashed bytes=\(written)/\(data.count) rebootAck=\(rebootAck) dest=\(destination.path)")
             activeOperation = false
             let versionLabel = HardwareUSBProtocol.bundledFirmwareLabel
             DispatchQueue.main.async { [weak self] in
@@ -544,16 +616,20 @@ final class HardwareUSBManager {
             }
             state = .completed(L10n.text("Firmware updated. VoxChord Key is rebooting automatically."))
         } catch {
-            IMicLog.write("mac.usb", "UF2 flash failed error=\(error.localizedDescription)")
+            IMicLog.write("mac.usb", "UF2 flash failed bytes=\(written)/\(data.count) error=\(error.localizedDescription)")
             activeOperation = false
-            state = .failed(L10n.text("Firmware copy failed: %@", L10n.argument(error.localizedDescription)))
+            if let protoErr = error as? HardwareUSBProtocol.ProtocolError {
+                state = .failed(protoErr.localizedDescription)
+            } else {
+                state = .failed(L10n.text("Firmware copy failed: %@", L10n.argument(error.localizedDescription)))
+            }
         }
     }
 
     // MARK: - Low-level IOKit & POSIX serial helpers
 
-    private static func usbMatchingDict(vendor: Int, product: Int) -> CFMutableDictionary? {
-        guard let dict = IOServiceMatching(kIOUSBDeviceClassName) as NSMutableDictionary? else { return nil }
+    private static func usbMatchingDict(vendor: Int, product: Int, className: String = kIOUSBDeviceClassName) -> CFMutableDictionary? {
+        guard let dict = IOServiceMatching(className) as NSMutableDictionary? else { return nil }
         dict[kUSBVendorID] = NSNumber(value: vendor)
         dict[kUSBProductID] = NSNumber(value: product)
         return dict
@@ -620,9 +696,12 @@ final class HardwareUSBManager {
         let hasBootUSB = hasUSBDevice(vendor: HardwareUSBProtocol.bootloaderVendorID, product: HardwareUSBProtocol.bootloaderProductID)
         for url in volumeURLs {
             let name = url.lastPathComponent
-            let isNamedBoot = name.caseInsensitiveCompare(HardwareUSBProtocol.bootloaderVolumeName) == .orderedSame
+            let upper = name.uppercased()
+            // Match VOXKEYBOOT and numbered variants like "VOXKEYBOOT 1" created when a stale mountpoint exists.
+            let isNamedBoot = upper == HardwareUSBProtocol.bootloaderVolumeName
+                || upper.hasPrefix(HardwareUSBProtocol.bootloaderVolumeName + " ")
             // Never stat unrelated USB MSD volumes (e.g. DAPLINK) that can block in kernel I/O.
-            guard isNamedBoot || (hasBootUSB && name.caseInsensitiveCompare("DAPLINK") != .orderedSame) else { continue }
+            guard isNamedBoot || (hasBootUSB && upper != "DAPLINK") else { continue }
             let infoURL = url.appendingPathComponent("INFO_UF2.TXT")
             guard isNamedBoot || fm.fileExists(atPath: infoURL.path) else { continue }
             let infoText = try? String(contentsOf: infoURL, encoding: .utf8)
@@ -642,14 +721,16 @@ final class HardwareUSBManager {
     }
 
     private static func hasUSBDevice(vendor: Int, product: Int) -> Bool {
-        guard let dict = usbMatchingDict(vendor: vendor, product: product) else { return false }
-        var iterator: io_iterator_t = 0
-        guard IOServiceGetMatchingServices(kIOMainPortDefault, dict, &iterator) == KERN_SUCCESS else { return false }
-        defer { IOObjectRelease(iterator) }
-        let service = IOIteratorNext(iterator)
-        if service != 0 {
-            IOObjectRelease(service)
-            return true
+        for className in [kIOUSBDeviceClassName, "IOUSBHostDevice"] {
+            guard let dict = usbMatchingDict(vendor: vendor, product: product, className: className) else { continue }
+            var iterator: io_iterator_t = 0
+            guard IOServiceGetMatchingServices(kIOMainPortDefault, dict, &iterator) == KERN_SUCCESS else { continue }
+            defer { IOObjectRelease(iterator) }
+            let service = IOIteratorNext(iterator)
+            if service != 0 {
+                IOObjectRelease(service)
+                return true
+            }
         }
         return false
     }
@@ -680,10 +761,22 @@ final class HardwareUSBManager {
         return value as? String
     }
 
-    private static func writeSerialPort(path: String, data: Data) throws {
-        let fd = Darwin.open(path, O_RDWR | O_NOCTTY | O_NONBLOCK)
+    @discardableResult
+    private static func writeSerialPort(path: String, data: Data, readReplyTimeout: TimeInterval = 0) throws -> String? {
+        var fd: Int32 = -1
+        var openErr: Int32 = 0
+        for attempt in 0..<2 {
+            fd = Darwin.open(path, O_RDWR | O_NOCTTY | O_NONBLOCK)
+            if fd >= 0 { break }
+            openErr = errno
+            if attempt == 0 && (openErr == EBUSY || openErr == EAGAIN || openErr == ENOENT) {
+                usleep(120_000)
+                continue
+            }
+            break
+        }
         guard fd >= 0 else {
-            throw HardwareUSBProtocol.ProtocolError.serialOpenFailed(errno)
+            throw HardwareUSBProtocol.ProtocolError.serialOpenFailed(openErr)
         }
         defer { Darwin.close(fd) }
 
@@ -701,6 +794,12 @@ final class HardwareUSBManager {
             _ = tcsetattr(fd, TCSANOW, &tty)
         }
 
+        // Assert DTR & RTS so Zephyr USB CDC ACM line control activates reliably.
+        var modem = TIOCM_DTR | TIOCM_RTS
+        _ = ioctl(fd, TIOCMBIS, &modem)
+        usleep(20_000)
+        _ = tcflush(fd, TCIFLUSH)
+
         var sent = 0
         try data.withUnsafeBytes { rawBuffer in
             guard let base = rawBuffer.baseAddress else { return }
@@ -714,6 +813,37 @@ final class HardwareUSBManager {
             }
         }
         _ = tcdrain(fd)
+
+        guard readReplyTimeout > 0 else { return nil }
+        var replyData = Data()
+        var buf = [UInt8](repeating: 0, count: 128)
+        let deadline = Date().addingTimeInterval(readReplyTimeout)
+        while Date() < deadline {
+            var pfd = pollfd(fd: fd, events: Int16(POLLIN), revents: 0)
+            let ready = Darwin.poll(&pfd, 1, 30)
+            if ready > 0 {
+                if (pfd.revents & Int16(POLLIN)) != 0 {
+                    let n = Darwin.read(fd, &buf, buf.count)
+                    if n > 0 {
+                        replyData.append(contentsOf: buf[0..<n])
+                        if replyData.contains(0x0A) { break }
+                    } else {
+                        break
+                    }
+                } else if (pfd.revents & Int16(POLLHUP | POLLERR)) != 0 {
+                    // Device disconnected immediately (e.g. rebooting into VOXKEYBOOT).
+                    break
+                }
+            }
+        }
+        guard !replyData.isEmpty,
+              let line = String(data: replyData, encoding: .utf8)?
+                .split(whereSeparator: \.isNewline)
+                .map({ $0.trimmingCharacters(in: .whitespacesAndNewlines) })
+                .first(where: { !$0.isEmpty }) else {
+            return nil
+        }
+        return line
     }
 
     private static func queryDeviceInfo(path: String) -> USBKeyInfoResponse? {
@@ -836,17 +966,27 @@ final class HardwareUSBWizardController: NSWindowController, NSWindowDelegate {
             ]
         )
 
+        var telemetrySuffix = ""
+        var metaBits: [String] = []
+        if let bat = keyMeta.batteryBadgeText { metaBits.append(bat) }
+        if let fw = keyMeta.firmwareVersion, !fw.isEmpty {
+            metaBits.append(fw.hasPrefix("v") || fw.hasPrefix("Rev") ? fw : "v\(fw)")
+        }
+        if !metaBits.isEmpty {
+            telemetrySuffix = " · " + metaBits.joined(separator: " · ")
+        }
+
         switch usbState {
         case .disconnected:
             usbDot.stringValue = "○"
             usbDot.textColor = .imicMuted
-            usbTagLabel.stringValue = "USB · NOT CONNECTED"
+            usbTagLabel.stringValue = "USB · NOT CONNECTED\(telemetrySuffix)"
             usbTagLabel.textColor = .imicMuted
             usbDetailLabel.stringValue = L10n.text("Connect VoxChord Key B with a USB-C data cable. New keys wake with a press; paired keys double-tap to enter purple pairing mode.")
         case .serialReady(let device):
             usbDot.stringValue = "●"
             usbDot.textColor = .imicOrange
-            usbTagLabel.stringValue = "USB · VOXCHORD KEY B"
+            usbTagLabel.stringValue = "USB · VOXCHORD KEY B\(telemetrySuffix)"
             usbTagLabel.textColor = .imicOrange
             let serialPart = device.serialNumber.map { " · SN \($0)" } ?? ""
             usbDetailLabel.stringValue = L10n.text("Detected %@%@ (%@)", L10n.argument(device.productName), L10n.argument(serialPart), L10n.argument((device.calloutPath as NSString).lastPathComponent))

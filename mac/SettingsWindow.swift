@@ -74,6 +74,7 @@ final class SettingsWindowCoordinator: NSObject, NSWindowDelegate {
     }
     private var keyStatusDot: NSView?
     private var keyStateLabel: NSTextField?
+    private var keyBatteryIcon: NSImageView?
     private var keyMetaLabel: NSTextField?
     private var keyHeaderRow: NSView?
     private var keySlotViews: [HardwareSlotView] = []
@@ -374,6 +375,16 @@ final class SettingsWindowCoordinator: NSObject, NSWindowDelegate {
         headerSpacer.setContentHuggingPriority(.init(1), for: .horizontal)
         headerSpacer.setContentCompressionResistancePriority(.init(1), for: .horizontal)
 
+        let batteryIcon = NSImageView()
+        batteryIcon.translatesAutoresizingMaskIntoConstraints = false
+        batteryIcon.imageScaling = .scaleProportionallyDown
+        batteryIcon.isHidden = true
+        NSLayoutConstraint.activate([
+            batteryIcon.widthAnchor.constraint(equalToConstant: 16),
+            batteryIcon.heightAnchor.constraint(equalToConstant: 12)
+        ])
+        keyBatteryIcon = batteryIcon
+
         let metaField = app.label("USB-C / BLE", size: 11, color: .imicMuted, mono: true, weight: .medium)
         metaField.alignment = .right
         metaField.lineBreakMode = .byTruncatingMiddle
@@ -381,7 +392,7 @@ final class SettingsWindowCoordinator: NSObject, NSWindowDelegate {
         metaField.setContentCompressionResistancePriority(.defaultHigh, for: .horizontal)
         keyMetaLabel = metaField
 
-        let headerRow = NSStackView(views: [statusDot, nameLabel, stateText, headerSpacer, metaField])
+        let headerRow = NSStackView(views: [statusDot, nameLabel, stateText, headerSpacer, batteryIcon, metaField])
         headerRow.orientation = .horizontal
         headerRow.alignment = .centerY
         headerRow.spacing = 7
@@ -600,20 +611,32 @@ final class SettingsWindowCoordinator: NSObject, NSWindowDelegate {
 
         if let keyMetaLabel {
             var metaParts: [String] = []
+            if let bat = key.batteryBadgeText {
+                metaParts.append(bat)
+            }
             if let fw = key.firmwareVersion, !fw.isEmpty {
                 metaParts.append(fw.hasPrefix("v") || fw.hasPrefix("Rev") ? fw : "v\(fw)")
             }
-            if let bat = key.batteryBadgeText {
-                metaParts.append(bat)
+            let showBatteryIcon = key.batteryPercent != nil || key.isExternalPower
+            keyBatteryIcon?.isHidden = !showBatteryIcon
+            if showBatteryIcon {
+                keyBatteryIcon?.image = NSImage(
+                    systemSymbolName: key.batterySymbolName,
+                    accessibilityDescription: key.batteryBadgeText ?? L10n.text("Battery")
+                )
+                let lowBattery = (key.batteryPercent ?? 100) <= 20 && !key.isExternalPower
+                keyBatteryIcon?.contentTintColor = (key.isExternalPower || lowBattery)
+                    ? .imicOrange
+                    : NSColor.imicIvory.withAlphaComponent(0.85)
             }
             if metaParts.isEmpty {
                 keyMetaLabel.stringValue = "USB-C / BLE"
                 keyMetaLabel.textColor = .imicMuted
             } else {
                 keyMetaLabel.stringValue = metaParts.joined(separator: " · ")
-                keyMetaLabel.textColor = .imicIvory.withAlphaComponent(0.85)
+                keyMetaLabel.textColor = .imicIvory.withAlphaComponent(0.9)
             }
-            keyHeaderRow?.toolTip = key.serialNumber.map { "SN: \($0)" }
+            keyHeaderRow?.toolTip = key.telemetryTooltip
         }
 
         let slotDotColors: [NSColor] = [

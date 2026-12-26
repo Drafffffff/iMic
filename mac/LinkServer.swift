@@ -498,6 +498,13 @@ final class LinkServer {
                     try sendLocked(.pong(message.ts ?? 0), to: peer)
                 } else if message.t == "pong" {
                     peer.telemetry.merge(from: message)
+                    if message.batteryPct != nil || message.batteryMV != nil || message.chargingState != nil || message.hostSlot != nil {
+                        let t = peer.telemetry
+                        IMicLog.write(
+                            "mac.link",
+                            "pong telemetry device=\(peer.name ?? "-") fw=\(t.fwVersion ?? "-") bat=\(t.batteryPct.map { "\($0)%" } ?? "-") mv=\(t.batteryMV.map(String.init) ?? "-") usb=\(t.usbPowered.map(String.init) ?? "-") chg=\(t.chargingState ?? "-") slot=\(t.hostSlot.map(String.init) ?? "-") mask=\(t.pairedSlots.map(String.init) ?? "-")"
+                        )
+                    }
                     emitPeersChange()
                     DispatchQueue.main.async { [weak self] in
                         guard let self, self.queue.sync(execute: { self.primary === peer || self.sessionPeer === peer }) else { return }
@@ -662,7 +669,11 @@ final class LinkServer {
                 return
             }
             let message = try LinkMessage.decode(frame.payload)
-            IMicLog.write("mac.link", "hello device=\(message.deviceName ?? "-") hasToken=\(message.hasToken ?? false)")
+            var helloLog = "hello device=\(message.deviceName ?? "-") hasToken=\(message.hasToken ?? false)"
+            if message.deviceType != nil || message.fwVersion != nil || message.batteryPct != nil || message.batteryMV != nil {
+                helloLog += " type=\(message.deviceType ?? "-") fw=\(message.fwVersion ?? "-") bat=\(message.batteryPct.map { "\($0)%" } ?? "-") mv=\(message.batteryMV.map(String.init) ?? "-") usb=\(message.usbPowered.map(String.init) ?? "-") chg=\(message.chargingState ?? "-") slot=\(message.hostSlot.map(String.init) ?? "-") mask=\(message.pairedSlots.map(String.init) ?? "-")"
+            }
+            IMicLog.write("mac.link", helloLog)
             guard message.t == "hello",
                   let deviceID = message.deviceID,
                   UUID(uuidString: deviceID) != nil,

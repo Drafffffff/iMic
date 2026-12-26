@@ -136,6 +136,9 @@ extension AppDelegate: NSMenuDelegate {
         if let battery = key.batteryBadgeText {
             keyParts.append(battery)
         }
+        if let fw = key.firmwareVersion, !fw.isEmpty {
+            keyParts.append(fw.hasPrefix("v") || fw.hasPrefix("Rev") ? fw : "v\(fw)")
+        }
         menuKeyStatusItem?.title = keyParts.joined(separator: " · ")
 
         // iPhone live row

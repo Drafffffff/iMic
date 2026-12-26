@@ -398,6 +398,7 @@ final class AppDelegate: NSObject, NSApplicationDelegate, NSWindowDelegate {
                     self.setStatus(L10n.text("Connected to %@", L10n.argument(name)))
                 }
                 self.sendFeatureSettings()
+                self.syncHardwareKeyTelemetryFromLink()
             case .failed(let message):
                 self.connectedName = nil
                 self.setStatus(L10n.text("Connection failed to start · %@", L10n.argument(message)))
@@ -464,6 +465,7 @@ final class AppDelegate: NSObject, NSApplicationDelegate, NSWindowDelegate {
                 self.lastLinkSource = self.link.isVoxChordKeyPeer ? .voxchordKey : .iphone
                 self.emit("CONNECTED \(name)")
                 self.sendFeatureSettings()
+                self.syncHardwareKeyTelemetryFromLink()
             case .failed(let message):
                 self.emit("LINK_FAILED \(message)")
             case .starting:
@@ -2043,6 +2045,9 @@ final class AppDelegate: NSObject, NSApplicationDelegate, NSWindowDelegate {
                 || info.chargingState == "full_est"
             self.hardwareKeyStore.updateLiveTelemetry(
                 batteryPercent: info.batteryPct,
+                batteryMV: info.batteryMV,
+                usbPowered: info.usbPowered,
+                chargingState: info.chargingState,
                 isCharging: charging,
                 activeSlot: info.hostSlot,
                 pairedSlotsMask: info.pairedSlots,
@@ -2090,6 +2095,9 @@ final class AppDelegate: NSObject, NSApplicationDelegate, NSWindowDelegate {
                 hotLinked: true,
                 recording: voiceCoordinator.activeSource == .voxchordKey,
                 batteryPercent: t.batteryPct,
+                batteryMV: t.batteryMV,
+                usbPowered: t.usbPowered,
+                chargingState: t.chargingState,
                 isCharging: charging,
                 activeSlot: t.hostSlot,
                 pairedSlotsMask: t.pairedSlots,
@@ -2111,6 +2119,7 @@ final class AppDelegate: NSObject, NSApplicationDelegate, NSWindowDelegate {
             if keySnap.linkState == .unpaired {
                 keySnap.linkState = .usbConnected
             }
+            keySnap.usbPowered = true
             keySnap.isCharging = true
         }
         if activeRecordingSource == .voxchordKey && currentSession != nil {

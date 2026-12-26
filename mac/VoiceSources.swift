@@ -266,6 +266,9 @@ struct VoxChordKeySnapshot: Codable, Equatable {
     var serialNumber: String?
     var firmwareVersion: String?
     var batteryPercent: Int?
+    var batteryMV: Int? = nil
+    var usbPowered: Bool? = nil
+    var chargingState: String? = nil
     var isCharging: Bool
     var activeSlot: Int
     var slots: [VoxChordKeySlot]
@@ -286,6 +289,9 @@ struct VoxChordKeySnapshot: Codable, Equatable {
             serialNumber: nil,
             firmwareVersion: nil,
             batteryPercent: nil,
+            batteryMV: nil,
+            usbPowered: nil,
+            chargingState: nil,
             isCharging: false,
             activeSlot: 1,
             slots: [
@@ -297,10 +303,61 @@ struct VoxChordKeySnapshot: Codable, Equatable {
         )
     }
 
-    var batteryBadgeText: String? {
-        guard let batteryPercent else { return isCharging ? L10n.text("Charging") : nil }
+    var isExternalPower: Bool {
+        isCharging || usbPowered == true || chargingState == "charging_est" || chargingState == "full_est"
+    }
+
+    var batteryCompactText: String? {
+        guard let batteryPercent else {
+            return isExternalPower ? "USB ⚡" : nil
+        }
         let clamped = max(0, min(100, batteryPercent))
-        return isCharging ? "\(clamped)% ⚡" : "\(clamped)%"
+        return isExternalPower ? "\(clamped)% ⚡" : "\(clamped)%"
+    }
+
+    var batteryBadgeText: String? {
+        guard let batteryPercent else {
+            return isExternalPower ? L10n.text("USB Power") : nil
+        }
+        let clamped = max(0, min(100, batteryPercent))
+        if chargingState == "full_est" {
+            return L10n.text("%@%% · Full", L10n.argument(clamped))
+        }
+        if chargingState == "charging_est" || isCharging {
+            return L10n.text("%@%% · Charging", L10n.argument(clamped))
+        }
+        if usbPowered == true {
+            return L10n.text("%@%% · USB", L10n.argument(clamped))
+        }
+        return "\(clamped)%"
+    }
+
+    var batterySymbolName: String {
+        if isExternalPower { return "battery.100.bolt" }
+        guard let pct = batteryPercent else { return "battery.0" }
+        if pct >= 88 { return "battery.100" }
+        if pct >= 63 { return "battery.75" }
+        if pct >= 38 { return "battery.50" }
+        if pct >= 15 { return "battery.25" }
+        return "battery.0"
+    }
+
+    var telemetryTooltip: String? {
+        var parts: [String] = []
+        if let sn = serialNumber, !sn.isEmpty { parts.append("SN \(sn)") }
+        if let fw = firmwareVersion, !fw.isEmpty { parts.append(fw.hasPrefix("v") ? fw : "v\(fw)") }
+        if let mv = batteryMV, mv > 0 { parts.append("\(mv) mV") }
+        if let state = chargingState {
+            switch state {
+            case "full_est": parts.append(L10n.text("Full"))
+            case "charging_est": parts.append(L10n.text("Charging"))
+            case "discharging": parts.append(L10n.text("Battery"))
+            default: parts.append(state)
+            }
+        } else if usbPowered == true || isCharging {
+            parts.append(L10n.text("USB Power"))
+        }
+        return parts.isEmpty ? nil : parts.joined(separator: " · ")
     }
 }
 
@@ -423,6 +480,7 @@ final class HardwareKeyMetadataStore {
             if let firmwareVersion, !firmwareVersion.isEmpty {
                 state.firmwareVersion = firmwareVersion
             }
+            state.usbPowered = true
             state.isCharging = true
             state.lastSeenAt = Date()
         }
@@ -430,7 +488,11 @@ final class HardwareKeyMetadataStore {
 
     func recordUSBDisconnected() {
         update { state in
+            state.usbPowered = false
             state.isCharging = false
+            if state.chargingState == "charging_est" || state.chargingState == "full_est" {
+                state.chargingState = "discharging"
+            }
             if state.linkState == .usbConnected {
                 state.linkState = state.slots.contains(where: \.isOccupied) ? .standby : .unpaired
             }
@@ -448,6 +510,9 @@ final class HardwareKeyMetadataStore {
         hotLinked: Bool? = nil,
         recording: Bool? = nil,
         batteryPercent: Int? = nil,
+        batteryMV: Int? = nil,
+        usbPowered: Bool? = nil,
+        chargingState: String? = nil,
         isCharging: Bool? = nil,
         activeSlot: Int? = nil,
         pairedSlotsMask: Int? = nil,
@@ -459,6 +524,9 @@ final class HardwareKeyMetadataStore {
     ) {
         update { state in
             if let batteryPercent { state.batteryPercent = max(0, min(100, batteryPercent)) }
+            if let batteryMV, batteryMV > 0 { state.batteryMV = batteryMV }
+            if let usbPowered { state.usbPowered = usbPowered }
+            if let chargingState, !chargingState.isEmpty { state.chargingState = chargingState }
             if let isCharging { state.isCharging = isCharging }
             if let activeSlot, (1...3).contains(activeSlot) { state.activeSlot = activeSlot }
             if let firmwareVersion, !firmwareVersion.isEmpty { state.firmwareVersion = firmwareVersion }

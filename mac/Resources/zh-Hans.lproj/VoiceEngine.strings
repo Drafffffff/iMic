@@ -21,3 +21,5 @@
 "Left Control" = "左 Control";
 "Fn" = "Fn";
 "Listening on %@" = "正在通过 %@ 聆听…";
+"Done" = "已完成";
+"Sent" = "已发送";

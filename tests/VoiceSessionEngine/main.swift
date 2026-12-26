@@ -638,11 +638,40 @@ do {
     hud.finishBusyFlash()
     expect(hud.state == .hidden, "HUD auto-hides after BUSY flash when active session already finished")
 
-    // Done auto-hides
+    // Done & Sent auto-hide and place checkmark flush to the right edge (not centered)
     hud.showDone(source: .macBuiltIn, pasted: true)
     expect(hud.state.statusWord == .done, "HUD shows DONE")
     hud.finishDoneFlash()
     expect(hud.state == .hidden, "HUD auto-hides after DONE flash")
+
+    hud.showSent(source: .voxchordKey)
+    expect(hud.state.statusWord == .sent, "HUD shows SENT")
+    hud.finishDoneFlash()
+    expect(hud.state == .hidden, "HUD auto-hides after SENT flash")
+
+    // Verify rendered VoiceHUDPanel checkmark alignment on Done & Sent
+    _ = NSApplication.shared
+    let renderedHUD = VoiceHUDPanel(headless: false)
+    renderedHUD.isEnabled = true
+    renderedHUD.showDone(source: .voxchordKey, pasted: true, autoHideDelay: 60)
+    renderedHUD.debugPrepareForSnapshot()
+    if let iconFrame = renderedHUD.debugDoneIconFrame, let rootBounds = renderedHUD.debugPanelView?.bounds {
+        expect(iconFrame.maxX >= rootBounds.width - 15 && iconFrame.maxX <= rootBounds.width - 13,
+               "HUD Done checkmark is flush to right margin (maxX=\(Int(iconFrame.maxX)), width=\(Int(rootBounds.width)))")
+        expect(iconFrame.midX > rootBounds.midX + 60,
+               "HUD Done checkmark is right-aligned rather than centered")
+    } else {
+        expect(false, "HUD Done checkmark frame should be visible")
+    }
+    renderedHUD.showSent(source: .voxchordKey, autoHideDelay: 60)
+    renderedHUD.debugPrepareForSnapshot()
+    if let iconFrame = renderedHUD.debugDoneIconFrame, let rootBounds = renderedHUD.debugPanelView?.bounds {
+        expect(iconFrame.maxX >= rootBounds.width - 15 && iconFrame.maxX <= rootBounds.width - 13,
+               "HUD Sent checkmark is flush to right margin (maxX=\(Int(iconFrame.maxX)), width=\(Int(rootBounds.width)))")
+    } else {
+        expect(false, "HUD Sent checkmark frame should be visible")
+    }
+    renderedHUD.hide()
 
     // Bottom-center positioning
     let frame = VoiceHUDPanel.targetFrame(for: VoiceHUDPanel.normalSize, on: nil)
@@ -650,7 +679,7 @@ do {
            "HUD frame centers horizontally at bottom margin")
 }
 
-// Verify en & zh-Hans VoiceEngine.strings parity and busy translation
+// Verify en & zh-Hans VoiceEngine.strings parity and busy/done/sent translations
 do {
     let args = CommandLine.arguments
     if let resourcesFlagIndex = args.firstIndex(of: "--resources"),
@@ -666,6 +695,10 @@ do {
                "en VoiceEngine.strings has busy copy")
         expect(zhDict["Other device is recording"] == "其他设备正在录音",
                "zh-Hans VoiceEngine.strings has Chinese busy copy")
+        expect(enDict["Done"] == "Done" && zhDict["Done"] == "已完成",
+               "VoiceEngine.strings has bilingual Done copy")
+        expect(enDict["Sent"] == "Sent" && zhDict["Sent"] == "已发送",
+               "VoiceEngine.strings has bilingual Sent copy")
     }
 }
 

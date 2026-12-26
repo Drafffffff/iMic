@@ -743,11 +743,17 @@ extension AppDelegate {
 
         let activeSource = sources.activeSource
         let displaySource = activeSource ?? sources.lastSource
+        let keyBatteryTag: String = {
+            guard sources.key.isReady || sources.key.linkState == .usbConnected,
+                  let compact = sources.key.batteryCompactText else { return "" }
+            return " · KEY \(compact)"
+        }()
 
         if listening {
             let sourceName = (activeSource ?? .iphone).displayName
             let sourceTag = (activeSource ?? .iphone).techTag
-            setActiveSourceBadge("ACTIVE · \(sourceTag)", highlighted: true)
+            let suffix = activeSource == .voxchordKey ? (sources.key.batteryCompactText.map { " · \($0)" } ?? "") : ""
+            setActiveSourceBadge("ACTIVE · \(sourceTag)\(suffix)", highlighted: true)
             stageTitle.font = .systemFont(ofSize: 20, weight: .semibold)
             stageTitle.stringValue = L10n.text("Listening via %@…", L10n.argument(sourceName))
             switch activeSource ?? .iphone {
@@ -796,7 +802,7 @@ extension AppDelegate {
                 stageTitle.stringValue = L10n.text("Configure your Model Studio API Key first##b5e24567")
                 stageHint.stringValue = L10n.text("Open setup and paste your Model Studio Key to get started.")
             } else if sources.anyReady {
-                setActiveSourceBadge("READY · \(sources.readyCount)/3 SOURCES", highlighted: true)
+                setActiveSourceBadge("READY · \(sources.readyCount)/3 SOURCES\(keyBatteryTag)", highlighted: true)
                 stageTitle.stringValue = L10n.text("Ready to speak")
                 stageHint.stringValue = readySourcesHint(for: sources)
             } else {
@@ -889,7 +895,7 @@ extension AppDelegate {
             keyBatteryPercent: sources.key.batteryPercent,
             keyCharging: sources.key.isCharging
         )
-        let key = "\(phase)|\(presentation.menuTitle)|\(sources.readyCount)|\(sources.activeSource?.rawValue ?? "")"
+        let key = "\(phase)|\(presentation.menuTitle)|\(sources.readyCount)|\(sources.activeSource?.rawValue ?? "")|\(sources.key.batteryPercent ?? -1)|\(sources.key.isExternalPower)"
         if key != lastStatusBarKey {
             lastStatusBarKey = key
             button.image = MicStatusBarIcons.image(presentation)

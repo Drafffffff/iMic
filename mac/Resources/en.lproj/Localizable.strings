@@ -13,6 +13,9 @@
 "%@ · %@" = "%@ · %@";
 "%@ · 16 kHz" = "%@ · 16 kHz";
 "%@ — release to type into the active app automatically." = "%@ — release to type into the active app automatically.";
+"%@%% · Charging" = "%@%% · Charging";
+"%@%% · Full" = "%@%% · Full";
+"%@%% · USB" = "%@%% · USB";
 "%@, %@, %@" = "%@, %@, %@";
 "%@: %@. Original text kept." = "%@: %@. Original text kept.";
 "01   Install and open VoxChord on your iPhone\n\n02   Connect your iPhone and Mac to the same Wi-Fi\n\n03   Tap the computer name at the top of your iPhone and enter the pairing code" = "01   Install and open VoxChord on your iPhone\n\n02   Connect your iPhone and Mac to the same Wi-Fi\n\n03   Tap the computer name at the top of your iPhone and enter the pairing code";
@@ -72,6 +75,7 @@
 "BLE online" = "BLE online";
 "Back" = "Back";
 "Back##da336fdc" = "Back";
+"Battery" = "Battery";
 "Below are the last preferences confirmed by your Mac, rather than the unsaved changes." = "Below are the last preferences confirmed by your Mac, rather than the unsaved changes.";
 "Below are your Mac's saved preferences. Wait for a new confirmation after each change." = "Below are your Mac's saved preferences. Wait for a new confirmation after each change.";
 "Bluetooth" = "Bluetooth";
@@ -259,6 +263,7 @@
 "Display effects" = "Display effects";
 "Don't Allow" = "Don't Allow";
 "Done" = "Done";
+"Double-tap VoxChord Key on USB-C to enter purple light mode, or connect in VOXKEYBOOT mode." = "Double-tap VoxChord Key on USB-C to enter purple light mode, or connect in VOXKEYBOOT mode.";
 "Download and install updates automatically" = "Download and install updates automatically";
 "Drag VoxChord to Applications and open it from there first. Otherwise, permission will be lost the next time you open it." = "Drag VoxChord to Applications and open it from there first. Otherwise, permission will be lost the next time you open it.";
 "Drag here to clear the text field" = "Drag here to clear the text field";
@@ -322,6 +327,7 @@
 "Forget Mac" = "Forget Mac";
 "Forget all pairings" = "Forget all pairings";
 "Forget##ccdebb93" = "Forget";
+"Full" = "Full";
 "Full rant" = "Full rant";
 "Full ring" = "Full ring";
 "Full ring warms the whole ring where text lands. Flowing arc moves text slowly around the ring. Fixed arc stays at the landing point." = "Full ring warms the whole ring where text lands. Flowing arc moves text slowly around the ring. Fixed arc stays at the landing point.";
@@ -343,6 +349,7 @@
 "Highlight disabled. Text is still written once polish finishes. Original Model Studio text is kept if polish fails." = "Highlight disabled. Text is still written once polish finishes. Original Model Studio text is kept if polish fails.";
 "Highlight text after polish" = "Highlight text after polish";
 "Hold %@ on this Mac" = "Hold %@ on this Mac";
+"Hold the VoxChord Key button down while clicking Upgrade so the bootloader can unlock." = "Hold the VoxChord Key button down while clicking Upgrade so the bootloader can unlock.";
 "Hold the bar below, speak for at least half a second, then release to send" = "Hold the bar below, speak for at least half a second, then release to send";
 "Hold the bar, slide up, then release to cancel without sending" = "Hold the bar, slide up, then release to cancel without sending";
 "Hold the bottom bar to speak" = "Hold the bottom bar to speak";
@@ -475,6 +482,7 @@
 "No Mac selected" = "No Mac selected";
 "No Model Studio API Key configured on your Mac" = "No Model Studio API Key configured on your Mac";
 "No Model Studio API Key yet" = "No Model Studio API Key yet";
+"No VoxChord Key detected on USB. Plug in the USB-C cable and double-tap the key to enter purple mode." = "No VoxChord Key detected on USB. Plug in the USB-C cable and double-tap the key to enter purple mode.";
 "No VoxChord Key detected on USB. Plug in the USB-C cable and wake the key." = "No VoxChord Key detected on USB. Plug in the USB-C cable and wake the key.";
 "No app available for typing" = "No app available for typing";
 "No audio received" = "No audio received";
@@ -871,6 +879,7 @@
 "USB Pair" = "USB Pair";
 "USB Pair / Re-pair…" = "USB Pair / Re-pair…";
 "USB Pairing & Firmware Upgrade" = "USB Pairing & Firmware Upgrade";
+"USB Power" = "USB Power";
 "USB connected" = "USB connected";
 "USB ready" = "USB ready";
 "USB-C setup" = "USB-C setup";
@@ -910,6 +919,7 @@
 "Voice and keystrokes go to this Mac over the local network" = "Voice and keystrokes go to this Mac over the local network";
 "Voice send command" = "Voice command: Send";
 "VoxChord Debug Playground" = "VoxChord Debug Playground";
+"VoxChord Key rejected pairing (%@). Re-enter purple mode and try again." = "VoxChord Key rejected pairing (%@). Re-enter purple mode and try again.";
 "VoxChord Key · USB Setup & Firmware" = "VoxChord Key · USB Setup & Firmware";
 "VoxChord Settings" = "VoxChord Settings";
 "VoxChord Update" = "VoxChord Update";
@@ -956,6 +966,7 @@
 "hold on your iPhone" = "hold on your iPhone";
 "https://workspace.ap-southeast-1.maas.aliyuncs.com/compatible-mode/v1" = "https://workspace.ap-southeast-1.maas.aliyuncs.com/compatible-mode/v1";
 "iPhone disconnected" = "iPhone disconnected";
+"macOS blocked writing to VOXKEYBOOT. Allow VoxChord in System Settings → Privacy & Security → Files & Folders → Removable Volumes, then retry." = "macOS blocked writing to VOXKEYBOOT. Allow VoxChord in System Settings → Privacy & Security → Files & Folders → Removable Volumes, then retry.";
 "macOS could not find this app's login item. Reopen VoxChord from Applications." = "macOS could not find this app's login item. Reopen VoxChord from Applications.";
 "qwnotecli not found. Install and sign in to qwnotecli first." = "qwnotecli not found. Install and sign in to qwnotecli first.";
 "the active app" = "the active app";

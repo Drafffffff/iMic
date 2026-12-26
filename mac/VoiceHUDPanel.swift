@@ -270,6 +270,7 @@ final class VoiceHUDPanel {
     private var statusDot: NSView?
     private var waveformView: VoiceHUDWaveformView?
     private var doneIconView: NSImageView?
+    private var completionLabel: NSTextField?
     private var busySubtitleLabel: NSTextField?
     private var statusWordLabel: NSTextField?
 
@@ -286,6 +287,23 @@ final class VoiceHUDPanel {
     }
 
     var state: VoiceHUDState { machine.state }
+
+    #if DEBUG
+    var debugPanelView: NSView? { containerView }
+    var debugDoneIconFrame: NSRect? {
+        guard let icon = doneIconView, !icon.isHidden else { return nil }
+        containerView?.layoutSubtreeIfNeeded()
+        return icon.frame
+    }
+    var debugCompletionText: String? {
+        guard let label = completionLabel, !label.isHidden else { return nil }
+        return label.stringValue
+    }
+    func debugPrepareForSnapshot() {
+        renderCurrentState(resetWaveform: false)
+        containerView?.layoutSubtreeIfNeeded()
+    }
+    #endif
 
     init(headless: Bool = false) {
         self.headless = headless
@@ -458,12 +476,21 @@ final class VoiceHUDPanel {
             tagLabel.centerYAnchor.constraint(equalTo: chip.centerYAnchor)
         ])
 
-        // Center: waveform / done check / busy subtitle
+        // Center: waveform / completion label / busy subtitle
         let waveform = VoiceHUDWaveformView()
         waveform.translatesAutoresizingMaskIntoConstraints = false
 
+        let doneLabel = NSTextField(labelWithString: "")
+        doneLabel.font = .systemFont(ofSize: 12, weight: .medium)
+        doneLabel.textColor = MicBrand.ivory
+        doneLabel.lineBreakMode = .byTruncatingTail
+        doneLabel.isHidden = true
+        doneLabel.translatesAutoresizingMaskIntoConstraints = false
+
         let doneIcon = NSImageView()
         doneIcon.image = NSImage(systemSymbolName: "checkmark.circle.fill", accessibilityDescription: "Done")
+        doneIcon.symbolConfiguration = NSImage.SymbolConfiguration(pointSize: 15, weight: .semibold)
+        doneIcon.imageScaling = .scaleProportionallyDown
         doneIcon.contentTintColor = MicBrand.ivory
         doneIcon.isHidden = true
         doneIcon.translatesAutoresizingMaskIntoConstraints = false
@@ -478,7 +505,7 @@ final class VoiceHUDPanel {
         let centerContainer = NSView()
         centerContainer.translatesAutoresizingMaskIntoConstraints = false
         centerContainer.addSubview(waveform)
-        centerContainer.addSubview(doneIcon)
+        centerContainer.addSubview(doneLabel)
         centerContainer.addSubview(busyLabel)
 
         NSLayoutConstraint.activate([
@@ -487,17 +514,16 @@ final class VoiceHUDPanel {
             waveform.centerYAnchor.constraint(equalTo: centerContainer.centerYAnchor),
             waveform.heightAnchor.constraint(equalToConstant: 22),
 
-            doneIcon.centerXAnchor.constraint(equalTo: centerContainer.centerXAnchor),
-            doneIcon.centerYAnchor.constraint(equalTo: centerContainer.centerYAnchor),
-            doneIcon.widthAnchor.constraint(equalToConstant: 16),
-            doneIcon.heightAnchor.constraint(equalToConstant: 16),
+            doneLabel.leadingAnchor.constraint(equalTo: centerContainer.leadingAnchor, constant: 2),
+            doneLabel.trailingAnchor.constraint(lessThanOrEqualTo: centerContainer.trailingAnchor),
+            doneLabel.centerYAnchor.constraint(equalTo: centerContainer.centerYAnchor),
 
             busyLabel.leadingAnchor.constraint(equalTo: centerContainer.leadingAnchor, constant: 2),
             busyLabel.trailingAnchor.constraint(lessThanOrEqualTo: centerContainer.trailingAnchor),
             busyLabel.centerYAnchor.constraint(equalTo: centerContainer.centerYAnchor)
         ])
 
-        // Right: uppercase technical status word (LISTENING / POLISHING / DONE / BUSY)
+        // Right: uppercase technical status word (LISTENING / POLISHING / BUSY) or right-aligned checkmark (DONE / SENT)
         let statusLabel = NSTextField(labelWithString: "LISTENING")
         statusLabel.alignment = .right
         statusLabel.translatesAutoresizingMaskIntoConstraints = false
@@ -507,6 +533,7 @@ final class VoiceHUDPanel {
         root.addSubview(chip)
         root.addSubview(centerContainer)
         root.addSubview(statusLabel)
+        root.addSubview(doneIcon)
 
         NSLayoutConstraint.activate([
             chip.leadingAnchor.constraint(equalTo: root.leadingAnchor, constant: 9),
@@ -514,6 +541,11 @@ final class VoiceHUDPanel {
 
             statusLabel.trailingAnchor.constraint(equalTo: root.trailingAnchor, constant: -14),
             statusLabel.centerYAnchor.constraint(equalTo: root.centerYAnchor),
+
+            doneIcon.trailingAnchor.constraint(equalTo: root.trailingAnchor, constant: -14),
+            doneIcon.centerYAnchor.constraint(equalTo: root.centerYAnchor),
+            doneIcon.widthAnchor.constraint(equalToConstant: 17),
+            doneIcon.heightAnchor.constraint(equalToConstant: 17),
 
             centerContainer.leadingAnchor.constraint(equalTo: chip.trailingAnchor, constant: 10),
             centerContainer.trailingAnchor.constraint(equalTo: statusLabel.leadingAnchor, constant: -10),
@@ -530,6 +562,7 @@ final class VoiceHUDPanel {
         statusDot = dot
         waveformView = waveform
         doneIconView = doneIcon
+        completionLabel = doneLabel
         busySubtitleLabel = busyLabel
         statusWordLabel = statusLabel
         return hud
@@ -581,7 +614,9 @@ final class VoiceHUDPanel {
             waveformView?.isHidden = false
             waveformView?.setMode(.listening)
             doneIconView?.isHidden = true
+            completionLabel?.isHidden = true
             busySubtitleLabel?.isHidden = true
+            statusWordLabel?.isHidden = false
             statusDot?.layer?.backgroundColor = MicBrand.orange.cgColor
             sourceIconView?.contentTintColor = MicBrand.orange
             containerView?.layer?.backgroundColor = Self.panelInk.cgColor
@@ -593,7 +628,9 @@ final class VoiceHUDPanel {
             waveformView?.isHidden = false
             waveformView?.setMode(.polishing)
             doneIconView?.isHidden = true
+            completionLabel?.isHidden = true
             busySubtitleLabel?.isHidden = true
+            statusWordLabel?.isHidden = false
             statusDot?.layer?.backgroundColor = MicBrand.orange.cgColor
             sourceIconView?.contentTintColor = MicBrand.ivory
             containerView?.layer?.backgroundColor = Self.panelInk.cgColor
@@ -606,37 +643,45 @@ final class VoiceHUDPanel {
             stopShimmerTimer()
             waveformView?.isHidden = true
             waveformView?.setMode(.done)
-            doneIconView?.image = NSImage(systemSymbolName: "checkmark.circle.fill", accessibilityDescription: "Done")
+            busySubtitleLabel?.isHidden = true
+            statusWordLabel?.isHidden = true
+            completionLabel?.isHidden = false
+            completionLabel?.stringValue = VoiceStrings.text("Done")
+            completionLabel?.textColor = MicBrand.ivory
+            doneIconView?.image = NSImage(systemSymbolName: "checkmark.circle.fill", accessibilityDescription: VoiceStrings.text("Done"))
             doneIconView?.isHidden = false
             doneIconView?.contentTintColor = pasted ? MicBrand.orange : MicBrand.ivory
-            busySubtitleLabel?.isHidden = true
-            statusDot?.layer?.backgroundColor = MicBrand.ivory.cgColor
+            statusDot?.layer?.backgroundColor = (pasted ? MicBrand.orange : MicBrand.ivory).cgColor
             sourceIconView?.contentTintColor = MicBrand.ivory
             containerView?.layer?.backgroundColor = Self.panelInk.cgColor
             containerView?.layer?.borderColor = NSColor.white.withAlphaComponent(0.18).cgColor
             containerView?.layer?.borderWidth = 1
-            setStatusWord(.done, color: MicBrand.ivory)
 
         case .sent:
             stopShimmerTimer()
             waveformView?.isHidden = true
             waveformView?.setMode(.done)
-            doneIconView?.image = NSImage(systemSymbolName: "return", accessibilityDescription: "Sent")
+            busySubtitleLabel?.isHidden = true
+            statusWordLabel?.isHidden = true
+            completionLabel?.isHidden = false
+            completionLabel?.stringValue = VoiceStrings.text("Sent")
+            completionLabel?.textColor = MicBrand.ivory
+            doneIconView?.image = NSImage(systemSymbolName: "checkmark.circle.fill", accessibilityDescription: VoiceStrings.text("Sent"))
             doneIconView?.isHidden = false
             doneIconView?.contentTintColor = MicBrand.orange
-            busySubtitleLabel?.isHidden = true
             statusDot?.layer?.backgroundColor = MicBrand.orange.cgColor
             sourceIconView?.contentTintColor = MicBrand.orange
             containerView?.layer?.backgroundColor = Self.panelInk.cgColor
             containerView?.layer?.borderColor = MicBrand.orange.withAlphaComponent(0.45).cgColor
             containerView?.layer?.borderWidth = 1
-            setStatusWord(.sent, color: MicBrand.orange)
 
         case .busy:
             stopShimmerTimer()
             waveformView?.isHidden = true
             doneIconView?.isHidden = true
+            completionLabel?.isHidden = true
             busySubtitleLabel?.isHidden = false
+            statusWordLabel?.isHidden = false
             busySubtitleLabel?.stringValue = machine.state.busySubtitle ?? VoiceStrings.text("Other device is recording")
             statusDot?.layer?.backgroundColor = Self.busyRed.cgColor
             sourceIconView?.contentTintColor = Self.busyRed

@@ -17181,6 +17181,193 @@
           }
         }
       }
+    },
+    "USB Power": {
+      "extractionState": "manual",
+      "localizations": {
+        "en": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "USB Power"
+          }
+        },
+        "zh-Hans": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "USB 供电"
+          }
+        }
+      }
+    },
+    "%@%% · Full": {
+      "extractionState": "manual",
+      "localizations": {
+        "en": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "%@%% · Full"
+          }
+        },
+        "zh-Hans": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "%@%% · 已充满"
+          }
+        }
+      }
+    },
+    "%@%% · Charging": {
+      "extractionState": "manual",
+      "localizations": {
+        "en": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "%@%% · Charging"
+          }
+        },
+        "zh-Hans": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "%@%% · 充电中"
+          }
+        }
+      }
+    },
+    "%@%% · USB": {
+      "extractionState": "manual",
+      "localizations": {
+        "en": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "%@%% · USB"
+          }
+        },
+        "zh-Hans": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "%@%% · USB 供电"
+          }
+        }
+      }
+    },
+    "Full": {
+      "extractionState": "manual",
+      "localizations": {
+        "en": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Full"
+          }
+        },
+        "zh-Hans": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "已充满"
+          }
+        }
+      }
+    },
+    "Battery": {
+      "extractionState": "manual",
+      "localizations": {
+        "en": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Battery"
+          }
+        },
+        "zh-Hans": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "电池供电"
+          }
+        }
+      }
+    },
+    "Hold the VoxChord Key button down while clicking Upgrade so the bootloader can unlock.": {
+      "extractionState": "manual",
+      "localizations": {
+        "en": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Hold the VoxChord Key button down while clicking Upgrade so the bootloader can unlock."
+          }
+        },
+        "zh-Hans": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "请按住 VoxChord Key 实体按键不松手，再点击升级以解锁引导盘。"
+          }
+        }
+      }
+    },
+    "macOS blocked writing to VOXKEYBOOT. Allow VoxChord in System Settings → Privacy & Security → Files & Folders → Removable Volumes, then retry.": {
+      "extractionState": "manual",
+      "localizations": {
+        "en": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "macOS blocked writing to VOXKEYBOOT. Allow VoxChord in System Settings → Privacy & Security → Files & Folders → Removable Volumes, then retry."
+          }
+        },
+        "zh-Hans": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "macOS 阻止了写入 VOXKEYBOOT。请在「系统设置 → 隐私与安全性 → 文件与文件夹 → 可移动宗卷」中允许 VoxChord，然后重试。"
+          }
+        }
+      }
+    },
+    "No VoxChord Key detected on USB. Plug in the USB-C cable and double-tap the key to enter purple mode.": {
+      "extractionState": "manual",
+      "localizations": {
+        "en": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "No VoxChord Key detected on USB. Plug in the USB-C cable and double-tap the key to enter purple mode."
+          }
+        },
+        "zh-Hans": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "未在 USB 检测到 VoxChord Key。请插上 USB-C 线并快速双击按键进入紫灯模式。"
+          }
+        }
+      }
+    },
+    "VoxChord Key rejected pairing (%@). Re-enter purple mode and try again.": {
+      "extractionState": "manual",
+      "localizations": {
+        "en": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "VoxChord Key rejected pairing (%@). Re-enter purple mode and try again."
+          }
+        },
+        "zh-Hans": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "VoxChord Key 拒绝了配对指令（%@），请重新进入紫灯模式后重试。"
+          }
+        }
+      }
+    },
+    "Double-tap VoxChord Key on USB-C to enter purple light mode, or connect in VOXKEYBOOT mode.": {
+      "extractionState": "manual",
+      "localizations": {
+        "en": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Double-tap VoxChord Key on USB-C to enter purple light mode, or connect in VOXKEYBOOT mode."
+          }
+        },
+        "zh-Hans": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "请先插上 USB-C 并双击 VoxChord Key 进入紫灯模式，或直接挂载 VOXKEYBOOT 引导盘。"
+          }
+        }
+      }
     }
   },
   "version": "1.0"

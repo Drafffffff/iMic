@@ -615,6 +615,22 @@ if let output = ProcessInfo.processInfo.arguments.first(where: { $0.hasPrefix("-
     }
     try! app.vocabulary.replaceAll(VocabularyPreview.entries)
     settings.vocabularySettings?.addField.stringValue = ""
+    // Populate realistic live VoxChord Key 0.3.0 telemetry for visual inspection of battery + firmware UI.
+    app.hardwareKeyStore.updateLiveTelemetry(
+        hotLinked: true,
+        batteryPercent: 96,
+        batteryMV: 4160,
+        usbPowered: true,
+        chargingState: "charging_est",
+        isCharging: true,
+        activeSlot: 1,
+        pairedSlotsMask: 1,
+        currentMacID: app.store.macID,
+        currentMacName: app.store.macName,
+        firmwareVersion: "0.3.0",
+        serialNumber: "A5AAE37CA0BD7233"
+    )
+    app.refreshUI()
     for pane in SettingsPane.allCases {
         settings.select(pane); settings.window.makeKeyAndOrderFront(nil)
         RunLoop.main.run(until: Date().addingTimeInterval(0.15))
@@ -622,6 +638,15 @@ if let output = ProcessInfo.processInfo.arguments.first(where: { $0.hasPrefix("-
     }
     settings.window.orderOut(nil)
     app.show(); captureView(app.window.contentView!.superview!, "main")
+    let hudCapture = VoiceHUDPanel(headless: false)
+    hudCapture.isEnabled = true
+    hudCapture.showDone(source: .voxchordKey, pasted: true, autoHideDelay: 60)
+    hudCapture.debugPrepareForSnapshot()
+    if let hudView = hudCapture.debugPanelView { captureView(hudView, "hud-done") }
+    hudCapture.showSent(source: .voxchordKey, autoHideDelay: 60)
+    hudCapture.debugPrepareForSnapshot()
+    if let hudView = hudCapture.debugPanelView { captureView(hudView, "hud-sent") }
+    hudCapture.hide()
     let wizard = SetupWizard(host: app)
     wizard.reopen(at: .key); wizard.previewKeyState("invalid")
     RunLoop.main.run(until: Date().addingTimeInterval(0.1))

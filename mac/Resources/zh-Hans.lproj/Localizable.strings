@@ -13,6 +13,9 @@
 "%@ · %@" = "%@ · %@";
 "%@ · 16 kHz" = "%@ · 16 kHz";
 "%@ — release to type into the active app automatically." = "%@，松手后自动输入到当前应用。";
+"%@%% · Charging" = "%@%% · 充电中";
+"%@%% · Full" = "%@%% · 已充满";
+"%@%% · USB" = "%@%% · USB 供电";
 "%@, %@, %@" = "%@，%@，%@";
 "%@: %@. Original text kept." = "%@：%@，已保留原文。";
 "01   Install and open VoxChord on your iPhone\n\n02   Connect your iPhone and Mac to the same Wi-Fi\n\n03   Tap the computer name at the top of your iPhone and enter the pairing code" = "01   在 iPhone 上安装并打开 VoxChord\n\n02   让 iPhone 与 Mac 连接同一 Wi-Fi\n\n03   点 iPhone 顶部的电脑名称，输入配对码";
@@ -72,6 +75,7 @@
 "BLE online" = "蓝牙在线";
 "Back" = "返回";
 "Back##da336fdc" = "上一步";
+"Battery" = "电池供电";
 "Below are the last preferences confirmed by your Mac, rather than the unsaved changes." = "下方是 Mac 上次确认的偏好，而非未保存的更改。";
 "Below are your Mac's saved preferences. Wait for a new confirmation after each change." = "下方为当前 Mac 已保存的偏好。每次调整后，请等待新的确认。";
 "Bluetooth" = "蓝牙";
@@ -259,6 +263,7 @@
 "Display effects" = "显示效果";
 "Don't Allow" = "不允许";
 "Done" = "完成";
+"Double-tap VoxChord Key on USB-C to enter purple light mode, or connect in VOXKEYBOOT mode." = "请先插上 USB-C 并双击 VoxChord Key 进入紫灯模式，或直接挂载 VOXKEYBOOT 引导盘。";
 "Download and install updates automatically" = "自动下载并安装更新";
 "Drag VoxChord to Applications and open it from there first. Otherwise, permission will be lost the next time you open it." = "请先把 VoxChord 拖到「应用程序」文件夹，再从那里打开，否则授权在下次打开时会失效。";
 "Drag here to clear the text field" = "拉入清空输入框";
@@ -322,6 +327,7 @@
 "Forget Mac" = "删除配对设备";
 "Forget all pairings" = "解除全部配对";
 "Forget##ccdebb93" = "解除";
+"Full" = "已充满";
 "Full rant" = "暴躁吐槽";
 "Full ring" = "整环充能";
 "Full ring warms the whole ring where text lands. Flowing arc moves text slowly around the ring. Fixed arc stays at the landing point." = "整环充能让文字落点处的圆环整体变暖；流动光弧让文字沿圆环缓慢流转；静止光弧停在落点。";
@@ -343,6 +349,7 @@
 "Highlight disabled. Text is still written once polish finishes. Original Model Studio text is kept if polish fails." = "已关闭扫光；仍等待润色结束后一次回写，失败保留百炼原文。";
 "Highlight text after polish" = "润色完成时扫光";
 "Hold %@ on this Mac" = "在本机按住 %@";
+"Hold the VoxChord Key button down while clicking Upgrade so the bootloader can unlock." = "请按住 VoxChord Key 实体按键不松手，再点击升级以解锁引导盘。";
 "Hold the bar below, speak for at least half a second, then release to send" = "按住下方横条，至少说半秒，松手发送";
 "Hold the bar, slide up, then release to cancel without sending" = "按住横条向上滑，松手取消，不会发送";
 "Hold the bottom bar to speak" = "按住底部横条开始说话";
@@ -475,6 +482,7 @@
 "No Mac selected" = "尚未选择 Mac";
 "No Model Studio API Key configured on your Mac" = "Mac 尚未配置百炼 API Key";
 "No Model Studio API Key yet" = "还没有百炼 API Key";
+"No VoxChord Key detected on USB. Plug in the USB-C cable and double-tap the key to enter purple mode." = "未在 USB 检测到 VoxChord Key。请插上 USB-C 线并快速双击按键进入紫灯模式。";
 "No VoxChord Key detected on USB. Plug in the USB-C cable and wake the key." = "未检测到 USB 连接的 VoxChord Key，请插好 USB-C 数据线并唤醒按键。";
 "No app available for typing" = "没有可输入的应用";
 "No audio received" = "没有收到声音";
@@ -871,6 +879,7 @@
 "USB Pair" = "USB 配对";
 "USB Pair / Re-pair…" = "USB 一键配对 / 重配…";
 "USB Pairing & Firmware Upgrade" = "USB 一键配对与固件升级";
+"USB Power" = "USB 供电";
 "USB connected" = "USB 已连接";
 "USB ready" = "USB 就绪";
 "USB-C setup" = "插线配置";
@@ -910,6 +919,7 @@
 "Voice and keystrokes go to this Mac over the local network" = "语音和按键通过局域网发送到这台 Mac";
 "Voice send command" = "说「发送」直接发送";
 "VoxChord Debug Playground" = "VoxChord 硬件与音频调试面板";
+"VoxChord Key rejected pairing (%@). Re-enter purple mode and try again." = "VoxChord Key 拒绝了配对指令（%@），请重新进入紫灯模式后重试。";
 "VoxChord Key · USB Setup & Firmware" = "VoxChord Key · USB 配对与固件";
 "VoxChord Settings" = "VoxChord 设置";
 "VoxChord Update" = "VoxChord 更新";
@@ -956,6 +966,7 @@
 "hold on your iPhone" = "在 iPhone 上按住说话";
 "https://workspace.ap-southeast-1.maas.aliyuncs.com/compatible-mode/v1" = "https://业务空间.cn-beijing.maas.aliyuncs.com/compatible-mode/v1";
 "iPhone disconnected" = "iPhone 已断开";
+"macOS blocked writing to VOXKEYBOOT. Allow VoxChord in System Settings → Privacy & Security → Files & Folders → Removable Volumes, then retry." = "macOS 阻止了写入 VOXKEYBOOT。请在「系统设置 → 隐私与安全性 → 文件与文件夹 → 可移动宗卷」中允许 VoxChord，然后重试。";
 "macOS could not find this app's login item. Reopen VoxChord from Applications." = "系统未找到此应用的登录项，请从「应用程序」重新打开 VoxChord。";
 "qwnotecli not found. Install and sign in to qwnotecli first." = "未检测到 qwnotecli，请先安装并登录 qwnotecli。";
 "the active app" = "当前应用";
