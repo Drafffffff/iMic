@@ -2,6 +2,28 @@
 <rss xmlns:sparkle="http://www.andymatuschak.org/xml-namespaces/sparkle" version="2.0">
   <channel>
     <item>
+      <title>VoxChord 1.7.1 (21)</title>
+      <pubDate>Sat, 26 Dec 2026 19:16:10 GMT</pubDate>
+      <sparkle:version>21</sparkle:version>
+      <sparkle:shortVersionString>1.7.1</sparkle:shortVersionString>
+      <sparkle:minimumSystemVersion>13.0</sparkle:minimumSystemVersion>
+      <description>&lt;style&gt;:root{color-scheme:light dark;}body{font-family:-apple-system,BlinkMacSystemFont,"SF Pro Text",sans-serif;font-size:13px;line-height:1.6;margin:14px 16px;}h1{font-size:17px;margin:0 0 10px;}h2{font-size:14px;margin:14px 0 6px;}h3{font-size:13px;margin:10px 0 4px;}p{margin:6px 0;}ul{margin:6px 0;padding-left:18px;}li{margin:4px 0;}code{font-family:ui-monospace,SFMono-Regular,Menlo,monospace;font-size:12px;padding:1px 4px;border-radius:4px;background:rgba(128,128,128,.16);}a{color:#ff6a00;text-decoration:none;}&lt;/style&gt;&lt;h1&gt;VoxChord 1.7.1&lt;/h1&gt;
+&lt;h2&gt;主要更新&lt;/h2&gt;
+&lt;h3&gt;VoxChord Key 双电脑多槽位修复与 Rev B 0.3.1 固件（Mac &amp;amp; 硬件）&lt;/h3&gt;
+&lt;ul&gt;&lt;li&gt;&lt;strong&gt;内置 Rev B 0.3.1 固件（CRC16 5964）&lt;/strong&gt;：严格锁定仅连接当前活跃槽位，修复切换至槽位 2/3 时被旁边已配对电脑静默回连并覆盖 NVS 槽位的问题；修复 &lt;code&gt;radio.c&lt;/code&gt; 无标签回退地址污染与配对首帧 &lt;code&gt;hello&lt;/code&gt; 汇报旧槽位的缺陷，并优化短按中止与多击手势窗口。&lt;/li&gt;&lt;li&gt;&lt;strong&gt;跨电脑槽位自动同步与去重&lt;/strong&gt;：&lt;code&gt;0.3.1&lt;/code&gt; 固件通过 USB 产品描述符被动标识能力，新电脑接入 USB 紫灯后自动读取硬件全部 3 个 NVS 槽位并自动预选首个空槽（不再误覆写槽位 1），Mac 端同步修复 BLE/USB 槽位同机去重并新增旧版固件手动「读取槽位」兼容入口。&lt;/li&gt;&lt;/ul&gt;
+&lt;h3&gt;「设备与音源」与 USB 向导极简重构（Mac）&lt;/h3&gt;
+&lt;ul&gt;&lt;li&gt;&lt;strong&gt;彻底分清蓝牙连接与本机 USB 接入&lt;/strong&gt;：设置页与菜单栏中，蓝牙状态严格只表达本机无线语音链路（「蓝牙已连本机」/「蓝牙待命」/「未配对」）；仅当硬件真实插在本机 USB-C 时才额外显示「USB 已接入本机」小徽标，未接入时彻底隐藏。&lt;/li&gt;&lt;li&gt;&lt;strong&gt;零调试杂音的极简设置面板&lt;/strong&gt;：移除「未知 / — / USB-C / BLE」等占位信息，仅在拿到真实读数时右侧清爽展示电池图标与固件版本号（如 &lt;code&gt;96% · v0.3.1&lt;/code&gt;），三槽位卡片居中精简呈现。&lt;/li&gt;&lt;li&gt;&lt;strong&gt;聚焦 2 步式 USB 配对与固件升级向导&lt;/strong&gt;：将配对与固件升级拆分为独立 2 步流程并去除串口路径等技术噪音；统一修正进入紫灯手势为「连按 4 下实体键」（旧版固件为双击），固件升级第 2 步加入高对比橙色加粗提示块，明确提醒「请一直按住实体键不要松手，再点击『开始写入』，直到出现写入进度再松手」。&lt;/li&gt;&lt;/ul&gt;
+&lt;h3&gt;Mac 本机直录稳定性修复（Mac）&lt;/h3&gt;
+&lt;ul&gt;&lt;li&gt;&lt;strong&gt;修复右 Option 启动直录误报音频设备变化&lt;/strong&gt;：默认麦克风不再于启动时重复触发 CoreAudio 设备重设，并在引擎启动后平滑处理 &lt;code&gt;AVAudioEngineConfigurationChange&lt;/code&gt;——同设备无实质变更时忽略，采样率协商或启动路由稳定期间自动在引擎内重挂 tap 继续录音，仅在输入设备真正拔出或无法恢复时才取消提示。&lt;/li&gt;&lt;/ul&gt;
+&lt;h2&gt;下载与安装&lt;/h2&gt;
+&lt;ul&gt;&lt;li&gt;&lt;strong&gt;macOS 13+&lt;/strong&gt;：&lt;code&gt;VoxChord-1.7.1-macOS-universal.dmg&lt;/code&gt;，支持 Apple Silicon 与 Intel，使用 Developer ID 签名并通过 Apple 公证。已安装的 Mac 客户端会通过自动更新收到本版本。&lt;/li&gt;&lt;li&gt;&lt;strong&gt;iPhone / iOS 17+&lt;/strong&gt;：&lt;a href="https://apps.apple.com/app/id6829771739"&gt;App Store&lt;/a&gt;（本次为 Mac 端与硬件固件维护更新，iOS 1.7.0 保持原有 App Store 审核队列不变）。&lt;/li&gt;&lt;li&gt;&lt;strong&gt;自行签名安装&lt;/strong&gt;：&lt;code&gt;iMic-1.7.1-iOS-unsigned.ipa&lt;/code&gt; 是未签名真机包，需使用自己的 Apple ID 或开发团队重新签名，不能直接点击安装。&lt;/li&gt;&lt;li&gt;&lt;strong&gt;校验&lt;/strong&gt;：安装包与 &lt;code&gt;SHA256SUMS.txt&lt;/code&gt; 放在同一目录，执行 &lt;code&gt;shasum -a 256 -c SHA256SUMS.txt&lt;/code&gt;。&lt;/li&gt;&lt;li&gt;完整源码对应本 Release 的 &lt;code&gt;v1.7.1&lt;/code&gt; 标签。&lt;/li&gt;&lt;/ul&gt;
+&lt;h2&gt;构建&lt;/h2&gt;
+&lt;ul&gt;&lt;li&gt;Mac：1.7.1（21）。&lt;/li&gt;&lt;li&gt;内置硬件固件：VoxChord Key Rev B &lt;code&gt;0.3.1&lt;/code&gt;（CRC16 &lt;code&gt;5964&lt;/code&gt;）。&lt;/li&gt;&lt;/ul&gt;
+&lt;h2&gt;验证&lt;/h2&gt;
+&lt;ul&gt;&lt;li&gt;&lt;code&gt;DEVELOPER_DIR=/Applications/Xcode.app/Contents/Developer swift test&lt;/code&gt;（123/123）：全套协议与核心单测通过。&lt;/li&gt;&lt;li&gt;&lt;code&gt;./scripts/test-voice-engine.sh&lt;/code&gt;（104/104，含 &lt;code&gt;LocalMicConfigChangePolicy&lt;/code&gt; 回归）、&lt;code&gt;./scripts/test-mac-settings.sh&lt;/code&gt;（中英双语实拍截图核验）、&lt;code&gt;./scripts/test-pairing-popup.sh&lt;/code&gt;、&lt;code&gt;./scripts/test-l10n.sh&lt;/code&gt;（1055 keys）、&lt;code&gt;hardware/voxchord-key/tests/interop.py&lt;/code&gt;（双主机槽位互操作）、&lt;code&gt;python3 tools/check-site.py&lt;/code&gt;、&lt;code&gt;./scripts/package-release.sh --check-only&lt;/code&gt;：全部通过。&lt;/li&gt;&lt;/ul&gt;</description>
+      <enclosure url="https://github.com/Drafffffff/iMic/releases/download/v1.7.1/VoxChord-1.7.1-macOS-universal.dmg" length="4404715" type="application/octet-stream" sparkle:edSignature="BnK4QuwelCTyl4dfrfU2QiEaZ/nGR+PM/KEdsSuQillLH0zmROqpqw4H14bgqeRdF9Zk4nkM+9NTkO1ge2kcCQ==" />
+    </item>
+    <item>
       <title>VoxChord 1.7.0 (20)</title>
       <pubDate>Sat, 26 Dec 2026 18:11:54 GMT</pubDate>
       <sparkle:version>20</sparkle:version>
