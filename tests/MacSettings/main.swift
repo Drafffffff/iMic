@@ -107,6 +107,20 @@ check(FocusLossClipboardPolicy.backupIfEnabled("retained text", defaults: MacPre
 check(simulatedClipboard == "retained text", "Backup copied full text when enabled")
 focusCopyCheck.performClick(nil)
 check(focusCopyCheck.state == .off && !FocusLossClipboardPolicy.isEnabled(defaults: MacPreferences.defaults), "Toggling back off persists to MacPreferences")
+
+let hudCheck = allViews(generalPane).compactMap { $0 as? NSButton }.first {
+    $0.title == L10n.text("Show floating voice HUD")
+}!
+check(hudCheck === app.voiceHUDCheck, "Floating voice HUD checkbox is wired to AppDelegate")
+check(hudCheck.state == .off && !app.voiceHUD.isEnabled, "Floating voice HUD defaults to off")
+app.voiceHUD.showListening(source: .macBuiltIn)
+check(app.voiceHUD.state == .hidden, "Floating voice HUD does not activate while disabled")
+hudCheck.performClick(nil)
+check(hudCheck.state == .on && app.voiceHUD.isEnabled, "Enabling floating voice HUD persists and hot-applies")
+app.voiceHUD.showListening(source: .macBuiltIn)
+check(app.voiceHUD.state == .listening(source: .macBuiltIn), "Enabled floating voice HUD activates immediately")
+hudCheck.performClick(nil)
+check(hudCheck.state == .off && !app.voiceHUD.isEnabled && app.voiceHUD.state == .hidden, "Disabling floating voice HUD hides active HUD immediately")
 app.transcriptText = "Focus lost sample"
 app.lastInsertSucceeded = false
 app.lastInsertFailureCode = "focus_lost"
@@ -639,7 +653,7 @@ if let output = ProcessInfo.processInfo.arguments.first(where: { $0.hasPrefix("-
     settings.window.orderOut(nil)
     app.show(); captureView(app.window.contentView!.superview!, "main")
     let hudCapture = VoiceHUDPanel(headless: false)
-    hudCapture.isEnabled = true
+    hudCapture.previewForceEnabled = true
     hudCapture.showDone(source: .voxchordKey, pasted: true, autoHideDelay: 60)
     hudCapture.debugPrepareForSnapshot()
     if let hudView = hudCapture.debugPanelView { captureView(hudView, "hud-done") }

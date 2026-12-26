@@ -17368,6 +17368,40 @@
           }
         }
       }
+    },
+    "Show floating voice HUD": {
+      "extractionState": "manual",
+      "localizations": {
+        "en": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Show floating voice HUD"
+          }
+        },
+        "zh-Hans": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "屏幕底部悬浮录音提示条"
+          }
+        }
+      }
+    },
+    "Display a compact status pill at the bottom of the screen while speaking and polishing.": {
+      "extractionState": "manual",
+      "localizations": {
+        "en": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Display a compact status pill at the bottom of the screen while speaking and polishing."
+          }
+        },
+        "zh-Hans": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "说话与润色时在屏幕底部显示轻量状态浮层。"
+          }
+        }
+      }
     }
   },
   "version": "1.0"

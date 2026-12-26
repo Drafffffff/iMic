@@ -260,6 +260,7 @@
 "Disconnected from your Mac. Local recognition text is kept." = "Disconnected from your Mac. Local recognition text is kept.";
 "Disconnected##40c61a41" = "Disconnected";
 "Disconnected. Reconnect to confirm whether changes were saved." = "Disconnected. Reconnect to confirm whether changes were saved.";
+"Display a compact status pill at the bottom of the screen while speaking and polishing." = "Display a compact status pill at the bottom of the screen while speaking and polishing.";
 "Display effects" = "Display effects";
 "Don't Allow" = "Don't Allow";
 "Done" = "Done";
@@ -755,6 +756,7 @@
 "Show %@" = "Show %@";
 "Show Key" = "Show Key";
 "Show VoxChord in Finder" = "Show VoxChord in Finder";
+"Show floating voice HUD" = "Show floating voice HUD";
 "Show main window at launch" = "Show main window at launch";
 "Show pong heartbeats" = "Show pong heartbeats";
 "Shows actual volume over the last 1.92 seconds from left to right, rather than a frequency distribution." = "Shows actual volume over the last 1.92 seconds from left to right, rather than a frequency distribution.";

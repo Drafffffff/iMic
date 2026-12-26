@@ -649,10 +649,20 @@ do {
     hud.finishDoneFlash()
     expect(hud.state == .hidden, "HUD auto-hides after SENT flash")
 
-    // Verify rendered VoiceHUDPanel checkmark alignment on Done & Sent
+    // Verify default-off persistence, immediate hide on disable, and right-aligned checkmark on Done & Sent
     _ = NSApplication.shared
+    MacPreferences.defaults.removeObject(forKey: VoiceHUDPanel.enabledDefaultsKey)
+    defer { MacPreferences.defaults.removeObject(forKey: VoiceHUDPanel.enabledDefaultsKey) }
     let renderedHUD = VoiceHUDPanel(headless: false)
+    expect(!VoiceHUDPanel.defaultEnabled && !renderedHUD.isEnabled,
+           "Floating Voice HUD defaults to disabled")
+    renderedHUD.showListening(source: .voxchordKey)
+    expect(renderedHUD.state == .hidden && !renderedHUD.debugIsPanelVisible,
+           "Disabled Voice HUD stays hidden on showListening")
+
     renderedHUD.isEnabled = true
+    expect(MacPreferences.defaults.bool(forKey: VoiceHUDPanel.enabledDefaultsKey),
+           "Enabling Voice HUD persists to UserDefaults")
     renderedHUD.showDone(source: .voxchordKey, pasted: true, autoHideDelay: 60)
     renderedHUD.debugPrepareForSnapshot()
     if let iconFrame = renderedHUD.debugDoneIconFrame, let rootBounds = renderedHUD.debugPanelView?.bounds {
@@ -671,6 +681,10 @@ do {
     } else {
         expect(false, "HUD Sent checkmark frame should be visible")
     }
+    // Disabling while active hides the HUD immediately
+    renderedHUD.isEnabled = false
+    expect(renderedHUD.state == .hidden && !MacPreferences.defaults.bool(forKey: VoiceHUDPanel.enabledDefaultsKey),
+           "Disabling Voice HUD while active immediately hides it and persists false")
     renderedHUD.hide()
 
     // Bottom-center positioning

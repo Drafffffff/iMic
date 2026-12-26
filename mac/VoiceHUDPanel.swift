@@ -253,6 +253,7 @@ private final class VoiceHUDWaveformView: NSView {
 /// Never steals keyboard focus from the active editor.
 final class VoiceHUDPanel {
     static let enabledDefaultsKey = "voiceHUD.enabled"
+    static let defaultEnabled = false
     static let normalSize = NSSize(width: 284, height: 44)
     static let busySize = NSSize(width: 356, height: 44)
     static let bottomMargin: CGFloat = 28
@@ -277,19 +278,24 @@ final class VoiceHUDPanel {
     private var dismissWork: DispatchWorkItem?
     private var shimmerTimer: Timer?
     private let headless: Bool
+    /// Non-persisted override used exclusively by UI previews / screenshot fixtures.
+    var previewForceEnabled = false
 
     var isEnabled: Bool {
-        get { MacPreferences.defaults.object(forKey: Self.enabledDefaultsKey) as? Bool ?? true }
+        get { MacPreferences.defaults.object(forKey: Self.enabledDefaultsKey) as? Bool ?? Self.defaultEnabled }
         set {
             MacPreferences.defaults.set(newValue, forKey: Self.enabledDefaultsKey)
-            if !newValue { hide() }
+            if !newValue && !previewForceEnabled { hide() }
         }
     }
+
+    private var effectiveEnabled: Bool { previewForceEnabled || isEnabled }
 
     var state: VoiceHUDState { machine.state }
 
     #if DEBUG
     var debugPanelView: NSView? { containerView }
+    var debugIsPanelVisible: Bool { panel?.isVisible == true }
     var debugDoneIconFrame: NSRect? {
         guard let icon = doneIconView, !icon.isHidden else { return nil }
         containerView?.layoutSubtreeIfNeeded()
@@ -318,21 +324,24 @@ final class VoiceHUDPanel {
     // MARK: - Public Controls
 
     func showListening(source: VoiceSource) {
+        guard effectiveEnabled else { return }
         machine.showListening(source: source)
         renderCurrentState(resetWaveform: true)
     }
 
     func updateLevel(_ level: Double) {
-        guard case .listening = machine.state else { return }
+        guard effectiveEnabled, case .listening = machine.state else { return }
         waveformView?.pushLevel(level)
     }
 
     func showPolishing(source: VoiceSource) {
+        guard effectiveEnabled else { return }
         machine.showPolishing(source: source)
         renderCurrentState(resetWaveform: false)
     }
 
     func showDone(source: VoiceSource, pasted: Bool, autoHideDelay: TimeInterval = 1.15) {
+        guard effectiveEnabled else { return }
         machine.showDone(source: source, pasted: pasted)
         renderCurrentState(resetWaveform: false)
         scheduleTimer(after: autoHideDelay) { [weak self] in
@@ -343,6 +352,7 @@ final class VoiceHUDPanel {
     }
 
     func showSent(source: VoiceSource, autoHideDelay: TimeInterval = 0.95) {
+        guard effectiveEnabled else { return }
         machine.showSent(source: source)
         renderCurrentState(resetWaveform: false)
         scheduleTimer(after: autoHideDelay) { [weak self] in
@@ -357,6 +367,7 @@ final class VoiceHUDPanel {
         requestedSource: VoiceSource,
         autoDismissDelay: TimeInterval = 1.65
     ) {
+        guard effectiveEnabled else { return }
         machine.showBusy(activeSource: activeSource, requestedSource: requestedSource)
         renderCurrentState(resetWaveform: false, pulseRedBorder: true)
         scheduleTimer(after: autoDismissDelay) { [weak self] in
@@ -571,7 +582,7 @@ final class VoiceHUDPanel {
     private func renderCurrentState(resetWaveform: Bool, pulseRedBorder: Bool = false) {
         guard !headless else { return }
 
-        if machine.state == .hidden || !isEnabled {
+        if machine.state == .hidden || !effectiveEnabled {
             stopShimmerTimer()
             fadeOutAndHide()
             return

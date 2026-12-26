@@ -155,7 +155,10 @@ final class SettingsWindowCoordinator: NSObject, NSWindowDelegate {
         defaults.set(pane.rawValue, forKey: "settings.selectedPane")
         if pane == .permissions { refreshPermissions() }
         if pane == .devices { refreshDevicesAndInputs() }
-        if pane == .general { refreshLoginState(); refreshUpdates() }
+        if pane == .general {
+            refreshLoginState(); refreshUpdates()
+            app?.voiceHUDCheck?.state = app?.voiceHUD.isEnabled == true ? .on : .off
+        }
         if pane == .vocabulary { vocabularySettings?.reload() }
         if pane == .advanced { refreshQwenNoteState() }
         window.recalculateKeyViewLoop()
@@ -177,7 +180,11 @@ final class SettingsWindowCoordinator: NSObject, NSWindowDelegate {
         }
         window.setFrame(frame, display: true, animate: window.isVisible)
     }
-    func show() { refreshCredentials(); refreshPermissions(); refreshDevicesAndInputs(); refreshLoginState(); refreshUpdates(); refreshQwenNoteState(); resize() }
+    func show() {
+        refreshCredentials(); refreshPermissions(); refreshDevicesAndInputs(); refreshLoginState(); refreshUpdates(); refreshQwenNoteState()
+        app?.voiceHUDCheck?.state = app?.voiceHUD.isEnabled == true ? .on : .off
+        resize()
+    }
 
     private func column(_ views: [NSView], spacing: CGFloat = 12) -> NSStackView {
         let stack = app!.column(views, spacing: spacing); stack.detachesHiddenViews = true
@@ -223,8 +230,16 @@ final class SettingsWindowCoordinator: NSObject, NSWindowDelegate {
             key: FocusLossClipboardPolicy.preferenceKey,
             defaultValue: FocusLossClipboardPolicy.defaultEnabled
         )
+        app.voiceHUDCheck = app.checkbox(
+            L10n.text("Show floating voice HUD"),
+            #selector(AppDelegate.toggleVoiceHUD),
+            key: VoiceHUDPanel.enabledDefaultsKey,
+            defaultValue: VoiceHUDPanel.defaultEnabled
+        )
         let input = column([app.automatic, app.livePreviewCheck, app.autoCopyOnFocusLossCheck,
             note(L10n.text("When no editable text field is focused, typing is skipped and the full text stays on your iPhone string for resending. Turn this on to also copy it to the Mac clipboard.")),
+            app.voiceHUDCheck,
+            note(L10n.text("Display a compact status pill at the bottom of the screen while speaking and polishing.")),
             note(L10n.text("Some editors use keyboard compatibility mode, which may duplicate or delete text by mistake. Keypresses, clicks, or app switches stop automatic revisions for this session."))], spacing: 9)
         loginCheck = NSButton(checkboxWithTitle: L10n.text("Launch at login"), target: self, action: #selector(toggleLogin))
         loginCheck.setAccessibilityLabel(loginCheck.title)

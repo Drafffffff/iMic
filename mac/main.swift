@@ -117,6 +117,7 @@ final class AppDelegate: NSObject, NSApplicationDelegate, NSWindowDelegate {
     var polishOutputPicker: NSPopUpButton!
     var livePreviewCheck: NSButton!
     var autoCopyOnFocusLossCheck: NSButton!
+    var voiceHUDCheck: NSButton!
     var polishSweepCheck: NSButton!
     var polishSweepHint: NSTextField!
     let polishEffect = TextPolishEffect()
@@ -2270,6 +2271,12 @@ final class AppDelegate: NSObject, NSApplicationDelegate, NSWindowDelegate {
         IMicLog.write("mac.settings", "autoCopyOnFocusLoss=\(enabled)")
     }
 
+    @objc func toggleVoiceHUD() {
+        let enabled = voiceHUDCheck.state == .on
+        voiceHUD.isEnabled = enabled
+        IMicLog.write("mac.settings", "voiceHUD=\(enabled)")
+    }
+
     @objc func togglePolishSweep() {
         MacPreferences.defaults.set(polishSweepCheck.state == .on, forKey: "polishSweep")
         if polishSweepCheck.state == .on { TextPolishEffect.prewarm() }
@@ -2517,19 +2524,24 @@ final class AppDelegate: NSObject, NSApplicationDelegate, NSWindowDelegate {
             )))
             setStatus(defaultIdleStatusText())
         case "hud-listening":
+            voiceHUD.previewForceEnabled = true
             voiceHUD.showListening(source: .macBuiltIn)
             voiceHUD.updateLevel(0.62)
             setStatus(L10n.text("Listening…"))
         case "hud-polishing":
+            voiceHUD.previewForceEnabled = true
             voiceHUD.showPolishing(source: .voxchordKey)
             setStatus(L10n.text("Polishing…"))
         case "hud-done":
+            voiceHUD.previewForceEnabled = true
             voiceHUD.showDone(source: .iphone, pasted: true, autoHideDelay: 30)
             setStatus(L10n.text("Typed"))
         case "hud-sent":
+            voiceHUD.previewForceEnabled = true
             voiceHUD.showSent(source: .voxchordKey, autoHideDelay: 30)
             setStatus(L10n.text("Return"))
         case "hud-busy":
+            voiceHUD.previewForceEnabled = true
             voiceHUD.showBusy(activeSource: .iphone, requestedSource: .macBuiltIn, autoDismissDelay: 30)
             setStatus(VoiceStrings.text("Other device is recording"))
         default:
