@@ -153,6 +153,7 @@
 "Configure your Model Studio API Key first##b5e24567" = "Configure your Model Studio API Key first";
 "Confirmed by your Mac" = "Confirmed by your Mac";
 "Connect VoxChord Key B with a USB-C data cable. New keys wake with a press; paired keys double-tap to enter purple pairing mode." = "Connect VoxChord Key B with a USB-C data cable. New keys wake with a press; paired keys double-tap to enter purple pairing mode.";
+"Connect VoxChord Key B with a USB-C data cable. New keys wake with a press; paired keys quad-tap (4 quick taps) to enter purple pairing mode." = "Connect VoxChord Key B with a USB-C data cable. New keys wake with a press; paired keys quad-tap (4 quick taps) to enter purple pairing mode.";
 "Connect later" = "Connect later";
 "Connect or enable an input source" = "Connect or enable an input source";
 "Connect to a Mac that supports polish preferences and wait for the current save to finish." = "Connect to a Mac that supports polish preferences and wait for the current save to finish.";
@@ -403,6 +404,7 @@
 "Keep the original sentence with a touch of vintage movie-dub wording." = "Keep the original sentence with a touch of vintage movie-dub wording.";
 "Keep the original sentence, adding a short, playfully redundant phrase." = "Keep the original sentence, adding a short, playfully redundant phrase.";
 "Keep your iPhone and Mac on the same Wi-Fi and allow Local Network access." = "Keep your iPhone and Mac on the same Wi-Fi and allow Local Network access.";
+"Key gestures: Hold = Speak · 2× Tap = Return · 2× Tap + Hold 0.8s = Switch Slot · 4× Tap (USB-C) = Purple Pair / UF2" = "Key gestures: Hold = Speak · 2× Tap = Return · 2× Tap + Hold 0.8s = Switch Slot · 4× Tap (USB-C) = Purple Pair / UF2";
 "Key rejected" = "Key rejected";
 "Korean" = "Korean";
 "Launch at login" = "Launch at login";
@@ -484,6 +486,7 @@
 "No Model Studio API Key configured on your Mac" = "No Model Studio API Key configured on your Mac";
 "No Model Studio API Key yet" = "No Model Studio API Key yet";
 "No VoxChord Key detected on USB. Plug in the USB-C cable and double-tap the key to enter purple mode." = "No VoxChord Key detected on USB. Plug in the USB-C cable and double-tap the key to enter purple mode.";
+"No VoxChord Key detected on USB. Plug in the USB-C cable and quad-tap (4 quick taps) the key to enter purple mode." = "No VoxChord Key detected on USB. Plug in the USB-C cable and quad-tap (4 quick taps) the key to enter purple mode.";
 "No VoxChord Key detected on USB. Plug in the USB-C cable and wake the key." = "No VoxChord Key detected on USB. Plug in the USB-C cable and wake the key.";
 "No app available for typing" = "No app available for typing";
 "No audio received" = "No audio received";
@@ -623,8 +626,10 @@
 "Pull up to delete / Pull to the top to clear" = "Pull up to delete / Pull to the top to clear";
 "Pull up to delete a character" = "Pull up to delete a character";
 "Pull up to delete. Slide left or right to move the cursor." = "Pull up to delete. Slide left or right to move the cursor.";
+"Quad-tap (4 quick taps) VoxChord Key on USB-C to enter purple light mode, or connect in VOXKEYBOOT mode." = "Quad-tap (4 quick taps) VoxChord Key on USB-C to enter purple light mode, or connect in VOXKEYBOOT mode.";
 "Quit VoxChord" = "Quit VoxChord";
 "QwenNote A2 input" = "QwenNote A2 input";
+"Read Slots" = "Read Slots";
 "Reading Mac preferences" = "Reading Mac preferences";
 "Ready standby" = "Ready standby";
 "Ready to speak" = "Ready to speak";

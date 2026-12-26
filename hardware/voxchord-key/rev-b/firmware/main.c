@@ -41,6 +41,7 @@ static struct peer_record legacy_peer;
 static bool has_slots, has_legacy;
 static char code[7];
 static int pairing_target_slot;
+static bool in_pairing_handshake;
 
 static int read_settings(const char *name, size_t len, settings_read_cb read_cb, void *arg)
 {
@@ -70,10 +71,19 @@ static int save_slots(void)
     return settings_save_one("voice/slots", &store, sizeof(store));
 }
 
+static int ascii_ncasecmp(const char *a, const char *b, size_t n);
+
 static int on_link_save_peer(const struct peer_record *rec)
 {
     int s = pairing_target_slot;
     if (s < 0 || s >= VK_MAX_SLOTS) s = store.active;
+    /* Deduplicate: if this Mac was previously stored in another slot, clear the old slot. */
+    for (int i = 0; i < VK_MAX_SLOTS; i++) {
+        if (i != s && (store.mask & BIT(i)) && !ascii_ncasecmp(store.slots[i].mac, rec->mac, 36)) {
+            memset(&store.slots[i], 0, sizeof(store.slots[i]));
+            store.mask &= (uint8_t)~BIT(i);
+        }
+    }
     store.slots[s] = *rec;
     store.mask |= (uint8_t)BIT(s);
     store.active = (uint8_t)s;
@@ -303,8 +313,13 @@ static void fill_telemetry(struct key_telemetry *out)
     out->battery_pct = battery_pct_from_mv(mv);
     out->usb_powered = cable;
     out->charging_state = evaluate_charging_state(mv, cable);
-    out->host_slot = (store.mask & BIT(store.active)) ? (store.active + 1) : 0;
-    out->paired_slots = store.mask;
+    if (in_pairing_handshake && pairing_target_slot >= 0 && pairing_target_slot < VK_MAX_SLOTS) {
+        out->host_slot = pairing_target_slot + 1;
+        out->paired_slots = (int)(store.mask | (uint8_t)BIT(pairing_target_slot));
+    } else {
+        out->host_slot = (store.mask & BIT(store.active)) ? (store.active + 1) : 0;
+        out->paired_slots = store.mask;
+    }
 }
 
 /* ---------------- USB CDC Provisioning, Query & UF2 ---------------- */
@@ -406,8 +421,14 @@ static int provision(struct peer_record *out_rec)
             code[6] = 0;
             pairing_target_slot = choose_pair_slot(out_rec->mac, req_slot);
             memset(line, 0, sizeof(line));
-            uart_puts("OK pairing\n");
-            k_msleep(20);
+            {
+                char ack[48];
+                int next_mask = (int)(store.mask | (uint8_t)BIT(pairing_target_slot));
+                snprintf(ack, sizeof(ack), "OK pairing slot=%d mask=%d\n",
+                         pairing_target_slot + 1, next_mask);
+                uart_puts(ack);
+            }
+            k_msleep(50);
             usb_disable();
             return 0;
         }
@@ -550,7 +571,7 @@ static void produce(void *unused1, void *unused2, void *unused3)
 
     atomic_set(&pdm_stopping, 1);
     nrfx_pdm_stop(&pdm);
-    k_msleep(25);
+    k_msleep(atomic_get(&stop_requested) ? 10 : 25);
     nrfx_pdm_uninit(&pdm);
     mic_sleep_pins();
     if (hf_held) onoff_release(hf_mgr);
@@ -664,17 +685,17 @@ static enum gesture classify_gesture(bool already_released, bool woke_from_off)
         led_off();
     }
 
-    /* Tap 1 completed -> check for Tap 2 within 350 ms. */
-    if (!wait_for_press_ms(350)) return GESTURE_SINGLE_TAP;
+    /* Tap 1 completed -> check for Tap 2 within 400 ms. */
+    if (!wait_for_press_ms(400)) return GESTURE_SINGLE_TAP;
     if (!wait_for_release_ms(350)) return GESTURE_DOUBLE_TAP;
 
-    /* Tap 2 completed -> check for Tap 3 within 350 ms. */
-    if (!wait_for_press_ms(350)) return GESTURE_DOUBLE_TAP;
+    /* Tap 2 completed -> check for Tap 3 within 400 ms. */
+    if (!wait_for_press_ms(400)) return GESTURE_DOUBLE_TAP;
 
     /* Press 3 down:
      *   - Hold >= 0.8 s -> immediately blink next slot color N times; release < 6 s -> SWITCH_SLOT
      *   - Hold >= 3.0 s -> warning red glow; hold >= 6.0 s -> FACTORY_RESET
-     *   - Quick release (< 0.8 s) -> check for Tap 4 within 350 ms -> QUAD_TAP (else NONE). */
+     *   - Quick release (< 0.8 s) -> check for Tap 4 within 400 ms -> QUAD_TAP (else NONE). */
     int64_t third_down = k_uptime_get();
     bool previewed_switch = false;
     bool warned_reset = false;
@@ -697,9 +718,9 @@ static enum gesture classify_gesture(bool already_released, bool woke_from_off)
     led_off();
     if (previewed_switch) return GESTURE_SWITCH_SLOT;
 
-    /* Quick 3rd tap (< 0.8 s): debounce and check for 4th tap within 350 ms. */
+    /* Quick 3rd tap (< 0.8 s): debounce and check for 4th tap within 400 ms. */
     k_msleep(20);
-    if (!wait_for_press_ms(350)) return GESTURE_NONE;
+    if (!wait_for_press_ms(400)) return GESTURE_NONE;
     (void)wait_for_release_ms(500);
     return GESTURE_QUAD_TAP;
 }
@@ -746,29 +767,18 @@ static int connect_and_auth_slot(struct peer_record *active_rec, bool pairing)
     k_thread_create(&keygen_thread, keygen_stack, K_THREAD_STACK_SIZEOF(keygen_stack),
                     keygen_entry, NULL, NULL, NULL, K_PRIO_PREEMPT(6), 0, K_NO_WAIT);
 
-    int err;
-    int matched = store.active;
-    if (pairing) {
-        err = radio_connect(active_rec->mac);
-    } else {
-        const char *macs[VK_MAX_SLOTS] = {
-            store.slots[0].mac, store.slots[1].mac, store.slots[2].mac
-        };
-        err = radio_connect_slots(macs, store.mask, store.active, &matched);
-    }
+    /* Always connect strictly to the selected target Mac (either pairing target or
+     * currently active slot). Never silently fall back to another slot or overwrite
+     * store.active behind the user's back when two paired Macs are on the same desk. */
+    int err = radio_connect(active_rec->mac);
     k_thread_join(&keygen_thread, K_FOREVER);
     if (!err) err = keygen_err;
-    if (!err && !pairing && matched >= 0 && matched < VK_MAX_SLOTS) {
-        if (matched != store.active) {
-            store.active = (uint8_t)matched;
-            (void)save_slots();
-        }
-        *active_rec = store.slots[matched];
-    }
+    in_pairing_handshake = pairing;
     if (!err) err = link_start(active_rec, code, pairing);
     memset(code, 0, sizeof(code));
     int64_t end = k_uptime_get() + 12000;
     while (!err && !link_ready() && k_uptime_get() < end) { err = link_poll(); k_msleep(2); }
+    in_pairing_handshake = false;
     if (err || !link_ready()) return err ? err : -ETIMEDOUT;
     return 0;
 }

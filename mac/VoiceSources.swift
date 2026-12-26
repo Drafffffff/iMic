@@ -454,12 +454,23 @@ final class HardwareKeyMetadataStore {
         onChange?()
     }
 
-    func recordUSBProvision(slot: Int, macID: String, macName: String, serialNumber: String?) {
+    func recordUSBProvision(
+        slot: Int,
+        macID: String,
+        macName: String,
+        serialNumber: String?,
+        pairedSlotsMask: Int? = nil
+    ) {
         let clamped = max(1, min(3, slot))
         update { state in
             state.activeSlot = clamped
             if let serialNumber, !serialNumber.isEmpty {
                 state.serialNumber = serialNumber
+            }
+            for idx in 0..<3 where idx != (clamped - 1) {
+                if state.slots[idx].macID?.caseInsensitiveCompare(macID) == .orderedSame {
+                    state.slots[idx] = VoxChordKeySlot(index: idx + 1, macID: nil, macName: nil, pairedAt: nil)
+                }
             }
             state.slots[clamped - 1] = VoxChordKeySlot(
                 index: clamped,
@@ -467,6 +478,21 @@ final class HardwareKeyMetadataStore {
                 macName: macName,
                 pairedAt: Date()
             )
+            if let mask = pairedSlotsMask {
+                for idx in 0..<3 where idx != (clamped - 1) {
+                    let occupied = (mask & (1 << idx)) != 0
+                    if !occupied {
+                        state.slots[idx] = VoxChordKeySlot(index: idx + 1, macID: nil, macName: nil, pairedAt: nil)
+                    } else if !state.slots[idx].isOccupied {
+                        state.slots[idx] = VoxChordKeySlot(
+                            index: idx + 1,
+                            macID: "paired-slot-\(idx + 1)",
+                            macName: nil,
+                            pairedAt: Date()
+                        )
+                    }
+                }
+            }
             state.linkState = .standby
             state.lastSeenAt = Date()
         }
@@ -548,12 +574,33 @@ final class HardwareKeyMetadataStore {
                     }
                 }
             } else if let mask = pairedSlotsMask {
+                let activeIdx = (1...3).contains(state.activeSlot) ? (state.activeSlot - 1) : -1
                 for idx in 0..<3 {
                     let occupied = (mask & (1 << idx)) != 0
                     if !occupied {
                         state.slots[idx] = VoxChordKeySlot(index: idx + 1, macID: nil, macName: nil, pairedAt: nil)
+                    } else if idx == activeIdx, hotLinked == true, let currentMacID {
+                        // The live BLE link is authoritatively bound to this Mac on activeIdx.
+                        state.slots[idx] = VoxChordKeySlot(
+                            index: idx + 1,
+                            macID: currentMacID,
+                            macName: currentMacName ?? state.slots[idx].macName,
+                            pairedAt: state.slots[idx].pairedAt ?? Date()
+                        )
+                    } else if let currentMacID,
+                              idx != activeIdx,
+                              activeIdx >= 0,
+                              hotLinked == true,
+                              state.slots[idx].macID?.caseInsensitiveCompare(currentMacID) == .orderedSame {
+                        // Demote stale self-ownership on a non-active occupied slot (it belongs to another Mac).
+                        state.slots[idx] = VoxChordKeySlot(
+                            index: idx + 1,
+                            macID: "paired-slot-\(idx + 1)",
+                            macName: nil,
+                            pairedAt: state.slots[idx].pairedAt ?? Date()
+                        )
                     } else if !state.slots[idx].isOccupied {
-                        let isActive = (idx + 1) == state.activeSlot
+                        let isActive = idx == activeIdx
                         state.slots[idx] = VoxChordKeySlot(
                             index: idx + 1,
                             macID: isActive ? currentMacID : "paired-slot-\(idx + 1)",

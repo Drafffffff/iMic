@@ -65,10 +65,72 @@ for pairing in [true, false] {
     audio = []; ended = false; started = false; pong = false; returnSent = false
     let child = Process()
     child.executableURL = client
-    child.arguments = [String(port), store.macID, pairing ? store.currentCode() : "-", dir.appendingPathComponent("fixture.bin").path]
+    child.arguments = [String(port), store.macID, pairing ? store.currentCode() : "-", dir.appendingPathComponent("fixture.bin").path, "1", "1"]
     try child.run()
     while child.isRunning { pump() }
     require(child.terminationStatus == 0 && ended && pong && audio.count == 27 && returnSent, "Client failed")
 }
 server.stop()
-print("PASS firmware ↔ Swift LinkServer: pair, persisted-token auth, 20-byte uplink, fragmented downlink, 16k PCM, replay, end, heartbeat, result, hardware return ACK")
+
+// Multi-slot dual-host verification: pair Mac B into Slot 2 (mask=3) and reconnect independently
+let dirB = dir.appendingPathComponent("mac-b", isDirectory: true)
+try FileManager.default.createDirectory(at: dirB, withIntermediateDirectories: true)
+let storeB = PairingStore(directory: dirB)
+let serverB = LinkServer(store: storeB)
+var seenSlotB = 0
+var seenMaskB = 0
+var seenFWB: String?
+var endedB = false
+var pongB = false
+var audioB = [Int]()
+var returnB = false
+func finishBIfReady() {
+    if endedB && pongB && audioB.count == 27 {
+        serverB.send(.result(session: session, text: "Slot 2 OK", latency: 10, pasted: false, target: nil))
+    }
+}
+serverB.onPeersChange = {
+    if let peer = serverB.debugSnapshot().peers.first(where: { $0.isHardwareKey }) {
+        if let s = peer.telemetry.hostSlot { seenSlotB = s }
+        if let m = peer.telemetry.pairedSlots { seenMaskB = m }
+        if let fw = peer.telemetry.fwVersion { seenFWB = fw }
+    }
+}
+serverB.onMessage = { message in
+    switch message.t {
+    case "audio.start": break
+    case "audio.end":
+        endedB = true
+        serverB.send(.ping(5678.5))
+        serverB.send(.audioNeed(session: session, from: 23))
+    case "pong":
+        require(message.hostSlot == 2 && message.pairedSlots == 3, "Pong must carry Slot 2 & mask 3")
+        pongB = true
+        finishBIfReady()
+    case "input":
+        serverB.clearActiveSession()
+        serverB.send(.inputResult(revision: 42, applied: true, action: "return"))
+        returnB = true
+    default: break
+    }
+}
+serverB.onAudio = { packet in
+    audioB.append(Int(packet.seq))
+    finishBIfReady()
+}
+serverB.start()
+let deadlineB = Date().addingTimeInterval(5)
+while serverB.localPort == nil && Date() < deadlineB { pump() }
+guard let portB = serverB.localPort else { fatalError("No Mac B listener") }
+for pairing in [true, false] {
+    audioB = []; endedB = false; pongB = false; returnB = false
+    let child = Process()
+    child.executableURL = client
+    child.arguments = [String(portB), storeB.macID, pairing ? storeB.currentCode() : "-", dir.appendingPathComponent("slot2.bin").path, "2", "3"]
+    try child.run()
+    while child.isRunning { pump() }
+    require(child.terminationStatus == 0 && endedB && pongB && audioB.count == 27 && returnB, "Slot 2 client failed")
+}
+serverB.stop()
+require(seenSlotB == 2 && seenMaskB == 3 && seenFWB == "0.3.1", "Mac B telemetry mismatch: slot=\(seenSlotB) mask=\(seenMaskB) fw=\(seenFWB ?? "-")")
+print("PASS firmware ↔ Swift LinkServer: pair, persisted-token auth, dual-host Slot 1/2 telemetry (0.3.1, mask=3), 20-byte uplink, fragmented downlink, 16k PCM, replay, end, heartbeat, result, hardware return ACK")

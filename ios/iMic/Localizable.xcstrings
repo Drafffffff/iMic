@@ -17402,6 +17402,91 @@
           }
         }
       }
+    },
+    "Read Slots": {
+      "extractionState": "manual",
+      "localizations": {
+        "en": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Read Slots"
+          }
+        },
+        "zh-Hans": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "读取槽位"
+          }
+        }
+      }
+    },
+    "No VoxChord Key detected on USB. Plug in the USB-C cable and quad-tap (4 quick taps) the key to enter purple mode.": {
+      "extractionState": "manual",
+      "localizations": {
+        "en": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "No VoxChord Key detected on USB. Plug in the USB-C cable and quad-tap (4 quick taps) the key to enter purple mode."
+          }
+        },
+        "zh-Hans": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "未在 USB 检测到 VoxChord Key。请插上 USB-C 线并快速连按 4 下按键进入紫灯模式。"
+          }
+        }
+      }
+    },
+    "Quad-tap (4 quick taps) VoxChord Key on USB-C to enter purple light mode, or connect in VOXKEYBOOT mode.": {
+      "extractionState": "manual",
+      "localizations": {
+        "en": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Quad-tap (4 quick taps) VoxChord Key on USB-C to enter purple light mode, or connect in VOXKEYBOOT mode."
+          }
+        },
+        "zh-Hans": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "请先插上 USB-C 并快速连按 4 下 VoxChord Key 进入紫灯模式，或直接挂载 VOXKEYBOOT 引导盘。"
+          }
+        }
+      }
+    },
+    "Connect VoxChord Key B with a USB-C data cable. New keys wake with a press; paired keys quad-tap (4 quick taps) to enter purple pairing mode.": {
+      "extractionState": "manual",
+      "localizations": {
+        "en": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Connect VoxChord Key B with a USB-C data cable. New keys wake with a press; paired keys quad-tap (4 quick taps) to enter purple pairing mode."
+          }
+        },
+        "zh-Hans": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "使用 USB-C 数据线连接 VoxChord Key B。全新设备按一下即可唤醒；已配对设备快速连按 4 下进入紫灯配对模式。"
+          }
+        }
+      }
+    },
+    "Key gestures: Hold = Speak · 2× Tap = Return · 2× Tap + Hold 0.8s = Switch Slot · 4× Tap (USB-C) = Purple Pair / UF2": {
+      "extractionState": "manual",
+      "localizations": {
+        "en": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Key gestures: Hold = Speak · 2× Tap = Return · 2× Tap + Hold 0.8s = Switch Slot · 4× Tap (USB-C) = Purple Pair / UF2"
+          }
+        },
+        "zh-Hans": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "按键手势：长按说话 · 双击发送回车 · 连按两下再长按 0.8 秒切换电脑槽位 · 插线连按 4 下进紫灯配对/升级"
+          }
+        }
+      }
     }
   },
   "version": "1.0"

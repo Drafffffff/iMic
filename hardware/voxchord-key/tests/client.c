@@ -7,6 +7,18 @@
 #include <signal.h>
 static int fd;
 static const char *store;
+static int cli_host_slot = 1;
+static int cli_paired_mask = 1;
+
+static void fixture_telemetry(struct key_telemetry *out) {
+    out->battery_mv = 4060;
+    out->battery_pct = 88;
+    out->usb_powered = true;
+    out->charging_state = "charging_est";
+    out->host_slot = cli_host_slot;
+    out->paired_slots = cli_paired_mask;
+}
+
 int settings_save_one(const char *key,const void *p,size_t n) {
     FILE *f=fopen(store,"wb"); assert(f);
     int err=fwrite(p,1,n,f)!=n;
@@ -29,8 +41,13 @@ static void check(int err,const char *label) {
     if (err) {fprintf(stderr,"%s failed (%d)\n",label,err); exit(1);}
 }
 int main(int argc,char **argv) {
-    assert(argc==5 || argc==6);
+    assert(argc==5 || argc==6 || argc==7);
     alarm(argc==6 ? 120 : 12);
+    if (argc==7) {
+        cli_host_slot = atoi(argv[5]);
+        cli_paired_mask = atoi(argv[6]);
+    }
+    link_set_telemetry_cb(fixture_telemetry);
     struct sockaddr_in address={.sin_family=AF_INET,.sin_port=htons(atoi(argv[1])),
                                .sin_addr.s_addr=htonl(INADDR_LOOPBACK)};
     fd=socket(AF_INET,SOCK_STREAM,0);
@@ -60,7 +77,7 @@ int main(int argc,char **argv) {
     }
     check(link_end(false),"end");
     while(!link_finished()) {check(link_poll(),"result");usleep(500);}
-    if(argc==5) {
+    if(argc==5 || argc==7) {
         link_reset_session();
         check(link_send_return(42),"return");
         bool applied=false;

@@ -153,6 +153,7 @@
 "Configure your Model Studio API Key first##b5e24567" = "先配置百炼 API Key";
 "Confirmed by your Mac" = "已由 Mac 确认";
 "Connect VoxChord Key B with a USB-C data cable. New keys wake with a press; paired keys double-tap to enter purple pairing mode." = "请使用 USB-C 数据线连接 VoxChord Key B。新按键按一下唤醒；已配对按键请快速双击进入紫灯配对窗口。";
+"Connect VoxChord Key B with a USB-C data cable. New keys wake with a press; paired keys quad-tap (4 quick taps) to enter purple pairing mode." = "使用 USB-C 数据线连接 VoxChord Key B。全新设备按一下即可唤醒；已配对设备快速连按 4 下进入紫灯配对模式。";
 "Connect later" = "稍后再连接";
 "Connect or enable an input source" = "连接或启用任一音源即可开始";
 "Connect to a Mac that supports polish preferences and wait for the current save to finish." = "请先连接支持润色偏好设置的 Mac，并等待当前保存完成。";
@@ -403,6 +404,7 @@
 "Keep the original sentence with a touch of vintage movie-dub wording." = "保留原句，点缀老电影式的感叹与措辞。";
 "Keep the original sentence, adding a short, playfully redundant phrase." = "保留原句，加一点短回环和重复的喜感。";
 "Keep your iPhone and Mac on the same Wi-Fi and allow Local Network access." = "确保 iPhone 与 Mac 在同一 Wi-Fi，且已允许「本地网络」。";
+"Key gestures: Hold = Speak · 2× Tap = Return · 2× Tap + Hold 0.8s = Switch Slot · 4× Tap (USB-C) = Purple Pair / UF2" = "按键手势：长按说话 · 双击发送回车 · 连按两下再长按 0.8 秒切换电脑槽位 · 插线连按 4 下进紫灯配对/升级";
 "Key rejected" = "Key 被拒绝";
 "Korean" = "韩文";
 "Launch at login" = "登录时启动";
@@ -484,6 +486,7 @@
 "No Model Studio API Key configured on your Mac" = "Mac 尚未配置百炼 API Key";
 "No Model Studio API Key yet" = "还没有百炼 API Key";
 "No VoxChord Key detected on USB. Plug in the USB-C cable and double-tap the key to enter purple mode." = "未在 USB 检测到 VoxChord Key。请插上 USB-C 线并快速双击按键进入紫灯模式。";
+"No VoxChord Key detected on USB. Plug in the USB-C cable and quad-tap (4 quick taps) the key to enter purple mode." = "未在 USB 检测到 VoxChord Key。请插上 USB-C 线并快速连按 4 下按键进入紫灯模式。";
 "No VoxChord Key detected on USB. Plug in the USB-C cable and wake the key." = "未检测到 USB 连接的 VoxChord Key，请插好 USB-C 数据线并唤醒按键。";
 "No app available for typing" = "没有可输入的应用";
 "No audio received" = "没有收到声音";
@@ -623,8 +626,10 @@
 "Pull up to delete / Pull to the top to clear" = "上拉删除／顶部清空";
 "Pull up to delete a character" = "上拉删除一字";
 "Pull up to delete. Slide left or right to move the cursor." = "向上拉弦删除；左右滑动移动光标";
+"Quad-tap (4 quick taps) VoxChord Key on USB-C to enter purple light mode, or connect in VOXKEYBOOT mode." = "请先插上 USB-C 并快速连按 4 下 VoxChord Key 进入紫灯模式，或直接挂载 VOXKEYBOOT 引导盘。";
 "Quit VoxChord" = "退出 VoxChord";
 "QwenNote A2 input" = "QwenNote A2 语音输入";
+"Read Slots" = "读取槽位";
 "Reading Mac preferences" = "正在读取 Mac 偏好";
 "Ready standby" = "随时待命";
 "Ready to speak" = "已就绪，随时说话";

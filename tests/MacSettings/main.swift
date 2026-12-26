@@ -565,6 +565,53 @@ fakeUF2.replaceSubrange(508..<512, with: withUnsafeBytes(of: UInt32(0x0AB1_6F30)
 check(HardwareUSBProtocol.isValidUF2(fakeUF2), "UF2 validator accepts valid 512-byte UF2 block")
 check(!HardwareUSBProtocol.isValidUF2(Data(repeating: 0, count: 512)), "UF2 validator rejects invalid magic bytes")
 
+// Multi-slot USB INFO, reply parsing, auto-INFO safety gate, and BLE slot deduplication checks.
+do {
+    let parsedReply = HardwareUSBProtocol.parseProvisionReply("OK pairing slot=2 mask=3")
+    check(parsedReply.slot == 2 && parsedReply.mask == 3, "parseProvisionReply extracts slot and bitmask")
+    let legacyDev = USBSerialKeyDevice(calloutPath: "/dev/cu.usbmodem1", serialNumber: "OLD", productName: "VoxChord Key B", vendorID: 0x2FE3, productID: 0x0100)
+    let v031Dev = USBSerialKeyDevice(calloutPath: "/dev/cu.usbmodem2", serialNumber: "NEW", productName: "VoxChord Key B 0.3", vendorID: 0x2FE3, productID: 0x0100)
+    check(!legacyDev.supportsAutoUSBInfo && v031Dev.supportsAutoUSBInfo, "Auto USB INFO activates only on 0.3.1+ descriptor, never legacy D15F")
+
+    let macA = "11111111-1111-4111-8111-111111111111"
+    let macB = app.store.macID
+    let infoJSON = """
+    {"device_type":"voxchord_key","hw_rev":"rev-b","fw_version":"0.3.1","battery_mv":4060,"battery_pct":88,"usb_powered":true,"charging_state":"charging_est","host_slot":1,"paired_slots":1,"slots":["\(macA)","",""]}
+    """
+    let decodedInfo = try! JSONDecoder().decode(USBKeyInfoResponse.self, from: Data(infoJSON.utf8))
+    let slotStore = HardwareKeyMetadataStore(persist: false)
+    slotStore.updateLiveTelemetry(
+        batteryPercent: decodedInfo.batteryPct,
+        batteryMV: decodedInfo.batteryMV,
+        usbPowered: decodedInfo.usbPowered,
+        chargingState: decodedInfo.chargingState,
+        isCharging: true,
+        activeSlot: decodedInfo.hostSlot,
+        pairedSlotsMask: decodedInfo.pairedSlots,
+        slotMacIDs: decodedInfo.slots,
+        currentMacID: macB,
+        currentMacName: "Mac B",
+        firmwareVersion: decodedInfo.fwVersion
+    )
+    check(slotStore.snapshot.slots[0].macID == macA && !slotStore.snapshot.slots[1].isOccupied && !slotStore.snapshot.slots[2].isOccupied,
+          "INFO JSON populates Slot 1 with other Mac while keeping Slot 2/3 empty")
+
+    // Simulate stale Mac B assignment in Slot 1, then live BLE telemetry confirming Mac B is actually Slot 2 with mask=3
+    slotStore.recordUSBProvision(slot: 1, macID: macB, macName: "Mac B", serialNumber: "SN1")
+    slotStore.updateLiveTelemetry(
+        hotLinked: true,
+        activeSlot: 2,
+        pairedSlotsMask: 3,
+        currentMacID: macB,
+        currentMacName: "Mac B",
+        firmwareVersion: "0.3.1"
+    )
+    check(slotStore.snapshot.activeSlot == 2 &&
+          slotStore.snapshot.slots[0].isOccupied && slotStore.snapshot.slots[0].macID != macB &&
+          slotStore.snapshot.slots[1].macID == macB && !slotStore.snapshot.slots[2].isOccupied,
+          "Live BLE telemetry deduplicates stale self-ownership and maps Slot 1=Paired, Slot 2=This Mac, Slot 3=Empty")
+}
+
 // Menu bar includes 3-source live status rows & Mac direct recording toggle.
 check(app.menuKeyStatusItem != nil && app.menuPhoneStatusItem != nil && app.menuMacStatusItem != nil && app.menuMacDirectItem != nil, "Status menu exposes all three sources and Mac direct recording toggle")
 app.toggleMenuMacDirect()

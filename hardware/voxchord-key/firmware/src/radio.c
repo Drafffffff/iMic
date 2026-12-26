@@ -12,7 +12,7 @@
 #include "link_constants.h"
 static struct bt_uuid_128 ids[] = {VK_SERVICE, VK_UPLINK, VK_DOWNLINK, VK_IDENTITY};
 static struct bt_conn *conn;
-static bt_addr_le_t candidate, fallback_cand, skip[8];
+static bt_addr_le_t candidate, fallback_cand, skip[16];
 static size_t skipped;
 static uint16_t handles[4], service_end, ccc_end;
 static char identity[37];
@@ -104,6 +104,14 @@ static bool is_skipped(const bt_addr_le_t *addr)
     return false;
 }
 
+static void remember_skipped(const bt_addr_le_t *addr)
+{
+    if (is_skipped(addr)) return;
+    if (skipped < ARRAY_SIZE(skip)) {
+        bt_addr_le_copy(&skip[skipped++], addr);
+    }
+}
+
 static void advertisement(const bt_addr_le_t *addr, int8_t rssi, uint8_t type,
                           struct net_buf_simple *ad)
 {
@@ -136,10 +144,18 @@ static void advertisement(const bt_addr_le_t *addr, int8_t rssi, uint8_t type,
         e->flags |= 4;
     }
 
-    if (!(e->flags & 2)) return; /* Must advertise VoxChord service UUID. */
-
     if (e->flags & 4) {
         int slot = match_slot_tag(e->tag);
+        if (slot < 0) {
+            /* Tagged Mac does NOT match our target slot: skip immediately and clear any
+             * untagged fallback cached from its earlier ADV_IND so it can never hijack! */
+            remember_skipped(addr);
+            if (atomic_get(&has_fallback) && !bt_addr_le_cmp(&fallback_cand, addr)) {
+                atomic_clear(&has_fallback);
+            }
+            return;
+        }
+        if (!(e->flags & 2)) return; /* Wait for ADV_IND confirming VoxChord service UUID. */
         if (slot == scan_preferred) {
             if (atomic_cas(&found, 0, 1)) {
                 bt_addr_le_copy(&candidate, addr);
@@ -147,24 +163,24 @@ static void advertisement(const bt_addr_le_t *addr, int8_t rssi, uint8_t type,
             }
             return;
         }
-        if (slot >= 0) {
-            /* Matched another paired slot: immediate after 400 ms preferred grace, else record fallback. */
-            if (k_uptime_get() - scan_started_at >= 400) {
-                if (atomic_cas(&found, 0, 1)) {
-                    bt_addr_le_copy(&candidate, addr);
-                    k_sem_give(&discovered);
-                }
-            } else if (atomic_cas(&has_fallback, 0, 1)) {
-                bt_addr_le_copy(&fallback_cand, addr);
+        /* Matched another allowed slot (only when caller passed multi-bit mask). */
+        if (k_uptime_get() - scan_started_at >= 650) {
+            if (atomic_cas(&found, 0, 1)) {
+                bt_addr_le_copy(&candidate, addr);
+                k_sem_give(&discovered);
             }
+        } else if (atomic_cas(&has_fallback, 0, 1)) {
+            bt_addr_le_copy(&fallback_cand, addr);
         }
-        /* Tagged Mac belonging to an unpaired host: ignore immediately without connecting! */
         return;
     }
 
-    /* Untagged legacy Mac (older Mac without VoxChord:<8HEX> LocalName):
-     * keep as fallback so we still connect after the 400 ms preferred window. */
-    if (k_uptime_get() - scan_started_at >= 400) {
+    if (!(e->flags & 2)) return; /* Must advertise VoxChord service UUID. */
+
+    /* Untagged ADV_IND (either SCAN_RSP hasn't arrived yet, or legacy Mac < 1.7.0):
+     * hold as fallback during the 650 ms active-scan grace window so SCAN_RSP can filter
+     * wrong Macs before we ever spend a GATT connection on them. */
+    if (k_uptime_get() - scan_started_at >= 650) {
         if (atomic_cas(&found, 0, 1)) {
             bt_addr_le_copy(&candidate, addr);
             k_sem_give(&discovered);
@@ -331,10 +347,11 @@ int radio_connect_slots(const char *const macs[], uint8_t mask, int preferred, i
         err = bt_le_scan_start(&scan, advertisement);
         if (err) return err;
 
-        /* Give the preferred active slot 400 ms priority before accepting a fallback slot. */
-        err = k_sem_take(&discovered, K_MSEC(400));
+        /* Give the preferred target 650 ms for active-scan SCAN_RSP tag filtering
+         * before falling back to untagged GATT Identity probing (legacy Macs < 1.7.0). */
+        err = k_sem_take(&discovered, K_MSEC(650));
         if (err) {
-            if (atomic_get(&has_fallback) && atomic_cas(&found, 0, 1)) {
+            if (atomic_get(&has_fallback) && !is_skipped(&fallback_cand) && atomic_cas(&found, 0, 1)) {
                 bt_addr_le_copy(&candidate, &fallback_cand);
                 err = 0;
             } else {

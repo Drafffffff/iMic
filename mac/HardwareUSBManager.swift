@@ -18,7 +18,22 @@ enum HardwareUSBProtocol {
 
     static let uf2Command = Data("UF2\n".utf8)
     static let infoCommand = Data("INFO\n".utf8)
-    static let bundledFirmwareLabel = "Rev B · 0.3.0 (CRC16 73C4)"
+    static let bundledFirmwareLabel = "Rev B · 0.3.1 (CRC16 5964)"
+
+    /// Parses optional `slot=<1..3>` and `mask=<0..7>` tokens from firmware `OK pairing ...` reply.
+    static func parseProvisionReply(_ reply: String?) -> (slot: Int?, mask: Int?) {
+        guard let reply else { return (nil, nil) }
+        var slot: Int?
+        var mask: Int?
+        for token in reply.split(whereSeparator: \.isWhitespace) {
+            if token.hasPrefix("slot="), let v = Int(token.dropFirst(5)), (1...3).contains(v) {
+                slot = v
+            } else if token.hasPrefix("mask="), let v = Int(token.dropFirst(5)), (0...7).contains(v) {
+                mask = v
+            }
+        }
+        return (slot, mask)
+    }
 
     enum ProtocolError: LocalizedError, Equatable {
         case invalidMacID
@@ -142,6 +157,13 @@ struct USBSerialKeyDevice: Equatable {
     let productName: String
     let vendorID: Int
     let productID: Int
+
+    /// Rev B 0.3.1+ advertises "VoxChord Key B 0.3" in its USB Product String,
+    /// allowing Mac to safely auto-query `INFO` without ever sending unknown commands
+    /// to legacy pre-0.3.0 firmware (which exits purple mode with red LED on `INFO`).
+    var supportsAutoUSBInfo: Bool {
+        productName.contains("0.3") || productName.contains("0.4") || productName.contains("1.")
+    }
 }
 
 struct USBBootloaderVolume: Equatable {
@@ -218,7 +240,7 @@ final class HardwareUSBManager {
     var onStateChange: ((HardwareUSBState) -> Void)?
     var onSerialDeviceChanged: ((USBSerialKeyDevice?) -> Void)?
     var onDeviceInfo: ((USBKeyInfoResponse, String?) -> Void)?
-    var onProvisionSent: ((Int, String?) -> Void)?
+    var onProvisionSent: ((Int, String?, Int?) -> Void)?
     var onFirmwareFlashed: ((String) -> Void)?
 
     init(disabled: Bool = false) {
@@ -280,6 +302,24 @@ final class HardwareUSBManager {
         }
     }
 
+    /// Explicitly queries `INFO\n` over USB CDC to synchronize all 3 NVS host slots,
+    /// firmware version, and battery telemetry into this Mac (safe on 0.3.0+ firmware).
+    func queryDeviceInfoNow() {
+        guard !disabled else { return }
+        queue.async { [weak self] in
+            guard let self, !self.activeOperation else { return }
+            self.rescanLocked(clearError: true)
+            guard let device = self.currentSerial else { return }
+            if let info = Self.queryDeviceInfo(path: device.calloutPath) {
+                self.currentKeyInfo = info
+                let serial = device.serialNumber
+                DispatchQueue.main.async { [weak self] in
+                    self?.onDeviceInfo?(info, serial)
+                }
+            }
+        }
+    }
+
     /// Preview/debug hook for testing graphical wizard states without physical hardware.
     func setPreviewState(_ previewState: HardwareUSBState) {
         queue.async { [weak self] in
@@ -301,8 +341,9 @@ final class HardwareUSBManager {
         }
     }
 
-    /// One-click USB pairing: writes `<macID> <6-digit-code>` (plus slot for slots 2–3) to VoxChord Key B.
-    func provision(slot: Int, macID: String, pairCode: String) {
+    /// One-click USB pairing: writes `SLOT <1|2|3> <macID> <6-digit-code>` (or legacy `<macID> <6-digit-code>`
+    /// only for Slot 1 on pre-0.3.0 firmware) to VoxChord Key B.
+    func provision(slot: Int, macID: String, pairCode: String, knownMultiSlot: Bool = false) {
         queue.async { [weak self] in
             guard let self else { return }
             if self.disabled {
@@ -312,12 +353,13 @@ final class HardwareUSBManager {
             guard !self.activeOperation else { return }
             self.rescanLocked(clearError: true)
             guard let device = self.currentSerial else {
-                let message = L10n.text("No VoxChord Key detected on USB. Plug in the USB-C cable and double-tap the key to enter purple mode.")
+                let message = L10n.text("No VoxChord Key detected on USB. Plug in the USB-C cable and quad-tap (4 quick taps) the key to enter purple mode.")
                 IMicLog.write("mac.usb", "provision aborted: no serial device")
                 self.state = .failed(message)
                 return
             }
-            let useLegacy = (self.currentKeyInfo == nil && slot == 1)
+            let supportsExplicitSlot = (slot > 1) || device.supportsAutoUSBInfo || (self.currentKeyInfo != nil) || knownMultiSlot
+            let useLegacy = !supportsExplicitSlot
             let payload: Data
             do {
                 payload = try HardwareUSBProtocol.provisionLine(macID: macID, code: pairCode, slot: slot, legacy: useLegacy)
@@ -332,20 +374,22 @@ final class HardwareUSBManager {
                 detail: L10n.text("Sending encrypted pairing code to Slot %@…", L10n.argument(slot))
             )
             do {
-                let reply = try Self.writeSerialPort(path: device.calloutPath, data: payload, readReplyTimeout: 0.20)
+                let reply = try Self.writeSerialPort(path: device.calloutPath, data: payload, readReplyTimeout: 0.30)
                 if let reply, reply.hasPrefix("ERR") {
                     IMicLog.write("mac.usb", "provision rejected slot=\(slot) port=\(device.calloutPath) reply=\(reply)")
                     self.activeOperation = false
                     self.state = .failed(L10n.text("VoxChord Key rejected pairing (%@). Re-enter purple mode and try again.", L10n.argument(reply)))
                     return
                 }
-                IMicLog.write("mac.usb", "provision sent slot=\(slot) port=\(device.calloutPath) serial=\(device.serialNumber ?? "-") reply=\(reply ?? "-")")
+                let parsed = HardwareUSBProtocol.parseProvisionReply(reply)
+                let confirmedSlot = parsed.slot ?? slot
+                IMicLog.write("mac.usb", "provision sent requested=\(slot) confirmed=\(confirmedSlot) legacy=\(useLegacy) port=\(device.calloutPath) serial=\(device.serialNumber ?? "-") reply=\(reply ?? "-")")
                 self.activeOperation = false
                 let serial = device.serialNumber
                 DispatchQueue.main.async { [weak self] in
-                    self?.onProvisionSent?(slot, serial)
+                    self?.onProvisionSent?(confirmedSlot, serial, parsed.mask)
                 }
-                self.state = .completed(L10n.text("Pairing sent to Slot %@. The key will flash green once BLE pairing completes.", L10n.argument(slot)))
+                self.state = .completed(L10n.text("Pairing sent to Slot %@. The key will flash green once BLE pairing completes.", L10n.argument(confirmedSlot)))
             } catch {
                 IMicLog.write("mac.usb", "provision failed error=\(error.localizedDescription)")
                 self.activeOperation = false
@@ -382,7 +426,7 @@ final class HardwareUSBManager {
             }
             guard let device = self.currentSerial else {
                 IMicLog.write("mac.usb", "UF2 aborted: neither VOXKEYBOOT nor serial key detected")
-                self.state = .failed(L10n.text("Double-tap VoxChord Key on USB-C to enter purple light mode, or connect in VOXKEYBOOT mode."))
+                self.state = .failed(L10n.text("Quad-tap (4 quick taps) VoxChord Key on USB-C to enter purple light mode, or connect in VOXKEYBOOT mode."))
                 return
             }
             self.activeOperation = true
@@ -479,7 +523,16 @@ final class HardwareUSBManager {
                 self?.onSerialDeviceChanged?(foundSerial)
             }
             if let serial = foundSerial {
-                IMicLog.write("mac.usb", "passive serial detected port=\(serial.calloutPath) serial=\(serial.serialNumber ?? "-")")
+                IMicLog.write("mac.usb", "passive serial detected port=\(serial.calloutPath) product=\(serial.productName) autoInfo=\(serial.supportsAutoUSBInfo) serial=\(serial.serialNumber ?? "-")")
+                if serial.supportsAutoUSBInfo && !activeOperation {
+                    if let info = Self.queryDeviceInfo(path: serial.calloutPath) {
+                        currentKeyInfo = info
+                        let sn = serial.serialNumber
+                        DispatchQueue.main.async { [weak self] in
+                            self?.onDeviceInfo?(info, sn)
+                        }
+                    }
+                }
             }
         }
         if previousBoot != foundBoot, let boot = foundBoot {
@@ -851,6 +904,11 @@ final class HardwareUSBManager {
         guard fd >= 0 else { return nil }
         defer { Darwin.close(fd) }
 
+        let flags = fcntl(fd, F_GETFL, 0)
+        if flags >= 0 {
+            _ = fcntl(fd, F_SETFL, flags & ~O_NONBLOCK)
+        }
+
         var tty = termios()
         if tcgetattr(fd, &tty) == 0 {
             cfmakeraw(&tty)
@@ -859,6 +917,9 @@ final class HardwareUSBManager {
             tty.c_cflag &= ~tcflag_t(PARENB | CSTOPB | CRTSCTS)
             _ = tcsetattr(fd, TCSANOW, &tty)
         }
+        var modem = TIOCM_DTR | TIOCM_RTS
+        _ = ioctl(fd, TIOCMBIS, &modem)
+        usleep(20_000)
         _ = tcflush(fd, TCIFLUSH)
 
         let cmd = HardwareUSBProtocol.infoCommand
@@ -867,10 +928,11 @@ final class HardwareUSBManager {
             return Darwin.write(fd, base, cmd.count)
         }
         guard written == cmd.count else { return nil }
+        _ = tcdrain(fd)
 
         var response = Data()
-        var buf = [UInt8](repeating: 0, count: 256)
-        let deadline = Date().addingTimeInterval(0.35)
+        var buf = [UInt8](repeating: 0, count: 512)
+        let deadline = Date().addingTimeInterval(0.45)
         while Date() < deadline {
             var pfd = pollfd(fd: fd, events: Int16(POLLIN), revents: 0)
             let ready = Darwin.poll(&pfd, 1, 50)
@@ -890,7 +952,7 @@ final class HardwareUSBManager {
               let info = try? JSONDecoder().decode(USBKeyInfoResponse.self, from: jsonData) else {
             return nil
         }
-        IMicLog.write("mac.usb", "INFO fw=\(info.fwVersion ?? "-") bat=\(info.batteryPct ?? -1)% slot=\(info.hostSlot ?? 0) mask=\(info.pairedSlots ?? 0)")
+        IMicLog.write("mac.usb", "INFO fw=\(info.fwVersion ?? "-") bat=\(info.batteryPct ?? -1)% slot=\(info.hostSlot ?? 0) mask=\(info.pairedSlots ?? 0) slots=\(info.slots?.filter { !$0.isEmpty }.count ?? 0)")
         return info
     }
 }
@@ -902,11 +964,13 @@ final class HardwareUSBManager {
 final class HardwareUSBWizardController: NSWindowController, NSWindowDelegate {
     private weak var app: AppDelegate?
     private var selectedSlot = 1
+    private var userPickedSlot = false
     private var customUF2URL: URL?
 
     private let usbTagLabel = NSTextField(labelWithString: "USB · WAITING")
     private let usbDetailLabel = NSTextField(wrappingLabelWithString: "")
     private let usbDot = NSTextField(labelWithString: "○")
+    private let readSlotsButton = NSButton(title: "", target: nil, action: nil)
     private let pairCodeBadge = NSTextField(labelWithString: "000 000")
     private var slotButtons: [NSButton] = []
     private var slotSubtitles: [NSTextField] = []
@@ -923,7 +987,7 @@ final class HardwareUSBWizardController: NSWindowController, NSWindowDelegate {
         self.app = app
         self.selectedSlot = max(1, min(3, app.hardwareKeyStore.snapshot.activeSlot))
         let panel = NSWindow(
-            contentRect: NSRect(x: 0, y: 0, width: 520, height: 550),
+            contentRect: NSRect(x: 0, y: 0, width: 520, height: 590),
             styleMask: [.titled, .closable],
             backing: .buffered,
             defer: false
@@ -945,11 +1009,25 @@ final class HardwareUSBWizardController: NSWindowController, NSWindowDelegate {
     required init?(coder: NSCoder) { fatalError() }
 
     func present() {
+        userPickedSlot = false
         app?.hardwareUSB.refresh()
+        autoSelectSuggestedSlot()
         refresh()
         DockPresence.willShowWindow()
         window?.makeKeyAndOrderFront(nil)
         NSApp.activate(ignoringOtherApps: true)
+    }
+
+    func autoSelectSuggestedSlot() {
+        guard !userPickedSlot, let app else { return }
+        let slots = app.hardwareKeyStore.snapshot.slots
+        if let existing = slots.first(where: { $0.macID?.caseInsensitiveCompare(app.store.macID) == .orderedSame }) {
+            selectedSlot = existing.index
+        } else if let firstEmpty = slots.first(where: { !$0.isOccupied }) {
+            selectedSlot = firstEmpty.index
+        } else {
+            selectedSlot = max(1, min(3, app.hardwareKeyStore.snapshot.activeSlot))
+        }
     }
 
     func refresh() {
@@ -982,7 +1060,7 @@ final class HardwareUSBWizardController: NSWindowController, NSWindowDelegate {
             usbDot.textColor = .imicMuted
             usbTagLabel.stringValue = "USB · NOT CONNECTED\(telemetrySuffix)"
             usbTagLabel.textColor = .imicMuted
-            usbDetailLabel.stringValue = L10n.text("Connect VoxChord Key B with a USB-C data cable. New keys wake with a press; paired keys double-tap to enter purple pairing mode.")
+            usbDetailLabel.stringValue = L10n.text("Connect VoxChord Key B with a USB-C data cable. New keys wake with a press; paired keys quad-tap (4 quick taps) to enter purple pairing mode.")
         case .serialReady(let device):
             usbDot.stringValue = "●"
             usbDot.textColor = .imicOrange
@@ -1060,6 +1138,7 @@ final class HardwareUSBWizardController: NSWindowController, NSWindowDelegate {
         let hasBoot = app.hardwareUSB.detectedBootloaderVolume != nil
         let busy = usbState.isBusy
 
+        readSlotsButton.isEnabled = !busy && hasSerial
         pairButton.title = L10n.text("One-Click Pair to Slot %@", L10n.argument(selectedSlot))
         pairButton.isEnabled = !busy && (hasSerial || app.preview != nil)
 
@@ -1123,8 +1202,19 @@ final class HardwareUSBWizardController: NSWindowController, NSWindowDelegate {
         usbDetailLabel.font = .systemFont(ofSize: 12)
         usbDetailLabel.textColor = .imicMuted
         usbDetailLabel.preferredMaxLayoutWidth = 440
-        let usbHeader = horizontal([usbDot, usbTagLabel, flexibleSpacer(), makeActionButton(L10n.text("Rescan"), #selector(rescanUSB))], spacing: 8)
-        let usbCard = makeCard([usbHeader, usbDetailLabel], borderColor: .imicHairline)
+        readSlotsButton.title = L10n.text("Read Slots")
+        readSlotsButton.target = self
+        readSlotsButton.action = #selector(readHardwareSlots)
+        readSlotsButton.bezelStyle = .rounded
+        readSlotsButton.controlSize = .small
+        let usbHeader = horizontal([usbDot, usbTagLabel, flexibleSpacer(), readSlotsButton, makeActionButton(L10n.text("Rescan"), #selector(rescanUSB))], spacing: 8)
+        let gestureNote = makeLabel(
+            L10n.text("Key gestures: Hold = Speak · 2× Tap = Return · 2× Tap + Hold 0.8s = Switch Slot · 4× Tap (USB-C) = Purple Pair / UF2"),
+            size: 11,
+            color: .imicMuted
+        )
+        gestureNote.preferredMaxLayoutWidth = 440
+        let usbCard = makeCard([usbHeader, usbDetailLabel, gestureNote], borderColor: .imicHairline)
 
         // Pairing card
         let pairOverline = makeTechLabel("01 · ONE-CLICK USB PAIRING", color: .imicOrange)
@@ -1215,7 +1305,12 @@ final class HardwareUSBWizardController: NSWindowController, NSWindowDelegate {
 
     @objc private func selectSlot(_ sender: NSButton) {
         selectedSlot = max(1, min(3, sender.tag))
+        userPickedSlot = true
         refresh()
+    }
+
+    @objc private func readHardwareSlots() {
+        app?.hardwareUSB.queryDeviceInfoNow()
     }
 
     @objc private func rescanUSB() {
@@ -1225,10 +1320,13 @@ final class HardwareUSBWizardController: NSWindowController, NSWindowDelegate {
 
     @objc private func triggerPair() {
         guard let app else { return }
+        let fw = app.hardwareKeyStore.snapshot.firmwareVersion ?? ""
+        let knownMultiSlot = fw.hasPrefix("0.3") || fw.hasPrefix("0.4") || fw.hasPrefix("1.")
         app.hardwareUSB.provision(
             slot: selectedSlot,
             macID: app.store.macID,
-            pairCode: app.store.currentCode()
+            pairCode: app.store.currentCode(),
+            knownMultiSlot: knownMultiSlot
         )
     }
 

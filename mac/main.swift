@@ -2058,16 +2058,18 @@ final class AppDelegate: NSObject, NSApplicationDelegate, NSWindowDelegate {
                 firmwareVersion: info.fwVersion,
                 serialNumber: serial
             )
+            self.hardwareUSBWizard?.autoSelectSuggestedSlot()
             self.hardwareUSBWizard?.refresh()
             self.refreshUI()
         }
-        hardwareUSB.onProvisionSent = { [weak self] slot, serial in
+        hardwareUSB.onProvisionSent = { [weak self] slot, serial, mask in
             guard let self else { return }
             self.hardwareKeyStore.recordUSBProvision(
                 slot: slot,
                 macID: self.store.macID,
                 macName: self.store.macName,
-                serialNumber: serial
+                serialNumber: serial,
+                pairedSlotsMask: mask
             )
             self.hardwareUSBWizard?.refresh()
             self.refreshUI()
