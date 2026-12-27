@@ -326,6 +326,105 @@ final class ASRStreamingTests: XCTestCase {
         XCTAssertEqual(other.runTasks.count, 1)
         XCTAssertEqual(errors.count, 1)
     }
+
+    // MARK: - 诊断日志格式与代际保护
+
+    func testDiagnosticErrorFormattingIncludesContextAndRedactsSecrets() {
+        let underlying = NSError(domain: NSPOSIXErrorDomain, code: 57, userInfo: nil)
+        let error = NSError(
+            domain: NSURLErrorDomain,
+            code: NSURLErrorNetworkConnectionLost,
+            userInfo: [
+                NSLocalizedDescriptionKey: "Socket closed for Bearer sk-secret-token-12345\nnext line",
+                NSUnderlyingErrorKey: underlying
+            ]
+        )
+        let snapshot = ASRTransportSnapshot(
+            httpStatus: 101,
+            closeCode: 1006,
+            closeReason: "upstream drop sk-leaked-key",
+            taskState: "completed",
+            didOpen: true,
+            negotiatedProtocol: nil
+        )
+        let formatted = ASRDiagnostics.formatError(
+            error,
+            phase: "audio_send",
+            payloadBytes: 3200,
+            snapshot: snapshot,
+            state: "ready=true ended=false finishSent=false sending=false queued=53760 total=56960"
+        )
+        XCTAssertTrue(formatted.contains("phase=audio_send"))
+        XCTAssertTrue(formatted.contains("bytes=3200"))
+        XCTAssertTrue(formatted.contains("domain=NSURLErrorDomain"))
+        XCTAssertTrue(formatted.contains("code=-1005"))
+        XCTAssertTrue(formatted.contains("underlying=NSPOSIXErrorDomain:57"))
+        XCTAssertTrue(formatted.contains("http=101"))
+        XCTAssertTrue(formatted.contains("close_code=1006"))
+        XCTAssertTrue(formatted.contains("task_state=completed"))
+        XCTAssertTrue(formatted.contains("opened=true"))
+        XCTAssertFalse(formatted.contains("sk-secret-token-12345"))
+        XCTAssertFalse(formatted.contains("sk-leaked-key"))
+        XCTAssertFalse(formatted.contains("\n"))
+
+        let closeLine = ASRDiagnostics.formatClose(
+            code: 1008,
+            reason: "policy violation\r\nBearer sk-another-secret",
+            state: "ready=true queued=3200"
+        )
+        XCTAssertTrue(closeLine.contains("socket close code=1008"))
+        XCTAssertFalse(closeLine.contains("sk-another-secret"))
+        XCTAssertFalse(closeLine.contains("\n"))
+    }
+
+    func testAudioSendFailureSetsAsrUploadCodeAndReportsError() throws {
+        final class FailingAudioTransport: ASRMessageTransport {
+            private var receiver: ((Result<Data, Error>) -> Void)?
+            private(set) var taskID = ""
+            var diagnosticsSnapshot = ASRTransportSnapshot(
+                httpStatus: 101,
+                closeCode: 1006,
+                closeReason: "abnormal closure",
+                taskState: "completed",
+                didOpen: true
+            )
+            var onClose: ((Int, String?) -> Void)?
+            func resume() {}
+            func send(_ message: ASRWireMessage, completion: @escaping (Error?) -> Void) {
+                switch message {
+                case .text(let text):
+                    if let data = text.data(using: .utf8),
+                       let obj = try? JSONSerialization.jsonObject(with: data) as? [String: Any],
+                       let header = obj["header"] as? [String: Any],
+                       let id = header["task_id"] as? String {
+                        taskID = id
+                    }
+                    completion(nil)
+                case .audio:
+                    onClose?(1006, "abnormal closure")
+                    completion(NSError(domain: NSPOSIXErrorDomain, code: 57, userInfo: [NSLocalizedDescriptionKey: "Socket is not connected"]))
+                }
+            }
+            func receive(completion: @escaping (Result<Data, Error>) -> Void) { receiver = completion }
+            func cancel() {}
+            func emitTaskStarted() throws {
+                let obj: [String: Any] = ["header": ["task_id": taskID, "event": "task-started"]]
+                let data = try JSONSerialization.data(withJSONObject: obj)
+                let cb = receiver; receiver = nil
+                cb?(.success(data))
+            }
+        }
+
+        let failing = FailingAudioTransport()
+        let asr = BailianASR(transportFactory: { _ in failing })
+        var receivedErrors: [String] = []
+        asr.onError = { receivedErrors.append($0) }
+        asr.start(key: "sk-isolated-test", endpoint: ASRConfiguration.defaultEndpoint, model: ASRConfiguration.model)
+        asr.append(Data(repeating: 0x01, count: 3200))
+        try failing.emitTaskStarted()
+        XCTAssertEqual(receivedErrors.count, 1)
+        XCTAssertEqual(asr.failureCode, "asr_upload")
+    }
 }
 
 let suite = XCTestSuite(forTestCaseClass: ASRStreamingTests.self)

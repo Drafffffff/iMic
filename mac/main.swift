@@ -584,7 +584,7 @@ final class AppDelegate: NSObject, NSApplicationDelegate, NSWindowDelegate {
             case .started, .alreadyActive:
                 link.send(.state(session: session, phase: "listening"))
             case .rejected:
-                link.clearActiveSession()
+                link.clearActiveSession(ifSessionID: session)
             }
         case "audio.end":
             let session = message.session ?? 0
@@ -811,22 +811,38 @@ final class AppDelegate: NSObject, NSApplicationDelegate, NSWindowDelegate {
 
     private func handle(_ packet: AudioPacket) {
         let source = currentLinkVoiceSource()
+        let sessionID = Int(packet.session)
         let wasIdle = !voiceCoordinator.isActive
+        if voiceCoordinator.isTerminatedSequencedSession(source: source, externalSessionID: sessionID) {
+            voiceCoordinator.appendSequencedPacket(
+                source: source,
+                externalSessionID: sessionID,
+                seq: Int(packet.seq),
+                pcm: packet.pcm,
+                canCaptureTarget: false
+            )
+            if wasIdle && !voiceCoordinator.isActive {
+                link.clearActiveSession(ifSessionID: sessionID)
+            }
+            return
+        }
         debugAudioCapture.append(pcm: packet.pcm)
         if localPreviewStarted, voiceCoordinator.activeSource == source {
             localSpeechPreview.append(pcm16le: packet.pcm)
         }
         voiceCoordinator.appendSequencedPacket(
             source: source,
-            externalSessionID: Int(packet.session),
+            externalSessionID: sessionID,
             seq: Int(packet.seq),
             pcm: packet.pcm,
             canCaptureTarget: link.canCaptureInputTarget(lastActivation: lastAppActivation)
         )
         if wasIdle, let activeToken = voiceCoordinator.activeToken,
            activeToken.source == source,
-           activeToken.externalSessionID == Int(packet.session) {
-            link.send(.state(session: Int(packet.session), phase: "listening"))
+           activeToken.externalSessionID == sessionID {
+            link.send(.state(session: sessionID, phase: "listening"))
+        } else if wasIdle && !voiceCoordinator.isActive {
+            link.clearActiveSession(ifSessionID: sessionID)
         }
     }
 

@@ -346,6 +346,19 @@ final class VoiceSessionCoordinator {
         let samples: Int?
     }
 
+    static let terminatedSessionRetention: TimeInterval = 60
+    private static let maxTerminatedSessions = 64
+
+    private struct TerminatedSessionKey: Hashable {
+        let source: VoiceSource
+        let externalSessionID: Int
+    }
+
+    private struct TerminatedSessionRecord {
+        let terminatedAt: Date
+        var loggedLateDrop: Bool
+    }
+
     private final class ActiveSession {
         let token: VoiceSessionToken
         let config: VoiceSessionConfiguration
@@ -404,6 +417,9 @@ final class VoiceSessionCoordinator {
     /// Deduplicates rapid `source_busy` notifications from consecutive packets of the same rejected session.
     private var lastBusyNoticeKey: String?
     private var lastBusyNoticeAt = Date.distantPast
+    /// Tombstones for recently failed, aborted, or completed sequenced sessions so late in-flight
+    /// audio packets are silently discarded instead of implicitly creating a zombie session.
+    private var terminatedSessions: [TerminatedSessionKey: TerminatedSessionRecord] = [:]
 
     var isClearingInput: () -> Bool = { false }
     var isExternalTextBusy: () -> Bool = { false }
@@ -517,6 +533,11 @@ final class VoiceSessionCoordinator {
             externalSessionID: externalSessionID
         )
         nextInternalSessionID += 1
+        if let externalSessionID {
+            terminatedSessions.removeValue(
+                forKey: TerminatedSessionKey(source: source, externalSessionID: externalSessionID)
+            )
+        }
 
         let session = ActiveSession(token: token, config: config, now: nowProvider())
         session.isSequenced = externalSessionID != nil
@@ -599,6 +620,57 @@ final class VoiceSessionCoordinator {
 
     // MARK: - Sequenced Remote Audio Streaming (iPhone / BLE LinkServer)
 
+    func isTerminatedSequencedSession(source: VoiceSource, externalSessionID: Int) -> Bool {
+        let now = nowProvider()
+        let key = TerminatedSessionKey(source: source, externalSessionID: externalSessionID)
+        guard let record = terminatedSessions[key] else { return false }
+        if now.timeIntervalSince(record.terminatedAt) > Self.terminatedSessionRetention {
+            terminatedSessions.removeValue(forKey: key)
+            return false
+        }
+        return true
+    }
+
+    private func pruneTerminatedSessions(now: Date) {
+        terminatedSessions = terminatedSessions.filter {
+            now.timeIntervalSince($0.value.terminatedAt) <= Self.terminatedSessionRetention
+        }
+        if terminatedSessions.count > Self.maxTerminatedSessions {
+            let overflow = terminatedSessions.count - Self.maxTerminatedSessions
+            let oldestKeys = terminatedSessions
+                .sorted { $0.value.terminatedAt < $1.value.terminatedAt }
+                .prefix(overflow)
+                .map(\.key)
+            for key in oldestKeys {
+                terminatedSessions.removeValue(forKey: key)
+            }
+        }
+    }
+
+    private func recordTerminatedSession(_ token: VoiceSessionToken) {
+        guard let externalSessionID = token.externalSessionID else { return }
+        let now = nowProvider()
+        let key = TerminatedSessionKey(source: token.source, externalSessionID: externalSessionID)
+        terminatedSessions[key] = TerminatedSessionRecord(terminatedAt: now, loggedLateDrop: false)
+        pruneTerminatedSessions(now: now)
+    }
+
+    private func shouldDropLatePacket(source: VoiceSource, externalSessionID: Int, seq: Int) -> Bool {
+        let now = nowProvider()
+        let key = TerminatedSessionKey(source: source, externalSessionID: externalSessionID)
+        guard var record = terminatedSessions[key] else { return false }
+        if now.timeIntervalSince(record.terminatedAt) > Self.terminatedSessionRetention {
+            terminatedSessions.removeValue(forKey: key)
+            return false
+        }
+        if !record.loggedLateDrop {
+            record.loggedLateDrop = true
+            terminatedSessions[key] = record
+            IMicLog.write("mac.voice", "ignore late packet source=\(source.rawValue) ext=\(externalSessionID) seq=\(seq)")
+        }
+        return true
+    }
+
     func appendSequencedPacket(
         source: VoiceSource,
         externalSessionID: Int,
@@ -606,6 +678,10 @@ final class VoiceSessionCoordinator {
         pcm: Data,
         canCaptureTarget: Bool
     ) {
+        if shouldDropLatePacket(source: source, externalSessionID: externalSessionID, seq: seq) {
+            return
+        }
+
         if active == nil {
             IMicLog.write("mac.voice", "implicit start source=\(source.rawValue) ext=\(externalSessionID) seq=\(seq)")
             let result = beginSession(
@@ -1181,6 +1257,7 @@ final class VoiceSessionCoordinator {
     }
 
     private func releaseSession(_ session: ActiveSession) {
+        recordTerminatedSession(session.token)
         session.previewWork?.cancel()
         session.previewWork = nil
         session.polishDeadlineWork?.cancel()

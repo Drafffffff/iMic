@@ -206,6 +206,16 @@ final class LinkServer {
         }
     }
 
+    /// 仅当当前活跃会话仍匹配指定 externalSessionID 时释放会话锁，避免覆盖并发到达的新会话。
+    func clearActiveSession(ifSessionID sessionID: Int) {
+        queue.async {
+            guard self.activeAudioSessionID == sessionID else { return }
+            self.sessionPeer = nil
+            self.activeAudioSessionID = nil
+            self.rejectedChallengerSessions.removeAll()
+        }
+    }
+
     var hasPendingPair: Bool {
         queue.sync { pending.contains { $0.phase == .awaitingPair } }
     }

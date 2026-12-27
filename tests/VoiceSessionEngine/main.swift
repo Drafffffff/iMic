@@ -500,6 +500,102 @@ do {
            "voice send command triggers Return delivery")
 }
 
+// MARK: - 2b. Late-Packet Tombstone Protection (Post-Abort & Post-Completion)
+
+do {
+    // Reproduce the UTC 11:09 late-packet avalanche:
+    // Session 49484 fails on ASR upload -> late in-flight packets (seq=89..91) arrive after abort ->
+    // MUST be silently discarded (never recreate a zombie session, never trigger audio.need,
+    // never reject the next utterance 58970 with same-source source_busy).
+    let env = EnvBox(polishEnabled: false)
+    guard case .started(let firstToken) = env.coordinator.beginSession(
+        source: .voxchordKey,
+        externalSessionID: 49484
+    ) else {
+        expect(false, "initial voxchordKey session 49484 starts")
+        exit(1)
+    }
+    env.coordinator.appendSequencedPacket(
+        source: .voxchordKey,
+        externalSessionID: 49484,
+        seq: 0,
+        pcm: makePCM(samples: 8_000),
+        canCaptureTarget: true
+    )
+    expect(env.asrs.count == 1 && env.asrs[0].started, "session 49484 started ASR")
+
+    // Simulate ASR binary upload failure aborting session 49484
+    env.asrs[0].failureCode = "asr_upload"
+    env.asrs[0].onError?("Model Studio audio upload failed")
+    expect(!env.coordinator.isActive && env.coordinator.phase == .idle,
+           "coordinator returns to idle immediately after ASR upload failure")
+    expect(env.aborts.count == 1 && env.aborts[0].0 == firstToken && env.aborts[0].1.code == "asr_upload",
+           "abort callback emitted once for session 49484")
+    expect(env.coordinator.isTerminatedSequencedSession(source: .voxchordKey, externalSessionID: 49484),
+           "aborted session 49484 is tombstoned")
+
+    // Late in-flight packets from the already-aborted session 49484 arrive 60ms later
+    env.scheduler.now = env.scheduler.now.addingTimeInterval(0.06)
+    for lateSeq in 89...92 {
+        env.coordinator.appendSequencedPacket(
+            source: .voxchordKey,
+            externalSessionID: 49484,
+            seq: lateSeq,
+            pcm: makePCM(samples: 320),
+            canCaptureTarget: true
+        )
+    }
+    env.coordinator.endSequencedSession(
+        source: .voxchordKey,
+        externalSessionID: 49484,
+        expectedFrames: 93,
+        expectedSamples: 8_000 + 4 * 320
+    )
+    expect(!env.coordinator.isActive && env.coordinator.phase == .idle,
+           "late packets after ASR failure do NOT implicitly recreate a zombie session")
+    expect(env.audioNeeds.isEmpty,
+           "late packets after ASR failure do NOT trigger seq gap / audio.need")
+    expect(env.rejections.isEmpty,
+           "late packets after ASR failure do NOT trigger source_busy rejections")
+    expect(env.asrs.count == 1,
+           "late packets after ASR failure do NOT start a new ASR instance")
+
+    // Next genuine utterance (58970) from the same hardware key starts immediately without source_busy
+    env.scheduler.now = env.scheduler.now.addingTimeInterval(1.0)
+    let nextStart = env.coordinator.beginSession(source: .voxchordKey, externalSessionID: 58970)
+    if case .started(let nextToken) = nextStart {
+        expect(nextToken.externalSessionID == 58970 && env.coordinator.activeSource == .voxchordKey,
+               "genuine new session 58970 starts immediately without same-source source_busy")
+    } else {
+        expect(false, "genuine new session 58970 must not be rejected")
+    }
+    expect(env.rejections.isEmpty, "no source_busy emitted when starting genuine new session 58970")
+
+    // Even if another late packet of tombstoned 49484 arrives while a DIFFERENT source (.iphone) is active,
+    // it is silently discarded and does NOT trigger cross-source source_busy.
+    env.coordinator.cancelSession(for: .voxchordKey, externalSessionID: 58970)
+    guard case .started = env.coordinator.beginSession(source: .iphone, externalSessionID: 777) else {
+        expect(false, "iphone session 777 starts")
+        exit(1)
+    }
+    let priorKeyForceStops = env.keyAdapter.forceStopReasons.count
+    env.coordinator.appendSequencedPacket(
+        source: .voxchordKey,
+        externalSessionID: 49484,
+        seq: 95,
+        pcm: makePCM(samples: 320),
+        canCaptureTarget: true
+    )
+    expect(env.rejections.isEmpty && env.keyAdapter.forceStopReasons.count == priorKeyForceStops,
+           "tombstoned late packet does not trigger spurious cross-source source_busy")
+    env.coordinator.cancelSession(for: .iphone, externalSessionID: 777)
+
+    // Tombstone expires cleanly after retention window
+    env.scheduler.now = env.scheduler.now.addingTimeInterval(VoiceSessionCoordinator.terminatedSessionRetention + 1)
+    expect(!env.coordinator.isTerminatedSequencedSession(source: .voxchordKey, externalSessionID: 49484),
+           "tombstone expires after retention window")
+}
+
 // MARK: - 3. PCMFrameChunker, Audio Meter & LocalMicPreferences Tests
 
 do {

@@ -48,21 +48,184 @@ enum ASRWireMessage {
     case text(String)
     case audio(Data)
 }
+
+struct ASRTransportSnapshot: Equatable {
+    var httpStatus: Int = 0
+    var closeCode: Int = 0
+    var closeReason: String? = nil
+    var taskState: String = "unknown"
+    var didOpen: Bool = false
+    var negotiatedProtocol: String? = nil
+}
+
+enum ASRDiagnostics {
+    static func sanitize(_ raw: String?, maxLength: Int = 160) -> String {
+        guard let raw, !raw.isEmpty else { return "-" }
+        var cleaned = raw
+            .replacingOccurrences(of: "\r", with: " ")
+            .replacingOccurrences(of: "\n", with: " ")
+            .replacingOccurrences(of: "\t", with: " ")
+            .replacingOccurrences(of: "\"", with: "'")
+            .trimmingCharacters(in: .whitespacesAndNewlines)
+        guard !cleaned.isEmpty else { return "-" }
+        if cleaned.range(of: "bearer ", options: .caseInsensitive) != nil
+            || cleaned.range(of: "sk-", options: .caseInsensitive) != nil {
+            cleaned = cleaned.replacingOccurrences(
+                of: #"(?i)bearer\s+\S+"#,
+                with: "Bearer [redacted]",
+                options: .regularExpression
+            )
+            cleaned = cleaned.replacingOccurrences(
+                of: #"(?i)sk-[A-Za-z0-9_-]+"#,
+                with: "[redacted]",
+                options: .regularExpression
+            )
+        }
+        if cleaned.count > maxLength {
+            cleaned = String(cleaned.prefix(maxLength)) + "..."
+        }
+        return cleaned
+    }
+
+    static func taskStateName(_ state: URLSessionTask.State) -> String {
+        switch state {
+        case .running: return "running"
+        case .suspended: return "suspended"
+        case .canceling: return "canceling"
+        case .completed: return "completed"
+        @unknown default: return "unknown"
+        }
+    }
+
+    static func formatError(
+        _ error: Error,
+        phase: String,
+        payloadBytes: Int?,
+        snapshot: ASRTransportSnapshot,
+        state: String
+    ) -> String {
+        let ns = error as NSError
+        let desc = sanitize(ns.localizedDescription)
+        let underlying: String
+        if let under = ns.userInfo[NSUnderlyingErrorKey] as? NSError {
+            underlying = "\(under.domain):\(under.code)"
+        } else {
+            underlying = "none"
+        }
+        let bytesText = payloadBytes.map(String.init) ?? "-"
+        let reason = sanitize(snapshot.closeReason)
+        return "transport error phase=\(phase) bytes=\(bytesText) domain=\(ns.domain) code=\(ns.code) desc=\"\(desc)\" underlying=\(underlying) http=\(snapshot.httpStatus) close_code=\(snapshot.closeCode) close_reason=\"\(reason)\" task_state=\(snapshot.taskState) opened=\(snapshot.didOpen) state=\"\(state)\""
+    }
+
+    static func formatClose(code: Int, reason: String?, state: String) -> String {
+        "socket close code=\(code) reason=\"\(sanitize(reason))\" state=\"\(state)\""
+    }
+}
+
 protocol ASRMessageTransport:AnyObject {
     func resume()
     func send(_ message:ASRWireMessage,completion:@escaping (Error?)->Void)
     func receive(completion:@escaping (Result<Data,Error>)->Void)
     func cancel()
+    var diagnosticsSnapshot: ASRTransportSnapshot { get }
+    var onClose: ((Int, String?) -> Void)? { get set }
 }
+
+extension ASRMessageTransport {
+    var diagnosticsSnapshot: ASRTransportSnapshot { ASRTransportSnapshot() }
+    var onClose: ((Int, String?) -> Void)? {
+        get { nil }
+        set {}
+    }
+}
+
+private final class ASRWebSocketDelegate: NSObject, URLSessionTaskDelegate, URLSessionWebSocketDelegate {
+    private let lock = NSLock()
+    private var _didOpen = false
+    private var _negotiatedProtocol: String?
+    private var _closeCode = 0
+    private var _closeReason: String?
+    var onClose: ((Int, String?) -> Void)?
+
+    func snapshot(for socket: URLSessionWebSocketTask) -> ASRTransportSnapshot {
+        lock.lock()
+        let didOpen = _didOpen
+        let proto = _negotiatedProtocol
+        let delegateCloseCode = _closeCode
+        let delegateCloseReason = _closeReason
+        lock.unlock()
+
+        let httpStatus = (socket.response as? HTTPURLResponse)?.statusCode ?? 0
+        let socketCloseCode = socket.closeCode.rawValue
+        let closeCode = socketCloseCode != 0 ? socketCloseCode : delegateCloseCode
+        let socketCloseReason = socket.closeReason.flatMap { String(data: $0, encoding: .utf8) }
+        let closeReason = socketCloseReason ?? delegateCloseReason
+        return ASRTransportSnapshot(
+            httpStatus: httpStatus,
+            closeCode: closeCode,
+            closeReason: closeReason,
+            taskState: ASRDiagnostics.taskStateName(socket.state),
+            didOpen: didOpen,
+            negotiatedProtocol: proto
+        )
+    }
+
+    /// Never forward a Bearer credential through a redirect, including same-host redirects.
+    func urlSession(
+        _ session: URLSession,
+        task: URLSessionTask,
+        willPerformHTTPRedirection response: HTTPURLResponse,
+        newRequest request: URLRequest,
+        completionHandler: @escaping (URLRequest?) -> Void
+    ) {
+        completionHandler(nil)
+    }
+
+    func urlSession(
+        _ session: URLSession,
+        webSocketTask: URLSessionWebSocketTask,
+        didOpenWithProtocol protocol: String?
+    ) {
+        lock.lock()
+        _didOpen = true
+        _negotiatedProtocol = `protocol`
+        lock.unlock()
+    }
+
+    func urlSession(
+        _ session: URLSession,
+        webSocketTask: URLSessionWebSocketTask,
+        didCloseWith closeCode: URLSessionWebSocketTask.CloseCode,
+        reason: Data?
+    ) {
+        let reasonText = reason.flatMap { String(data: $0, encoding: .utf8) }
+        lock.lock()
+        _closeCode = closeCode.rawValue
+        _closeReason = reasonText
+        lock.unlock()
+        DispatchQueue.main.async { [weak self] in
+            self?.onClose?(closeCode.rawValue, reasonText)
+        }
+    }
+}
+
 private final class ASRWebSocketTransport:ASRMessageTransport {
+    private let delegate = ASRWebSocketDelegate()
     private let session:URLSession
     private let socket:URLSessionWebSocketTask
+    var onClose: ((Int, String?) -> Void)? {
+        get { delegate.onClose }
+        set { delegate.onClose = newValue }
+    }
+    var diagnosticsSnapshot: ASRTransportSnapshot {
+        delegate.snapshot(for: socket)
+    }
     init(_ request:URLRequest) {
         let config=URLSessionConfiguration.ephemeral
         // WebSocket 可能长时间只上传音频；不能把单次 HTTP 的 15/90 秒用于整段任务。
         config.timeoutIntervalForRequest=ASRConfiguration.resourceTimeout
         config.timeoutIntervalForResource=ASRConfiguration.resourceTimeout
-        session=URLSession(configuration:config, delegate:BailianRedirectPolicy(), delegateQueue:nil)
+        session=URLSession(configuration:config, delegate:delegate, delegateQueue:nil)
         socket=session.webSocketTask(with:request)
     }
     func resume(){socket.resume()}
@@ -89,7 +252,7 @@ private final class ASRWebSocketTransport:ASRMessageTransport {
             }
         }}
     }
-    func cancel(){socket.cancel(with:.normalClosure,reason:nil);session.invalidateAndCancel()}
+    func cancel(){delegate.onClose=nil;socket.cancel(with:.normalClosure,reason:nil);session.invalidateAndCancel()}
 }
 
 final class BailianASR {
@@ -161,10 +324,18 @@ final class BailianASR {
         self.request=request;self.model=model;self.vocabulary=vocabulary
         connect()
     }
+    private var diagnosticStateSummary: String {
+        "ready=\(ready) ended=\(ended) finishSent=\(finishSent) sending=\(sending) queued=\(queuedBytes) total=\(totalBytes)"
+    }
+
     private func connect() {
         guard let request,!cancelled else{return}
         generation+=1;let current=generation
         let transport=transportFactory(request);self.transport=transport
+        transport.onClose = { [weak self] code, reason in
+            guard let self, !self.cancelled, self.generation == current else { return }
+            IMicLog.write("mac.asr", ASRDiagnostics.formatClose(code: code, reason: reason, state: self.diagnosticStateSummary))
+        }
         transport.resume();receive(current)
         sending=true
         var parameters:[String:Any]=["format":"pcm","sample_rate":16000,"intermediate_result_enabled":true,
@@ -172,16 +343,35 @@ final class BailianASR {
         if !vocabulary.isEmpty {parameters["vocabulary"]=vocabulary}
         sendJSON(["header":header("run-task"),"payload":["task_group":"audio","task":"asr",
             "function":"recognition","model":model,"input":[:],
-            "parameters":parameters]]){[weak self] error in
+            "parameters":parameters]]){[weak self] bytes, error in
             guard let self=self,!self.cancelled,self.generation==current else{return}
             self.sending=false
-            if let error {self.failTransport(error)}else{self.pump()}
+            if let error {
+                IMicLog.write("mac.asr", ASRDiagnostics.formatError(
+                    error,
+                    phase: "run_task_send",
+                    payloadBytes: bytes,
+                    snapshot: transport.diagnosticsSnapshot,
+                    state: self.diagnosticStateSummary
+                ))
+                self.failTransport(error)
+            }else{self.pump()}
         }
         startupTimer?.invalidate();startupTimer=nil
         if !cancelled && !ready {
             startupTimer=Timer.scheduledTimer(withTimeInterval:10,repeats:false){[weak self] _ in
-                guard let self,self.generation==current else{return}
-                if !self.ready{self.failTransport(URLError(.timedOut))}
+                guard let self,!self.cancelled,self.generation==current else{return}
+                if !self.ready{
+                    let timeoutError = URLError(.timedOut)
+                    IMicLog.write("mac.asr", ASRDiagnostics.formatError(
+                        timeoutError,
+                        phase: "startup_timeout",
+                        payloadBytes: nil,
+                        snapshot: self.transport?.diagnosticsSnapshot ?? ASRTransportSnapshot(),
+                        state: self.diagnosticStateSummary
+                    ))
+                    self.failTransport(timeoutError)
+                }
             }
         }
     }
@@ -197,12 +387,13 @@ final class BailianASR {
         return true
     }
     private func header(_ action:String)->[String:Any]{["action":action,"task_id":taskID,"streaming":"duplex"]}
-    private func sendJSON(_ value:[String:Any],completion:@escaping (Error?)->Void) {
+    private func sendJSON(_ value:[String:Any],completion:@escaping (Int, Error?)->Void) {
         guard let transport=transport,!cancelled else{return}
         guard let data=try? JSONSerialization.data(withJSONObject:value),let text=String(data:data,encoding:.utf8) else{
             fail(L10n.text("Could not encode the recognition request"), code: "asr_encoding");return
         }
-        transport.send(.text(text),completion:completion)
+        let byteCount = text.utf8.count
+        transport.send(.text(text)){ error in completion(byteCount, error) }
     }
     func append(_ pcm:Data) {
         guard started,!cancelled,!ended,!pcm.isEmpty else{return}
@@ -237,6 +428,7 @@ final class BailianASR {
     }
     private func pump() {
         guard ready,!sending,!cancelled,let transport=transport else{return}
+        let current = generation
         if queueHead<queue.count {
             // Binary PCM, not base64 JSON. Avoid repeatedly shifting a long
             // recording's frame array; compact only after a substantial prefix.
@@ -254,16 +446,35 @@ final class BailianASR {
             } else if queueHead>=128 && queueHead>=queue.count/2 {
                 queue.removeFirst(queueHead);queueHead=0
             }
+            let payloadBytes = pcm.count
             sending=true
             transport.send(.audio(pcm)){[weak self] error in
-                guard let self=self,!self.cancelled else{return};self.sending=false
-                if error != nil{self.fail(L10n.text("Model Studio audio upload failed"), code: "asr_upload")}else{self.pump()}
+                guard let self=self,!self.cancelled,self.generation==current else{return};self.sending=false
+                if let error {
+                    IMicLog.write("mac.asr", ASRDiagnostics.formatError(
+                        error,
+                        phase: "audio_send",
+                        payloadBytes: payloadBytes,
+                        snapshot: transport.diagnosticsSnapshot,
+                        state: self.diagnosticStateSummary
+                    ))
+                    self.fail(L10n.text("Model Studio audio upload failed"), code: "asr_upload")
+                }else{self.pump()}
             }
         }else if ended && !finishSent {
             finishSent=true;finishAt=Date();sending=true
-            sendJSON(["header":header("finish-task"),"payload":["input":[:]]]){[weak self] error in
-                guard let self=self,!self.cancelled else{return};self.sending=false
-                if error != nil{self.fail(L10n.text("Could not finish recognition"), code: "asr_end")}else{
+            sendJSON(["header":header("finish-task"),"payload":["input":[:]]]){[weak self] bytes, error in
+                guard let self=self,!self.cancelled,self.generation==current else{return};self.sending=false
+                if let error {
+                    IMicLog.write("mac.asr", ASRDiagnostics.formatError(
+                        error,
+                        phase: "finish_task_send",
+                        payloadBytes: bytes,
+                        snapshot: transport.diagnosticsSnapshot,
+                        state: self.diagnosticStateSummary
+                    ))
+                    self.fail(L10n.text("Could not finish recognition"), code: "asr_end")
+                }else{
                     self.finishAt=Date()
                     self.armDeadline(ASRConfiguration.finalResultTimeout,code:"asr_final_timeout",message:L10n.text("Timed out waiting for the final recognition result"))
                     IMicLog.write("mac.asr", "finish-task drained final_timeout=\(Int(ASRConfiguration.finalResultTimeout))")
@@ -275,7 +486,15 @@ final class BailianASR {
         transport?.receive{[weak self] result in
             guard let self=self,!self.cancelled,self.generation==current else{return}
             switch result {
-            case .failure(let error):self.failTransport(error)
+            case .failure(let error):
+                IMicLog.write("mac.asr", ASRDiagnostics.formatError(
+                    error,
+                    phase: "receive",
+                    payloadBytes: nil,
+                    snapshot: self.transport?.diagnosticsSnapshot ?? ASRTransportSnapshot(),
+                    state: self.diagnosticStateSummary
+                ))
+                self.failTransport(error)
             case .success(let data):
                 guard data.count<=1_000_000,let object=(try? JSONSerialization.jsonObject(with:data)) as? [String:Any] else{
                     self.fail(L10n.text("Model Studio returned an invalid recognition event"), code: "asr_event");return
