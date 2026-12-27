@@ -1,5 +1,19 @@
 [
   {
+    "version": "1.7.3",
+    "date": "2026-12-27",
+    "zh": [
+      "AI 语音润色大幅升级：优化 DeepSeek Flash 润色提示词并加固 DeepSeekPolicy 安全守门，显著提升口述→书面转换（句中改口、同音误听还原、拼音/命名/符号/分点等口述写法直接成文）与真实否定句完整保留。",
+      "内置 VoxChord Key Rev B 0.3.3 固件：长按实体键说话瞬间直接亮当前活跃槽位色，全机软件 PWM 亮度调柔和（S1 柔和雾蓝 / S2 柔和浅翠 / S3 柔和樱花粉）并减轻白色顶盖透光。",
+      "Mac 端「设置 → 设备与音源」与 USB 配对向导的 S1 / S2 / S3 槽位色点同步微调为柔和版 1:1 对齐。"
+    ],
+    "en": [
+      "Major AI voice polish upgrade: refined the DeepSeek Flash polish prompt and tightened DeepSeekPolicy guardrails for stronger spoken-to-written conversion (mid-sentence self-corrections, homophone recovery, dictated formatting like pinyin/casing/bullets) while preserving genuine negations.",
+      "Bundled VoxChord Key Rev B 0.3.3 firmware: holding PTT now immediately glows in the active host slot color with softer pastel PWM calibration (S1 soft mist blue, S2 soft sage green, S3 soft sakura pink) and reduced top-cap light bleed.",
+      "Updated S1 / S2 / S3 slot indicator dots across Mac Devices & Inputs settings and the USB Pairing wizard to match the softened 0.3.3 hardware hues 1:1."
+    ]
+  },
+  {
     "version": "1.7.2",
     "date": "2026-12-27",
     "zh": [
