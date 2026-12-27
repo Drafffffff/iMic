@@ -18,8 +18,8 @@ enum HardwareUSBProtocol {
 
     static let uf2Command = Data("UF2\n".utf8)
     static let infoCommand = Data("INFO\n".utf8)
-    static let bundledFirmwareVersion = "0.3.1"
-    static let bundledFirmwareLabel = "Rev B · 0.3.1 (CRC16 5964)"
+    static let bundledFirmwareVersion = "0.3.2"
+    static let bundledFirmwareLabel = "Rev B · 0.3.2 (CRC16 3731)"
 
     /// Parses optional `slot=<1..3>` and `mask=<0..7>` tokens from firmware `OK pairing ...` reply.
     static func parseProvisionReply(_ reply: String?) -> (slot: Int?, mask: Int?) {
@@ -390,7 +390,7 @@ final class HardwareUSBManager {
                 DispatchQueue.main.async { [weak self] in
                     self?.onProvisionSent?(confirmedSlot, serial, parsed.mask)
                 }
-                self.state = .completed(L10n.text("Pairing sent to Slot %@. The key will flash green once BLE pairing completes.", L10n.argument(confirmedSlot)))
+                self.state = .completed(L10n.text("Pairing sent to Slot %@. The key will light up in the slot color once pairing completes.", L10n.argument(confirmedSlot)))
             } catch {
                 IMicLog.write("mac.usb", "provision failed error=\(error.localizedDescription)")
                 self.activeOperation = false
@@ -1111,11 +1111,11 @@ final class HardwareUSBWizardController: NSWindowController, NSWindowDelegate {
             usbStatusLabel.textColor = .imicOrange
         }
 
-        // Update 3 slot tiles (S1 / S2 / S3)
+        // Update 3 slot tiles (S1 / S2 / S3) — 1:1 aligned with Rev B 0.3.2 hardware RGB
         let slotDotColors: [NSColor] = [
-            NSColor(srgbRed: 0.22, green: 0.74, blue: 0.97, alpha: 1.0), // S1 Ice Blue
-            NSColor(srgbRed: 0.20, green: 0.83, blue: 0.60, alpha: 1.0), // S2 Emerald Green
-            NSColor(srgbRed: 0.96, green: 0.62, blue: 0.04, alpha: 1.0)  // S3 Amber Yellow
+            NSColor(srgbRed: 0.23, green: 0.51, blue: 0.96, alpha: 1.0), // S1: Pure Blue
+            NSColor(srgbRed: 0.13, green: 0.77, blue: 0.37, alpha: 1.0), // S2: Pure Green
+            NSColor(srgbRed: 0.93, green: 0.28, blue: 0.60, alpha: 1.0)  // S3: Magenta / Pink-Purple
         ]
         for idx in 0..<min(slotTiles.count, keyMeta.slots.count) {
             let slot = keyMeta.slots[idx]

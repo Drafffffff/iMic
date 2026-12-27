@@ -17895,6 +17895,23 @@
           }
         }
       }
+    },
+    "Pairing sent to Slot %@. The key will light up in the slot color once pairing completes.": {
+      "extractionState": "manual",
+      "localizations": {
+        "en": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Pairing sent to Slot %@. The key will light up in the slot color once pairing completes."
+          }
+        },
+        "zh-Hans": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "已发送配对信息到槽位 %@，蓝牙配对完成后按键将亮起对应槽位灯色。"
+          }
+        }
+      }
     }
   },
   "version": "1.0"

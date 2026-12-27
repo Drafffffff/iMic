@@ -580,6 +580,7 @@
 "Pairing has expired" = "Pairing has expired";
 "Pairing required" = "Pairing required";
 "Pairing sent to Slot %@. The key will flash green once BLE pairing completes." = "Pairing sent to Slot %@. The key will flash green once BLE pairing completes.";
+"Pairing sent to Slot %@. The key will light up in the slot color once pairing completes." = "Pairing sent to Slot %@. The key will light up in the slot color once pairing completes.";
 "Pairing to Slot %@…" = "Pairing to Slot %@…";
 "Part of the text was already typed before focus changed. Full text is kept for copying." = "Part of the text was already typed before focus changed. Full text is kept for copying.";
 "Paste" = "Paste";

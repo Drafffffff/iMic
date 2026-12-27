@@ -580,6 +580,7 @@
 "Pairing has expired" = "配对信息已失效";
 "Pairing required" = "需要配对";
 "Pairing sent to Slot %@. The key will flash green once BLE pairing completes." = "已向槽位 %@ 下发配对信息，蓝牙配对完成后按键将闪绿灯。";
+"Pairing sent to Slot %@. The key will light up in the slot color once pairing completes." = "已发送配对信息到槽位 %@，蓝牙配对完成后按键将亮起对应槽位灯色。";
 "Pairing to Slot %@…" = "正在配对到槽位 %@…";
 "Part of the text was already typed before focus changed. Full text is kept for copying." = "焦点变化前已有部分文字输入，完整文字已保留供复制。";
 "Paste" = "粘贴";

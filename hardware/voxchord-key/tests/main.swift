@@ -132,5 +132,5 @@ for pairing in [true, false] {
     require(child.terminationStatus == 0 && endedB && pongB && audioB.count == 27 && returnB, "Slot 2 client failed")
 }
 serverB.stop()
-require(seenSlotB == 2 && seenMaskB == 3 && seenFWB == "0.3.1", "Mac B telemetry mismatch: slot=\(seenSlotB) mask=\(seenMaskB) fw=\(seenFWB ?? "-")")
-print("PASS firmware ↔ Swift LinkServer: pair, persisted-token auth, dual-host Slot 1/2 telemetry (0.3.1, mask=3), 20-byte uplink, fragmented downlink, 16k PCM, replay, end, heartbeat, result, hardware return ACK")
+require(seenSlotB == 2 && seenMaskB == 3 && seenFWB == "0.3.2", "Mac B telemetry mismatch: slot=\(seenSlotB) mask=\(seenMaskB) fw=\(seenFWB ?? "-")")
+print("PASS firmware ↔ Swift LinkServer: pair, persisted-token auth, dual-host Slot 1/2 telemetry (0.3.2, mask=3), 20-byte uplink, fragmented downlink, 16k PCM, replay, end, heartbeat, result, hardware return ACK")

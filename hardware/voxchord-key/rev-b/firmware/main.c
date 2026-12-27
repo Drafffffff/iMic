@@ -156,26 +156,26 @@ static void led_timer_cb(struct k_timer *t)
     if (mode != LED_SOLID) {
         breath_tick++;
         if (mode == LED_BREATH_UPLOAD) {
-            /* 1.28 s smooth ice-white/blue breathing */
+            /* 1.28 s smooth pure-white breathing (attenuated green for neutral white on Rev B) */
             uint16_t p = breath_tick & 0x3FF;
             uint8_t level = (p < 512) ? (uint8_t)(p >> 5) : (uint8_t)((1023 - p) >> 5);
-            r = level >> 2;
-            g = (uint8_t)((level * 2) / 3);
+            r = level;
+            g = (uint8_t)((level * 6) / 10);
             b = level;
         } else if (mode == LED_BREATH_PAIR) {
-            /* 1.6 s purple breathing */
-            uint16_t p = breath_tick % 1600;
-            uint8_t level = (uint8_t)((p < 800) ? (3 + (p * 12) / 800) : (3 + ((1600 - p) * 12) / 800));
-            r = level;
+            /* 2.0 s slow cool-purple breathing (distinct from S3 0.8 s solid magenta) */
+            uint16_t p = breath_tick % 2000;
+            uint8_t level = (uint8_t)((p < 1000) ? (2 + (p * 13) / 1000) : (2 + ((2000 - p) * 13) / 1000));
+            r = (uint8_t)((level * 2) / 3);
             g = 0;
             b = level;
         } else if (mode == LED_BREATH_CHARGE) {
-            /* 3.2 s very dim green breathing (max 3/15 duty, zero glare) */
+            /* 3.2 s ultra-dim white breathing (max 3/15 duty, zero glare; reserves green for S2) */
             uint16_t p = breath_tick % 3200;
             uint8_t level = (uint8_t)((p < 1600) ? ((p * 4) / 1600) : (((3200 - p) * 4) / 1600));
-            r = 0;
-            g = level;
-            b = 0;
+            r = level;
+            g = (uint8_t)((level * 2) / 3);
+            b = level;
         }
     }
     uint8_t step = pwm_phase++ & 0x0F;
@@ -213,11 +213,30 @@ static void led_set_mode(enum led_mode m)
 
 static void led_recording(void) { led_rgb(15, 4, 0); } /* Calibrated warm orange */
 
+static void led_white(uint8_t level)
+{
+    led_rgb(level, (uint8_t)((level * 6) / 10), level);
+}
+
+static void led_flash_success(void)
+{
+    led_white(14);
+    k_msleep(250);
+    led_off();
+}
+
 static void led_slot_color(int slot_idx)
 {
-    if (slot_idx == 0) led_rgb(0, 8, 15);      /* Slot 1: Ice Blue */
-    else if (slot_idx == 1) led_rgb(0, 14, 4); /* Slot 2: Emerald Green */
-    else led_rgb(15, 8, 0);                    /* Slot 3: Amber Yellow */
+    if (slot_idx == 0) led_rgb(0, 0, 15);       /* S1: Pure Blue (0% R, 0% G, 100% B) */
+    else if (slot_idx == 1) led_rgb(0, 15, 0);  /* S2: Pure Green (0% R, 100% G, 0% B) */
+    else led_rgb(15, 0, 11);                    /* S3: Vivid Magenta / Pink-Purple (R+B, 0% G) */
+}
+
+static void led_show_slot(int slot_idx)
+{
+    led_slot_color(slot_idx);
+    k_msleep(800);
+    led_off();
 }
 
 static void led_blink_red(int times)
@@ -227,17 +246,6 @@ static void led_blink_red(int times)
         k_msleep(90);
         led_off();
         if (i + 1 < times) k_msleep(70);
-    }
-}
-
-static void led_blink_slot(int slot_idx)
-{
-    int count = slot_idx + 1;
-    for (int i = 0; i < count; i++) {
-        led_slot_color(slot_idx);
-        k_msleep(160);
-        led_off();
-        if (i + 1 < count) k_msleep(120);
     }
 }
 
@@ -693,7 +701,7 @@ static enum gesture classify_gesture(bool already_released, bool woke_from_off)
     if (!wait_for_press_ms(400)) return GESTURE_DOUBLE_TAP;
 
     /* Press 3 down:
-     *   - Hold >= 0.8 s -> immediately blink next slot color N times; release < 6 s -> SWITCH_SLOT
+     *   - Hold >= 0.8 s -> immediately show next slot color solid 0.8 s; release < 6 s -> SWITCH_SLOT
      *   - Hold >= 3.0 s -> warning red glow; hold >= 6.0 s -> FACTORY_RESET
      *   - Quick release (< 0.8 s) -> check for Tap 4 within 400 ms -> QUAD_TAP (else NONE). */
     int64_t third_down = k_uptime_get();
@@ -703,7 +711,7 @@ static enum gesture classify_gesture(bool already_released, bool woke_from_off)
         int64_t held = k_uptime_get() - third_down;
         if (!previewed_switch && held >= 800) {
             previewed_switch = true;
-            led_blink_slot(next_occupied_slot(store.active));
+            led_show_slot(next_occupied_slot(store.active));
         }
         if (previewed_switch && !warned_reset && held >= 3000) {
             warned_reset = true;
@@ -749,7 +757,7 @@ static void update_charging_led(bool cable)
     if (!strcmp(st, "full_est")) {
         if (!full_led_shown) {
             full_led_shown = true;
-            led_rgb(0, 10, 0);
+            led_white(10);
             int64_t until = k_uptime_get() + 3000;
             while (k_uptime_get() < until && !pressed() && usb_present()) k_msleep(20);
             led_off();
@@ -802,9 +810,7 @@ static int do_pairing_flow(void)
         led_blink_red(2);
         return err;
     }
-    led_rgb(0, 12, 0);
-    k_msleep(800);
-    led_off();
+    led_show_slot(store.active);
     return 0;
 }
 
@@ -894,9 +900,7 @@ static int run(bool woke_from_off)
             if (mv < 3550 && !cable) {
                 led_blink_red(2);
             } else {
-                led_slot_color(store.active);
-                k_msleep(800);
-                led_off();
+                led_show_slot(store.active);
             }
             if (!connected_hot && !usb_present()) goto done;
         } else if (g == GESTURE_DOUBLE_TAP) {
@@ -936,15 +940,13 @@ static int run(bool woke_from_off)
                     led_blink_red(2);
                     link_reset_session();
                 } else {
-                    led_rgb(0, 12, 0);
-                    k_msleep(250);
-                    led_off();
+                    led_flash_success();
                     link_reset_session();
                 }
             }
             while (pressed()) k_msleep(20);
         } else if (g == GESTURE_SWITCH_SLOT) {
-            /* Tap-Tap-Hold (>= 0.8 s): new slot color already flashed N times at 0.8 s; commit switch on release. */
+            /* Tap-Tap-Hold (>= 0.8 s): new slot color already shown solid 0.8 s; commit switch on release. */
             int prev = store.active;
             store.active = (uint8_t)next_occupied_slot(prev);
             if (store.active != prev) {
@@ -998,9 +1000,7 @@ static int run(bool woke_from_off)
                 goto done;
             } else {
                 if (!was_short) {
-                    led_rgb(0, 12, 0);
-                    k_msleep(250);
-                    led_off();
+                    led_flash_success();
                     if (!usb_present() && read_battery_mv() < 3550) {
                         k_msleep(80);
                         led_blink_red(1);
