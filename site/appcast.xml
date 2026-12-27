@@ -2,6 +2,26 @@
 <rss xmlns:sparkle="http://www.andymatuschak.org/xml-namespaces/sparkle" version="2.0">
   <channel>
     <item>
+      <title>VoxChord 1.7.4 (24)</title>
+      <pubDate>Sun, 27 Dec 2026 15:59:09 GMT</pubDate>
+      <sparkle:version>24</sparkle:version>
+      <sparkle:shortVersionString>1.7.4</sparkle:shortVersionString>
+      <sparkle:minimumSystemVersion>13.0</sparkle:minimumSystemVersion>
+      <description>&lt;style&gt;:root{color-scheme:light dark;}body{font-family:-apple-system,BlinkMacSystemFont,"SF Pro Text",sans-serif;font-size:13px;line-height:1.6;margin:14px 16px;}h1{font-size:17px;margin:0 0 10px;}h2{font-size:14px;margin:14px 0 6px;}h3{font-size:13px;margin:10px 0 4px;}p{margin:6px 0;}ul{margin:6px 0;padding-left:18px;}li{margin:4px 0;}code{font-family:ui-monospace,SFMono-Regular,Menlo,monospace;font-size:12px;padding:1px 4px;border-radius:4px;background:rgba(128,128,128,.16);}a{color:#ff6a00;text-decoration:none;}&lt;/style&gt;&lt;h1&gt;VoxChord 1.7.4&lt;/h1&gt;
+&lt;h2&gt;主要更新&lt;/h2&gt;
+&lt;h3&gt;修复会话异常中止后的迟到音频包雪崩（Mac）&lt;/h3&gt;
+&lt;ul&gt;&lt;li&gt;&lt;strong&gt;已终止会话墓碑机制&lt;/strong&gt;：在 &lt;code&gt;VoiceSessionCoordinator&lt;/code&gt; 中为近期失败、取消或已完成的序列化音频会话记录墓碑（含过期回收与容量上限）。当一次识别因网络或云端上传异常中止后，仍在蓝牙或局域网传输链路中的同会话迟到音频帧会被静默丢弃，不再隐式重建僵尸会话，也不会触发 &lt;code&gt;seq gap&lt;/code&gt; 补发请求、12 秒补发超时、同源 &lt;code&gt;source_busy&lt;/code&gt; 误拒或锁住下一句真实语音。&lt;/li&gt;&lt;li&gt;&lt;strong&gt;链路会话锁精准释放&lt;/strong&gt;：为 &lt;code&gt;LinkServer&lt;/code&gt; 增加按 &lt;code&gt;externalSessionID&lt;/code&gt; 条件释放会话锁接口，防止迟到音频包在静默丢弃后残留旧会话占锁状态，同时避免与并发到达的新会话产生竞态。&lt;/li&gt;&lt;/ul&gt;
+&lt;h3&gt;百炼 ASR WebSocket 传输诊断日志与代际保护（Mac）&lt;/h3&gt;
+&lt;ul&gt;&lt;li&gt;&lt;strong&gt;完整脱敏诊断日志&lt;/strong&gt;：在 &lt;code&gt;mac/ASR.swift&lt;/code&gt; 为 WebSocket &lt;code&gt;run-task&lt;/code&gt;、二进制音频上传、&lt;code&gt;finish-task&lt;/code&gt;、接收、启动超时以及 &lt;code&gt;URLSessionWebSocketDelegate&lt;/code&gt; 关闭回调补充结构化诊断日志，完整记录 &lt;code&gt;NSError&lt;/code&gt; domain/code/描述、underlying error、HTTP 状态码、&lt;code&gt;closeCode&lt;/code&gt;、&lt;code&gt;closeReason&lt;/code&gt;、负载字节数与任务状态，并对任何疑似密钥或 &lt;code&gt;Bearer&lt;/code&gt; 凭证片段严格脱敏。&lt;/li&gt;&lt;li&gt;&lt;strong&gt;发送回调代际校验&lt;/strong&gt;：在 &lt;code&gt;BailianASR.pump()&lt;/code&gt; 的音频与 &lt;code&gt;finish-task&lt;/code&gt; 发送回调中补齐 &lt;code&gt;generation&lt;/code&gt; 代际校验，消除连接切换后旧回调误改新会话状态的隐患。&lt;/li&gt;&lt;/ul&gt;
+&lt;h2&gt;下载与安装&lt;/h2&gt;
+&lt;ul&gt;&lt;li&gt;&lt;strong&gt;macOS 13+&lt;/strong&gt;：&lt;code&gt;VoxChord-1.7.4-macOS-universal.dmg&lt;/code&gt;，支持 Apple Silicon 与 Intel，使用 Developer ID 签名并通过 Apple 公证。已安装的 Mac 客户端会通过自动更新收到本版本。&lt;/li&gt;&lt;li&gt;&lt;strong&gt;iPhone / iOS 17+&lt;/strong&gt;：&lt;a href="https://apps.apple.com/app/id6829771739"&gt;App Store&lt;/a&gt;（本次为 Mac 端会话稳定性与诊断维护更新，iOS 1.7.0 保持原有 App Store 审核队列不变）。&lt;/li&gt;&lt;li&gt;&lt;strong&gt;自行签名安装&lt;/strong&gt;：&lt;code&gt;iMic-1.7.4-iOS-unsigned.ipa&lt;/code&gt; 是未签名真机包，需使用自己的 Apple ID 或开发团队重新签名，不能直接点击安装。&lt;/li&gt;&lt;li&gt;&lt;strong&gt;校验&lt;/strong&gt;：安装包与 &lt;code&gt;SHA256SUMS.txt&lt;/code&gt; 放在同一目录，执行 &lt;code&gt;shasum -a 256 -c SHA256SUMS.txt&lt;/code&gt;。&lt;/li&gt;&lt;li&gt;完整源码对应本 Release 的 &lt;code&gt;v1.7.4&lt;/code&gt; 标签。&lt;/li&gt;&lt;/ul&gt;
+&lt;h2&gt;构建&lt;/h2&gt;
+&lt;ul&gt;&lt;li&gt;Mac：1.7.4（24）。&lt;/li&gt;&lt;li&gt;内置硬件固件：VoxChord Key Rev B &lt;code&gt;0.3.3&lt;/code&gt;（CRC16 &lt;code&gt;7643&lt;/code&gt;）。&lt;/li&gt;&lt;/ul&gt;
+&lt;h2&gt;验证&lt;/h2&gt;
+&lt;ul&gt;&lt;li&gt;&lt;code&gt;DEVELOPER_DIR=/Applications/Xcode.app/Contents/Developer swift test&lt;/code&gt;、&lt;code&gt;./scripts/test-asr.sh&lt;/code&gt;、&lt;code&gt;./scripts/test-voice-engine.sh&lt;/code&gt;、&lt;code&gt;./scripts/test-link-revocation.sh&lt;/code&gt;、&lt;code&gt;./scripts/test-ble-reconnect.sh&lt;/code&gt;、&lt;code&gt;./scripts/test-polish.sh&lt;/code&gt;、&lt;code&gt;./scripts/test-polish-link.sh&lt;/code&gt;、&lt;code&gt;./scripts/test-l10n.sh&lt;/code&gt;、&lt;code&gt;./scripts/test-mac-settings.sh&lt;/code&gt;（中英双语）、&lt;code&gt;./scripts/test-pairing-popup.sh&lt;/code&gt;、&lt;code&gt;hardware/voxchord-key/tests/interop.py&lt;/code&gt;、&lt;code&gt;python3 tools/check-site.py&lt;/code&gt;、&lt;code&gt;./scripts/package-release.sh --check-only&lt;/code&gt;：全部通过。&lt;/li&gt;&lt;/ul&gt;</description>
+      <enclosure url="https://github.com/Drafffffff/iMic/releases/download/v1.7.4/VoxChord-1.7.4-macOS-universal.dmg" length="4462819" type="application/octet-stream" sparkle:edSignature="RrdEgZYiZARXK9CNhbUI1lh3LXhHElF05+XX9UKREOx18KQKztVHUePABccTZC4eNYVRjToSVx0+uGlnNMzcDQ==" />
+    </item>
+    <item>
       <title>VoxChord 1.7.3 (23)</title>
       <pubDate>Sun, 27 Dec 2026 08:52:50 GMT</pubDate>
       <sparkle:version>23</sparkle:version>
