@@ -2,6 +2,26 @@
 <rss xmlns:sparkle="http://www.andymatuschak.org/xml-namespaces/sparkle" version="2.0">
   <channel>
     <item>
+      <title>VoxChord 1.7.3 (23)</title>
+      <pubDate>Sun, 27 Dec 2026 08:52:50 GMT</pubDate>
+      <sparkle:version>23</sparkle:version>
+      <sparkle:shortVersionString>1.7.3</sparkle:shortVersionString>
+      <sparkle:minimumSystemVersion>13.0</sparkle:minimumSystemVersion>
+      <description>&lt;style&gt;:root{color-scheme:light dark;}body{font-family:-apple-system,BlinkMacSystemFont,"SF Pro Text",sans-serif;font-size:13px;line-height:1.6;margin:14px 16px;}h1{font-size:17px;margin:0 0 10px;}h2{font-size:14px;margin:14px 0 6px;}h3{font-size:13px;margin:10px 0 4px;}p{margin:6px 0;}ul{margin:6px 0;padding-left:18px;}li{margin:4px 0;}code{font-family:ui-monospace,SFMono-Regular,Menlo,monospace;font-size:12px;padding:1px 4px;border-radius:4px;background:rgba(128,128,128,.16);}a{color:#ff6a00;text-decoration:none;}&lt;/style&gt;&lt;h1&gt;VoxChord 1.7.3&lt;/h1&gt;
+&lt;h2&gt;主要更新&lt;/h2&gt;
+&lt;h3&gt;DeepSeek Flash AI 语音润色升级与安全守门加固（Mac）&lt;/h3&gt;
+&lt;ul&gt;&lt;li&gt;&lt;strong&gt;更懂口语意图与口述写法&lt;/strong&gt;：升级 Agent 模式润色提示词，大幅提升口述→书面表达转换质量——自动剥离句中无停顿改口与句首引出语气词、更稳健还原同音字/近音词与技术名词误识别，并将口头指定的拼音、命名格式、符号、括号、分点与译文直接落成最终成文。&lt;/li&gt;&lt;li&gt;&lt;strong&gt;真实否定句完整保留 &amp;amp; &lt;code&gt;DeepSeekPolicy&lt;/code&gt; 安全守门&lt;/strong&gt;：区分「自我撤回」与「真实否定/对比/反驳」，避免把用户的真实否定句误删；同步加固 &lt;code&gt;DeepSeekPolicy&lt;/code&gt; 裁剪与截断守门规则，兼顾高置信改口放行与异常丢句拦截。&lt;/li&gt;&lt;/ul&gt;
+&lt;h3&gt;VoxChord Key Rev B 0.3.3 槽位色录音与柔和 RGB 校准（Mac &amp;amp; 硬件）&lt;/h3&gt;
+&lt;ul&gt;&lt;li&gt;&lt;strong&gt;长按说话直接亮当前活跃槽位色&lt;/strong&gt;：内置 Rev B &lt;code&gt;0.3.3&lt;/code&gt; 固件（CRC16 &lt;code&gt;7643&lt;/code&gt;），按住实体键说话瞬间直接亮当前活跃主机槽位色，一按即知正在对哪台 Mac 说话。&lt;/li&gt;&lt;li&gt;&lt;strong&gt;全机柔和 PWM 调色与 Mac 1:1 同步&lt;/strong&gt;：大幅柔化三槽位及状态灯亮度并减轻白色顶盖透光（S1 柔和雾蓝 / S2 柔和浅翠 / S3 柔和樱花粉），上传呼吸、成功白闪、USB 冷紫呼吸与红灯报错亮度层级协调统一；Mac 设置页与 USB 配对向导的 S1 / S2 / S3 色点同步微调为柔和版 1:1 对齐。&lt;/li&gt;&lt;/ul&gt;
+&lt;h2&gt;下载与安装&lt;/h2&gt;
+&lt;ul&gt;&lt;li&gt;&lt;strong&gt;macOS 13+&lt;/strong&gt;：&lt;code&gt;VoxChord-1.7.3-macOS-universal.dmg&lt;/code&gt;，支持 Apple Silicon 与 Intel，使用 Developer ID 签名并通过 Apple 公证。已安装的 Mac 客户端会通过自动更新收到本版本。&lt;/li&gt;&lt;li&gt;&lt;strong&gt;iPhone / iOS 17+&lt;/strong&gt;：&lt;a href="https://apps.apple.com/app/id6829771739"&gt;App Store&lt;/a&gt;（本次为 Mac 端润色与硬件固件维护更新，iOS 1.7.0 保持原有 App Store 审核队列不变）。&lt;/li&gt;&lt;li&gt;&lt;strong&gt;自行签名安装&lt;/strong&gt;：&lt;code&gt;iMic-1.7.3-iOS-unsigned.ipa&lt;/code&gt; 是未签名真机包，需使用自己的 Apple ID 或开发团队重新签名，不能直接点击安装。&lt;/li&gt;&lt;li&gt;&lt;strong&gt;校验&lt;/strong&gt;：安装包与 &lt;code&gt;SHA256SUMS.txt&lt;/code&gt; 放在同一目录，执行 &lt;code&gt;shasum -a 256 -c SHA256SUMS.txt&lt;/code&gt;。&lt;/li&gt;&lt;li&gt;完整源码对应本 Release 的 &lt;code&gt;v1.7.3&lt;/code&gt; 标签。&lt;/li&gt;&lt;/ul&gt;
+&lt;h2&gt;构建&lt;/h2&gt;
+&lt;ul&gt;&lt;li&gt;Mac：1.7.3（23）。&lt;/li&gt;&lt;li&gt;内置硬件固件：VoxChord Key Rev B &lt;code&gt;0.3.3&lt;/code&gt;（CRC16 &lt;code&gt;7643&lt;/code&gt;）。&lt;/li&gt;&lt;/ul&gt;
+&lt;h2&gt;验证&lt;/h2&gt;
+&lt;ul&gt;&lt;li&gt;&lt;code&gt;DEVELOPER_DIR=/Applications/Xcode.app/Contents/Developer swift test&lt;/code&gt;、&lt;code&gt;./scripts/test-polish.sh&lt;/code&gt;、&lt;code&gt;./scripts/test-polish-link.sh&lt;/code&gt;、&lt;code&gt;./scripts/test-l10n.sh&lt;/code&gt;、&lt;code&gt;./scripts/test-voice-engine.sh&lt;/code&gt;、&lt;code&gt;./scripts/test-mac-settings.sh&lt;/code&gt;（中英双语）、&lt;code&gt;./scripts/test-pairing-popup.sh&lt;/code&gt;、&lt;code&gt;hardware/voxchord-key/tests/interop.py&lt;/code&gt;（Rev B &lt;code&gt;0.3.3&lt;/code&gt; 双主机互操作）、&lt;code&gt;python3 tools/check-site.py&lt;/code&gt;、&lt;code&gt;./scripts/package-release.sh --check-only&lt;/code&gt;：全部通过。&lt;/li&gt;&lt;/ul&gt;</description>
+      <enclosure url="https://github.com/Drafffffff/iMic/releases/download/v1.7.3/VoxChord-1.7.3-macOS-universal.dmg" length="4414947" type="application/octet-stream" sparkle:edSignature="eyP1/v4JVca5WNEgs+GvG178yQHq6cdvC0ZL7k3AFdfPKge0UvE3WIUJPPmK6P0JbbPAeD2Mx/NpZY/grEJUCg==" />
+    </item>
+    <item>
       <title>VoxChord 1.7.2 (22)</title>
       <pubDate>Sun, 27 Dec 2026 06:53:21 GMT</pubDate>
       <sparkle:version>22</sparkle:version>
