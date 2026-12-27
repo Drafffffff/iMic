@@ -18,8 +18,8 @@ enum HardwareUSBProtocol {
 
     static let uf2Command = Data("UF2\n".utf8)
     static let infoCommand = Data("INFO\n".utf8)
-    static let bundledFirmwareVersion = "0.3.2"
-    static let bundledFirmwareLabel = "Rev B · 0.3.2 (CRC16 3731)"
+    static let bundledFirmwareVersion = "0.3.3"
+    static let bundledFirmwareLabel = "Rev B · 0.3.3 (CRC16 7643)"
 
     /// Parses optional `slot=<1..3>` and `mask=<0..7>` tokens from firmware `OK pairing ...` reply.
     static func parseProvisionReply(_ reply: String?) -> (slot: Int?, mask: Int?) {
@@ -1111,11 +1111,11 @@ final class HardwareUSBWizardController: NSWindowController, NSWindowDelegate {
             usbStatusLabel.textColor = .imicOrange
         }
 
-        // Update 3 slot tiles (S1 / S2 / S3) — 1:1 aligned with Rev B 0.3.2 hardware RGB
+        // Update 3 slot tiles (S1 / S2 / S3) — 1:1 aligned with Rev B 0.3.3 soft hardware RGB
         let slotDotColors: [NSColor] = [
-            NSColor(srgbRed: 0.23, green: 0.51, blue: 0.96, alpha: 1.0), // S1: Pure Blue
-            NSColor(srgbRed: 0.13, green: 0.77, blue: 0.37, alpha: 1.0), // S2: Pure Green
-            NSColor(srgbRed: 0.93, green: 0.28, blue: 0.60, alpha: 1.0)  // S3: Magenta / Pink-Purple
+            NSColor(srgbRed: 0.44, green: 0.67, blue: 0.96, alpha: 1.0), // S1: Soft Mist Blue
+            NSColor(srgbRed: 0.42, green: 0.82, blue: 0.60, alpha: 1.0), // S2: Soft Sage Green
+            NSColor(srgbRed: 0.94, green: 0.50, blue: 0.72, alpha: 1.0)  // S3: Soft Sakura Pink-Magenta
         ]
         for idx in 0..<min(slotTiles.count, keyMeta.slots.count) {
             let slot = keyMeta.slots[idx]

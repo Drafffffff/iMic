@@ -707,7 +707,7 @@ if let output = ProcessInfo.processInfo.arguments.first(where: { $0.hasPrefix("-
     }
     try! app.vocabulary.replaceAll(VocabularyPreview.entries)
     settings.vocabularySettings?.addField.stringValue = ""
-    // Populate realistic live VoxChord Key 0.3.2 telemetry for visual inspection of battery + firmware + S1/S2/S3 colors.
+    // Populate realistic live VoxChord Key 0.3.3 telemetry for visual inspection of battery + firmware + soft S1/S2/S3 colors.
     app.hardwareUSB.setPreviewState(.disconnected)
     RunLoop.main.run(until: Date().addingTimeInterval(0.05))
     app.hardwareKeyStore.updateLiveTelemetry(
@@ -722,7 +722,7 @@ if let output = ProcessInfo.processInfo.arguments.first(where: { $0.hasPrefix("-
         slotMacIDs: [app.store.macID, "22222222-2222-4222-8222-222222222222", "33333333-3333-4333-8333-333333333333"],
         currentMacID: app.store.macID,
         currentMacName: app.store.macName,
-        firmwareVersion: "0.3.2",
+        firmwareVersion: "0.3.3",
         serialNumber: "A5AAE37CA0BD7233"
     )
     app.refreshUI()

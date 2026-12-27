@@ -134,7 +134,8 @@ static int choose_pair_slot(const char *mac, int requested_1based)
 }
 
 /* ---------------- Software PWM LED Engine (16 levels @ 62.5 Hz) ---------------- */
-/* Rev B uses equal 1k resistors on R/G/B; green duty is attenuated for true warm orange. */
+/* Rev B uses equal 1k resistors on R/G/B; duties are intentionally kept soft (~33-47% peak)
+ * with subtle pastel blending for a calm frosted diffuser look and minimal top-cap bleed. */
 enum led_mode {
     LED_OFF = 0,
     LED_SOLID,
@@ -156,25 +157,25 @@ static void led_timer_cb(struct k_timer *t)
     if (mode != LED_SOLID) {
         breath_tick++;
         if (mode == LED_BREATH_UPLOAD) {
-            /* 1.28 s smooth pure-white breathing (attenuated green for neutral white on Rev B) */
-            uint16_t p = breath_tick & 0x3FF;
-            uint8_t level = (p < 512) ? (uint8_t)(p >> 5) : (uint8_t)((1023 - p) >> 5);
+            /* 1.4 s soft neutral-white breathing (max 8/15 duty, calm frosted glow) */
+            uint16_t p = breath_tick % 1400;
+            uint8_t level = (uint8_t)((p < 700) ? (1 + (p * 7) / 700) : (1 + ((1400 - p) * 7) / 700));
             r = level;
-            g = (uint8_t)((level * 6) / 10);
+            g = (uint8_t)((level * 5) / 10);
             b = level;
         } else if (mode == LED_BREATH_PAIR) {
-            /* 2.0 s slow cool-purple breathing (distinct from S3 0.8 s solid magenta) */
+            /* 2.0 s soft cool-purple breathing (max 8/15 B, distinct from S3 solid sakura pink) */
             uint16_t p = breath_tick % 2000;
-            uint8_t level = (uint8_t)((p < 1000) ? (2 + (p * 13) / 1000) : (2 + ((2000 - p) * 13) / 1000));
-            r = (uint8_t)((level * 2) / 3);
+            uint8_t level = (uint8_t)((p < 1000) ? (1 + (p * 7) / 1000) : (1 + ((2000 - p) * 7) / 1000));
+            r = (uint8_t)(level / 2);
             g = 0;
             b = level;
         } else if (mode == LED_BREATH_CHARGE) {
-            /* 3.2 s ultra-dim white breathing (max 3/15 duty, zero glare; reserves green for S2) */
+            /* 3.2 s ultra-dim soft white breathing (max 3/15 duty, zero night glare) */
             uint16_t p = breath_tick % 3200;
             uint8_t level = (uint8_t)((p < 1600) ? ((p * 4) / 1600) : (((3200 - p) * 4) / 1600));
             r = level;
-            g = (uint8_t)((level * 2) / 3);
+            g = (uint8_t)(level / 2);
             b = level;
         }
     }
@@ -211,26 +212,26 @@ static void led_set_mode(enum led_mode m)
     k_timer_start(&led_timer, K_MSEC(1), K_MSEC(1));
 }
 
-static void led_recording(void) { led_rgb(15, 4, 0); } /* Calibrated warm orange */
-
 static void led_white(uint8_t level)
 {
-    led_rgb(level, (uint8_t)((level * 6) / 10), level);
+    led_rgb(level, (uint8_t)((level * 5) / 10), level);
 }
 
 static void led_flash_success(void)
 {
-    led_white(14);
+    led_white(8);
     k_msleep(250);
     led_off();
 }
 
 static void led_slot_color(int slot_idx)
 {
-    if (slot_idx == 0) led_rgb(0, 0, 15);       /* S1: Pure Blue (0% R, 0% G, 100% B) */
-    else if (slot_idx == 1) led_rgb(0, 15, 0);  /* S2: Pure Green (0% R, 100% G, 0% B) */
-    else led_rgb(15, 0, 11);                    /* S3: Vivid Magenta / Pink-Purple (R+B, 0% G) */
+    if (slot_idx == 0) led_rgb(1, 1, 7);       /* S1: Soft Mist Blue (zero cyan, calm & crisp) */
+    else if (slot_idx == 1) led_rgb(1, 5, 1);  /* S2: Soft Sage Green (attenuated G, warm organic) */
+    else led_rgb(7, 1, 5);                     /* S3: Soft Sakura Pink-Magenta (warm pastel R+B) */
 }
+
+static void led_recording(void) { led_slot_color(store.active); } /* Active slot color on PTT hold */
 
 static void led_show_slot(int slot_idx)
 {
@@ -242,7 +243,7 @@ static void led_show_slot(int slot_idx)
 static void led_blink_red(int times)
 {
     for (int i = 0; i < times; i++) {
-        led_rgb(15, 0, 0);
+        led_rgb(10, 0, 0);
         k_msleep(90);
         led_off();
         if (i + 1 < times) k_msleep(70);
@@ -586,7 +587,7 @@ static void produce(void *unused1, void *unused2, void *unused3)
 
     if (!err) err = atomic_get(&producer_error);
     if (!atomic_get(&stop_requested)) {
-        if (err) led_rgb(15, 0, 0);
+        if (err) led_rgb(10, 0, 0);
         else led_set_mode(LED_BREATH_UPLOAD);
     }
     atomic_set(&producer_error, err);
@@ -715,7 +716,7 @@ static enum gesture classify_gesture(bool already_released, bool woke_from_off)
         }
         if (previewed_switch && !warned_reset && held >= 3000) {
             warned_reset = true;
-            led_rgb(10, 0, 0);
+            led_rgb(7, 0, 0);
         }
         if (held >= 6000) {
             led_off();
@@ -757,7 +758,7 @@ static void update_charging_led(bool cable)
     if (!strcmp(st, "full_est")) {
         if (!full_led_shown) {
             full_led_shown = true;
-            led_white(10);
+            led_white(6);
             int64_t until = k_uptime_get() + 3000;
             while (k_uptime_get() < until && !pressed() && usb_present()) k_msleep(20);
             led_off();
@@ -976,6 +977,9 @@ static int run(bool woke_from_off)
                     goto done;
                 }
                 connected_hot = true;
+                if (producer_started && !atomic_get(&producer_done)) {
+                    led_recording();
+                }
             }
 
             bool was_short = false;

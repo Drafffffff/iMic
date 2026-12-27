@@ -682,9 +682,9 @@ final class SettingsWindowCoordinator: NSObject, NSWindowDelegate {
         }
 
         let slotDotColors: [NSColor] = [
-            NSColor(srgbRed: 0.23, green: 0.51, blue: 0.96, alpha: 1.0), // S1: Pure Blue
-            NSColor(srgbRed: 0.13, green: 0.77, blue: 0.37, alpha: 1.0), // S2: Pure Green
-            NSColor(srgbRed: 0.93, green: 0.28, blue: 0.60, alpha: 1.0)  // S3: Magenta / Pink-Purple
+            NSColor(srgbRed: 0.44, green: 0.67, blue: 0.96, alpha: 1.0), // S1: Soft Mist Blue
+            NSColor(srgbRed: 0.42, green: 0.82, blue: 0.60, alpha: 1.0), // S2: Soft Sage Green
+            NSColor(srgbRed: 0.94, green: 0.50, blue: 0.72, alpha: 1.0)  // S3: Soft Sakura Pink-Magenta
         ]
         for idx in 0..<min(keySlotViews.count, key.slots.count) {
             let slot = key.slots[idx]
