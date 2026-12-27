@@ -1,5 +1,19 @@
 [
   {
+    "version": "1.7.2",
+    "date": "2026-12-27",
+    "zh": [
+      "修复 Mac 右 Option 本机直录在 48 kHz 重采样流式切帧时的闪退问题（PCMFrameChunker 改为零基字节数组缓冲），并加固 AVAudioEngine tap 安装与格式切换时的串行重采样恢复。",
+      "内置 VoxChord Key Rev B 0.3.2 固件并统一全机 RGB 灯光语义：三槽位取消数闪烁改为 0.8 秒稳亮（S1 纯蓝 / S2 纯绿 / S3 洋红粉紫），上屏与回车成功改为白灯短闪 250ms、上传改为白灯呼吸、USB 窗口改为冷紫慢呼吸。",
+      "Mac 端「设置 → 设备与音源」及 USB 配对向导的 S1 / S2 / S3 槽位色点与硬件 1:1 同步为蓝 / 绿 / 洋红粉。"
+    ],
+    "en": [
+      "Fixed a crash during Mac Right Option direct recording when 48 kHz resampled buffers produced non-aligned chunks in PCMFrameChunker, and hardened AVAudioEngine tap installation and serialized converter recovery across format changes.",
+      "Bundled VoxChord Key Rev B 0.3.2 firmware with unified zero-conflict RGB semantics: steady 0.8s slot indicators (S1 pure blue, S2 pure green, S3 vivid magenta), neutral white breathing upload, 250ms white success flash, and slow cool-purple USB pairing breathing.",
+      "Aligned S1 / S2 / S3 slot dot colors 1:1 to blue, green, and magenta across Mac Devices & Inputs settings and the USB Pairing wizard."
+    ]
+  },
+  {
     "version": "1.7.1",
     "date": "2026-12-27",
     "zh": [
