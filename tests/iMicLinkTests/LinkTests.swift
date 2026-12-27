@@ -662,6 +662,132 @@ final class DeepSeekPolicyTests: XCTestCase {
             options: options
         ))
     }
+
+    func testDetectsWholeSpanCancellationAndQuestionRetractionMarkers() {
+        for corrected in [
+            "明天下午三点开会吗？不对，不是问你，是通知大家明天下午三点开会",
+            "先做这个，不是不是，先做那个",
+            "先查天气，算了算了，帮我看看服务器负载",
+            "整理一下上周数据，前面全部作废，先帮我查线上报错",
+            "先看这个，算了先不说这个，帮我看另一个"
+        ] {
+            XCTAssertTrue(DeepSeekPolicy.hasSpokenSelfCorrection(corrected), corrected)
+        }
+        for ordinary in [
+            "先把旧方案记下来，然后按新方案执行",
+            "请把明天的会议纪要整理一下发给我",
+            "这个接口改成异步的，可以吗？"
+        ] {
+            XCTAssertFalse(DeepSeekPolicy.hasSpokenSelfCorrection(ordinary), ordinary)
+        }
+    }
+
+    func testAcceptsHighConfidenceRetractionAndWholeSpanCancellation() {
+        let options = PolishOptions(output: .chinese, mode: .agent)
+        let accepted: [(String, String)] = [
+            ("你先帮我查一下今天北京天气怎么样，顺便看看明天会不会下雨，算了算了别查天气了，帮我看看服务器负载高不高",
+             "帮我看看服务器负载高不高。"),
+            ("帮我整理一下上周的用户增长数据顺便画个折线图发群里，啊算了前面全部作废，先帮我查一下线上 502 报错",
+             "先帮我查一下线上 502 报错。"),
+            ("明天下午三点开会吗？不对，不是问你，是通知大家明天下午三点开会",
+             "通知大家明天下午三点开会。"),
+            ("先帮我整理会议纪要，不是不是，先帮我检查构建日志",
+             "先帮我检查构建日志。"),
+            ("先把旧方案记下来，算了先不说这个，帮我把新方案发出去",
+             "帮我把新方案发出去。")
+        ]
+        for (raw, polished) in accepted {
+            XCTAssertTrue(DeepSeekPolicy.isAcceptable(raw: raw, polished: polished, options: options),
+                          "raw=\(raw) polished=\(polished)")
+        }
+    }
+
+    func testDictationFormattingKeepsSentenceAndRejectsTruncation() {
+        let options = PolishOptions(output: .chinese, mode: .agent)
+        let bridgeCases: [(String, String)] = [
+            ("帮我把这个分组命名成林晓明拼音的首字母缩写。", "帮我把这个分组命名成 lxm。"),
+            ("把产品名 VoxChord 写进去，中文名声弦放在括号里。", "把产品名 VoxChord（声弦）写进去。"),
+            ("把这四项分点列出来：检查登录、修复导出、补测试、写文档", "把这四项分点列出来：\n1. 检查登录\n2. 修复导出\n3. 补测试\n4. 写文档")
+        ]
+        for (raw, polished) in bridgeCases {
+            XCTAssertTrue(DeepSeekPolicy.isAcceptable(raw: raw, polished: polished, options: options),
+                          "raw=\(raw) polished=\(polished)")
+        }
+        // 正文只是提到格式词，或把请求截成一个词，都必须拒收。
+        for (raw, polished) in [
+            ("帮我把这个分组命名成林晓明拼音的首字母缩写。", "lxm"),
+            ("这个输入法的拼音候选排序有问题，我们需要先把词频数据重新统计一遍，再安排下周的灰度测试", "排序问题。"),
+            ("合同里所有的缩写都要在附录里解释清楚，另外第三条的付款期限改成三十天", "附录解释。"),
+            ("标题下面那条下划线颜色太浅了，帮我调深一点，同时把按钮间距改成十六像素", "调颜色。"),
+            ("因为系统升级，之前发放的二十张优惠券从下周一开始全部作废，请大家提前用完", "请大家提前用完。")
+        ] {
+            XCTAssertFalse(DeepSeekPolicy.isAcceptable(raw: raw, polished: polished, options: options), raw)
+        }
+        // 普通长句的异常压缩同样必须拒收。
+        XCTAssertFalse(DeepSeekPolicy.isAcceptable(
+            raw: "帮我整理一下上周的用户增长数据顺便画个折线图发群里，然后把这些内容发给所有同事",
+            polished: "发群里。",
+            options: options
+        ))
+        XCTAssertFalse(DeepSeekPolicy.isAcceptable(
+            raw: "我想让你把今天讨论的交互细节整理成一页说明，重点保留按住说话和松开即输入的节奏。",
+            polished: "整理一页说明。",
+            options: options
+        ))
+    }
+
+    func testRejectsDroppedQuestionAnswerAndThinkingLeak() {
+        let options = PolishOptions(output: .chinese, mode: .agent)
+        // 丢问句：不得把问句压成陈述。
+        XCTAssertFalse(DeepSeekPolicy.isAcceptable(
+            raw: "帮我把这个名字写成林晓明拼音，可以吗？",
+            polished: "linxiaoming",
+            options: options
+        ))
+        XCTAssertFalse(DeepSeekPolicy.isAcceptable(
+            raw: "这个东西可以吗？",
+            polished: "这个东西。",
+            options: options
+        ))
+        // 答非所问。
+        XCTAssertFalse(DeepSeekPolicy.isAcceptable(
+            raw: "这个方案可以吗？",
+            polished: "好的，没问题。",
+            options: options
+        ))
+        XCTAssertFalse(DeepSeekPolicy.isAcceptable(
+            raw: "这样可以吗",
+            polished: "可以。",
+            options: options
+        ))
+        XCTAssertFalse(DeepSeekPolicy.isAcceptable(
+            raw: "你能帮我查一下日志吗？", polished: "好的呢，我来查一下日志。", options: options
+        ))
+        // 原话自带应答词时不是代答。
+        XCTAssertTrue(DeepSeekPolicy.isAcceptable(
+            raw: "嗯好的，那我们几点开始？", polished: "好的，那我们几点开始？", options: options
+        ))
+        XCTAssertTrue(DeepSeekPolicy.isAcceptable(
+            raw: "可以的话今天给我好吗？", polished: "可以的话，今天给我好吗？", options: options
+        ))
+        // thinking 标签泄漏到正文。
+        XCTAssertFalse(DeepSeekPolicy.isAcceptable(
+            raw: "帮我改一下这个文档",
+            polished: "<think>先分析</think>帮我改一下这个文档",
+            options: options
+        ))
+        XCTAssertFalse(DeepSeekPolicy.isAcceptable(
+            raw: "帮我把名字写成林晓明拼音",
+            polished: "<thinking>process</thinking>linxiaoming",
+            options: options
+        ))
+        // 整段作废后若尾部仍含问句，同样不能代答。
+        XCTAssertFalse(DeepSeekPolicy.isAcceptable(
+            raw: "先整理会议纪要，算了算了，你能帮我检查一下构建日志吗？",
+            polished: "已经检查完了，没有问题。",
+            options: options
+        ))
+    }
 }
 
 final class PolishPresetTests: XCTestCase {
@@ -816,6 +942,15 @@ final class PolishPresetTests: XCTestCase {
         XCTAssertTrue(terminal.contains("不不不"))
         XCTAssertTrue(terminal.contains("同音/近音"))
     }
+
+    func testAgentPromptCarriesSelfCorrectionAndDictationBridgeRules() {
+        let prompt = PolishOptions(output: .chinese, mode: .agent, tone: .normal).systemPrompt
+        for expected in [
+            "1. 中途改口", "2. 句首语气词", "3. 真实否定", "4. 误听与口误", "5. 口述写法", "未被撤回的内容照常保留", "等概念时不转换"
+        ] {
+            XCTAssertTrue(prompt.contains(expected), expected)
+        }
+    }
 }
 
 final class LocalizationProtocolTests: XCTestCase {
@@ -863,7 +998,7 @@ final class PromptLocalizationRegressionTests: XCTestCase {
     func testAllEightyPromptsMatchPreLocalizationBaselineByteForByte() {
         let all = PolishMode.allCases.flatMap { mode in PolishTone.allCases.flatMap { tone in PolishOutput.languages.map { output in PolishOptions(output: output, mode: mode, tone: tone).systemPrompt } } }.joined(separator: "\n---\n")
         let digest = SHA256.hash(data: Data(all.utf8)).map { String(format: "%02x", $0) }.joined()
-        XCTAssertEqual(digest, "23ae3ebd0b0de76fee562eeba67e5ca877da1e00e2325008db7151e8b94691e1")
+        XCTAssertEqual(digest, "5061894d8bbf4c876ce0d8c9723a943160254779c6d274feaeb676a1f3c7a58f")
     }
 }
 

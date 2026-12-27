@@ -23,8 +23,35 @@ public enum DeepSeekPolicy {
         "不不不", "不对不对", "不对，我是", "不对,我是", "不对，应该", "不对，改", "不对，换",
         "不对，算了", "不是，我是说", "不是,我是说", "不是我是说", "，说错了，", ",说错了,",
         "算了改成", "算了，改成", "算了,改成", "算了直接", "算了，直接", "算了,直接",
-        "算了换", "算了，换", "算了取消", "算了，取消", "撤回刚才"
+        "算了换", "算了，换", "算了取消", "算了，取消", "撤回刚才",
+        "不对，不是问", "不对,不是问", "不是不是", "算了算了",
+        "前面全部作废",
+        "算了前面", "算了，前面", "算了先不说这个", "算了，先不说这个"
     ]
+
+    private static let answerBoundary = CharacterSet.whitespacesAndNewlines
+        .union(CharacterSet(charactersIn: "，,。.!！？?：:；;、"))
+
+    /// 模型泄漏到正文里的思考标签一律拒收，与 DeepSeekClient 的响应校验形成双重防线。
+    private static func containsInlineThinking(_ result: String) -> Bool {
+        result.range(of: #"</?(think|thinking|reasoning)(?:\s|>)"#, options: [.regularExpression, .caseInsensitive]) != nil
+    }
+
+    /// 答复前缀后允许带一个语气助词（「可以的，」「好的呢，」），其后必须是标点、空白或结尾，
+    /// 避免把「可以的话今天给我」误判为答复。先略过句首语气词，原话自带「嗯，好的，」时不误拒。
+    private static func startsWithAnswerPrefix(_ text: String) -> Bool {
+        let body = text.drop { character in
+            "嗯呃啊哦噢哎唉".contains(character)
+                || character.unicodeScalars.allSatisfy { answerBoundary.contains($0) }
+        }
+        return answerPrefixes.contains { prefix in
+            guard body.hasPrefix(prefix) else { return false }
+            var rest = body.dropFirst(prefix.count)
+            if let particle = rest.first, "的呢啊呀哦啦".contains(particle) { rest = rest.dropFirst() }
+            guard let first = rest.unicodeScalars.first else { return true }
+            return answerBoundary.contains(first)
+        }
+    }
 
     private static let englishSelfCorrectionMarkers = [
         "no no no", "wait no", "wait, no", "scratch that",
@@ -69,7 +96,7 @@ public enum DeepSeekPolicy {
         }
         let source = raw.trimmingCharacters(in: .whitespacesAndNewlines)
         let result = polished.trimmingCharacters(in: .whitespacesAndNewlines)
-        guard !source.isEmpty, !result.isEmpty else { return false }
+        guard !source.isEmpty, !result.isEmpty, !containsInlineThinking(result) else { return false }
         let baseline = effectiveSelfCorrectionTail(source) ?? source
         return isAcceptableTranslation(source: baseline, result: result, minimumRatio: 0.12)
     }
@@ -77,7 +104,7 @@ public enum DeepSeekPolicy {
     public static func isAcceptable(raw: String, polished: String, output: PolishOutput = .original) -> Bool {
         let source = raw.trimmingCharacters(in: .whitespacesAndNewlines)
         let result = polished.trimmingCharacters(in: .whitespacesAndNewlines)
-        guard !source.isEmpty, !result.isEmpty else { return false }
+        guard !source.isEmpty, !result.isEmpty, !containsInlineThinking(result) else { return false }
 
         // 命中高置信度改口时，以最后一个改口标记之后的「最终意图片段」作为基线执行全套守门，
         // 既允许剔除被否定的前半句，也不放过最终意图中的代答、丢问句或过度压缩。
@@ -110,8 +137,8 @@ public enum DeepSeekPolicy {
 
         // 原句是问句时，结果不能突然以“可以/好的/当然”等答复开头。
         if sourceHasQuestion,
-           answerPrefixes.contains(where: { result.hasPrefix($0) }),
-           !answerPrefixes.contains(where: { baseline.hasPrefix($0) }) {
+           startsWithAnswerPrefix(result),
+           !startsWithAnswerPrefix(baseline) {
             return false
         }
 
@@ -131,6 +158,7 @@ public enum DeepSeekPolicy {
 
     /// 跨语言时字符数不可比（中文一字三字节、英文一词多字母），用 UTF-8 字节量判断是否被总结或代答。
     static func isAcceptableTranslation(source: String, result: String, minimumRatio: Double = 0.3) -> Bool {
+        guard !containsInlineThinking(result) else { return false }
         if source.count >= 12, Double(result.utf8.count) < Double(source.utf8.count) * minimumRatio {
             return false
         }
@@ -139,6 +167,13 @@ public enum DeepSeekPolicy {
         let sourceHasQuestion = source.contains("?") || source.contains("？")
             || source.contains("吗") || source.hasSuffix("呢")
         let resultHasQuestion = translatedQuestionMarkers.contains { result.contains($0) }
-        return !sourceHasQuestion || resultHasQuestion
+        guard !sourceHasQuestion || resultHasQuestion else { return false }
+        // 原句是问句时，结果不能突然以“可以/好的/当然”等答复开头。
+        if sourceHasQuestion,
+           startsWithAnswerPrefix(result),
+           !startsWithAnswerPrefix(source) {
+            return false
+        }
+        return true
     }
 }
