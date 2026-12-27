@@ -1,5 +1,19 @@
 [
   {
+    "version": "1.7.4",
+    "date": "2026-12-27",
+    "zh": [
+      "修复会话异常中止后的迟到音频包雪崩：在 VoiceSessionCoordinator 加入已终止会话墓碑并在 LinkServer 精准释放会话锁，静默丢弃同会话迟到帧，彻底消除僵尸会话、12 秒补发超时及下一句误报 source_busy 的问题。",
+      "增强百炼 ASR WebSocket 诊断日志：在发送、接收、启动超时及连接关闭回调中记录完整脱敏错误上下文（domain/code/underlying、HTTP 状态码、closeCode/closeReason、负载大小与任务状态），便于快速定位代理或服务端断连。",
+      "补齐 BailianASR 发送回调的 generation 代际保护，防止连接重试后旧回调影响新任务状态。"
+    ],
+    "en": [
+      "Fixed a late-packet avalanche after failed or aborted sessions: added terminated-session tombstones in VoiceSessionCoordinator and session-scoped lock release in LinkServer so late in-flight packets are silently discarded instead of spawning zombie sessions, resend timeouts, or false same-source source_busy errors.",
+      "Added redacted WebSocket diagnostics in BailianASR across send, receive, startup timeout, and delegate close callbacks (NSError domain/code/underlying, HTTP status, closeCode/closeReason, payload size, and task state) to clearly distinguish local network/proxy drops from server closures.",
+      "Added generation guards to BailianASR audio and finish-task send callbacks to prevent stale callbacks from affecting a retried connection."
+    ]
+  },
+  {
     "version": "1.7.3",
     "date": "2026-12-27",
     "zh": [
