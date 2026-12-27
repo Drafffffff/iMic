@@ -7,7 +7,10 @@ import Foundation
 /// (default: 320 samples = 640 bytes = 20ms, matching `IMicLink.frameSamples`).
 struct PCMFrameChunker {
     let frameBytes: Int
-    private var buffer = Data()
+    /// Backed by `[UInt8]` (0-based indices guaranteed after `removeFirst`) rather than `Data`,
+    /// because `Data` is its own slice and `Data.removeFirst(_:)` advances `startIndex` away
+    /// from 0, which causes `buffer[0..<frameBytes]` to trap with EXC_BREAKPOINT on the next append.
+    private var buffer: [UInt8] = []
 
     init(frameSamples: Int = IMicLink.frameSamples) {
         precondition(frameSamples > 0)
@@ -18,7 +21,7 @@ struct PCMFrameChunker {
 
     mutating func append(_ pcm: Data) -> [Data] {
         guard !pcm.isEmpty else { return [] }
-        buffer.append(pcm)
+        buffer.append(contentsOf: pcm)
         var frames: [Data] = []
         var offset = 0
         while buffer.count - offset >= frameBytes {
@@ -529,17 +532,17 @@ final class LocalMicCapture: VoiceAudioInputAdapter {
         recoveryAttempts = 0
         isRecovering = false
         engine = newEngine
-        converter = audioConverter
         audioQueue.sync {
+            self.converter = audioConverter
             self.chunker.reset()
         }
 
-        inputNode.installTap(onBus: 0, bufferSize: 1024, format: inputFormat) { [weak self] buffer, _ in
+        // Pass `format: nil` so AVAudioEngine uses the live bus output format and never raises
+        // an ObjC NSException if CoreAudio negotiates format between inspection and installTap.
+        inputNode.installTap(onBus: 0, bufferSize: 1024, format: nil) { [weak self] buffer, _ in
             guard let self else { return }
             self.processCapturedBuffer(
                 buffer,
-                inputFormat: inputFormat,
-                converter: audioConverter,
                 token: token,
                 generation: currentGeneration,
                 tapVersion: currentTapVersion
@@ -703,17 +706,17 @@ final class LocalMicCapture: VoiceAudioInputAdapter {
         freshConverter.sampleRateConverterQuality = AVAudioQuality.high.rawValue
         tapVersion &+= 1
         let currentTapVersion = tapVersion
-        converter = freshConverter
+        audioQueue.sync {
+            self.converter = freshConverter
+        }
         activeDeviceID = targetDeviceID
         activeDeviceUID = targetDeviceUID
         activeFormat = LocalMicAudioFormatDescriptor(freshFormat)
 
-        inputNode.installTap(onBus: 0, bufferSize: 1024, format: freshFormat) { [weak self] buffer, _ in
+        inputNode.installTap(onBus: 0, bufferSize: 1024, format: nil) { [weak self] buffer, _ in
             guard let self else { return }
             self.processCapturedBuffer(
                 buffer,
-                inputFormat: freshFormat,
-                converter: freshConverter,
                 token: token,
                 generation: currentGeneration,
                 tapVersion: currentTapVersion
@@ -789,23 +792,39 @@ final class LocalMicCapture: VoiceAudioInputAdapter {
             engine.reset()
         }
         engine = nil
-        converter = nil
+        audioQueue.sync {
+            self.converter = nil
+        }
     }
 
     private func processCapturedBuffer(
         _ buffer: AVAudioPCMBuffer,
-        inputFormat: AVAudioFormat,
-        converter: AVAudioConverter,
         token: VoiceSessionToken,
         generation: UInt64,
         tapVersion: UInt64
     ) {
         guard buffer.frameLength > 0,
-              buffer.format.sampleRate == inputFormat.sampleRate,
-              buffer.format.channelCount == inputFormat.channelCount else { return }
+              buffer.format.sampleRate > 0,
+              buffer.format.channelCount > 0 else { return }
         audioQueue.async { [weak self] in
             guard let self else { return }
-            let ratio = Self.targetFormat.sampleRate / inputFormat.sampleRate
+            let liveFormat = buffer.format
+            let activeConverter: AVAudioConverter
+            if let existing = self.converter,
+               existing.inputFormat.sampleRate == liveFormat.sampleRate,
+               existing.inputFormat.channelCount == liveFormat.channelCount,
+               existing.inputFormat.commonFormat == liveFormat.commonFormat,
+               existing.inputFormat.isInterleaved == liveFormat.isInterleaved {
+                activeConverter = existing
+            } else if let rebuilt = AVAudioConverter(from: liveFormat, to: Self.targetFormat) {
+                rebuilt.sampleRateConverterQuality = AVAudioQuality.high.rawValue
+                self.converter = rebuilt
+                activeConverter = rebuilt
+            } else {
+                return
+            }
+
+            let ratio = Self.targetFormat.sampleRate / liveFormat.sampleRate
             let capacity = AVAudioFrameCount(ceil(Double(buffer.frameLength) * ratio)) + 64
             guard let outputBuffer = AVAudioPCMBuffer(
                 pcmFormat: Self.targetFormat,
@@ -816,7 +835,7 @@ final class LocalMicCapture: VoiceAudioInputAdapter {
 
             var didProvideInput = false
             var conversionError: NSError?
-            let status = converter.convert(to: outputBuffer, error: &conversionError) { _, outStatus in
+            let status = activeConverter.convert(to: outputBuffer, error: &conversionError) { _, outStatus in
                 if didProvideInput {
                     outStatus.pointee = .noDataNow
                     return nil

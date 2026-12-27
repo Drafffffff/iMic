@@ -509,6 +509,31 @@ do {
     let f2 = chunker.append(Data(repeating: 0x22, count: 900)) // total 1400 -> 2 frames (1280) + 120 remainder
     expect(f2.count == 2 && f2[0].count == 640 && f2[1].count == 640 && chunker.bufferedByteCount == 120,
            "chunker emits exact 640-byte frames and keeps remainder")
+    // Regression test for v1.7.1 MacBook EXC_BREAKPOINT crash:
+    // After a non-empty remainder (`removeFirst`), subsequent non-aligned 48k->16k buffers (e.g. 682 bytes)
+    // must slice cleanly without tripping Data non-zero startIndex traps and preserve exact byte stream.
+    let f3 = chunker.append(Data(repeating: 0x22, count: 682))
+    expect(f3.count == 1 && f3[0].count == 640 && chunker.bufferedByteCount == 162,
+           "chunker survives post-removeFirst append with non-aligned 682-byte 48k->16k buffer")
+    var streamChunker = PCMFrameChunker(frameSamples: 320)
+    var expectedBytes = Data()
+    var actualBytes = Data()
+    for step in 0..<25 {
+        let len = (step % 3 == 0) ? 682 : ((step % 3 == 1) ? 1026 : 318)
+        let piece = Data((0..<len).map { UInt8((step * 17 + $0) & 0xFF) })
+        expectedBytes.append(piece)
+        for frame in streamChunker.append(piece) {
+            expect(frame.count == 640, "streamed frame \(step) is exact 640 bytes")
+            actualBytes.append(frame)
+        }
+    }
+    if let tail = streamChunker.flush() {
+        actualBytes.append(tail)
+    }
+    expect(actualBytes == expectedBytes,
+           "multi-chunk non-aligned streaming preserves exact PCM byte sequence across 25 buffers")
+    chunker.reset()
+    _ = chunker.append(Data(repeating: 0x33, count: 120))
     _ = chunker.append(Data([0xAA])) // odd byte -> 121 bytes
     let flushed = chunker.flush()
     expect(flushed?.count == 120 && chunker.bufferedByteCount == 0, "flush emits even-byte tail and resets buffer")
