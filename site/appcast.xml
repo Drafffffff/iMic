@@ -2,6 +2,26 @@
 <rss xmlns:sparkle="http://www.andymatuschak.org/xml-namespaces/sparkle" version="2.0">
   <channel>
     <item>
+      <title>VoxChord 1.7.2 (22)</title>
+      <pubDate>Sun, 27 Dec 2026 06:53:21 GMT</pubDate>
+      <sparkle:version>22</sparkle:version>
+      <sparkle:shortVersionString>1.7.2</sparkle:shortVersionString>
+      <sparkle:minimumSystemVersion>13.0</sparkle:minimumSystemVersion>
+      <description>&lt;style&gt;:root{color-scheme:light dark;}body{font-family:-apple-system,BlinkMacSystemFont,"SF Pro Text",sans-serif;font-size:13px;line-height:1.6;margin:14px 16px;}h1{font-size:17px;margin:0 0 10px;}h2{font-size:14px;margin:14px 0 6px;}h3{font-size:13px;margin:10px 0 4px;}p{margin:6px 0;}ul{margin:6px 0;padding-left:18px;}li{margin:4px 0;}code{font-family:ui-monospace,SFMono-Regular,Menlo,monospace;font-size:12px;padding:1px 4px;border-radius:4px;background:rgba(128,128,128,.16);}a{color:#ff6a00;text-decoration:none;}&lt;/style&gt;&lt;h1&gt;VoxChord 1.7.2&lt;/h1&gt;
+&lt;h2&gt;主要更新&lt;/h2&gt;
+&lt;h3&gt;修复 Mac 右 Option 本机直录闪退并加固音频链路（Mac）&lt;/h3&gt;
+&lt;ul&gt;&lt;li&gt;&lt;strong&gt;彻底修复 &lt;code&gt;PCMFrameChunker&lt;/code&gt; 闪退&lt;/strong&gt;：修复 48 kHz 麦克风重采样到 16 kHz 产出非 640 字节整数倍音频块时，Swift &lt;code&gt;Data.removeFirst&lt;/code&gt; 推进非零 &lt;code&gt;startIndex&lt;/code&gt; 导致后续切片触发 &lt;code&gt;EXC_BREAKPOINT&lt;/code&gt; 闪退的问题（改为 &lt;code&gt;[UInt8]&lt;/code&gt; 零基缓冲）。&lt;/li&gt;&lt;li&gt;&lt;strong&gt;加固 &lt;code&gt;AVAudioEngine&lt;/code&gt; 实时格式切换恢复&lt;/strong&gt;：&lt;code&gt;installTap&lt;/code&gt; 改传 &lt;code&gt;format: nil&lt;/code&gt; 避免硬件协商间隙触发 ObjC &lt;code&gt;NSException&lt;/code&gt;，并将 &lt;code&gt;AVAudioConverter&lt;/code&gt; 收口在串行音频队列内按需重建，杜绝并发竞态与格式切换中断。&lt;/li&gt;&lt;/ul&gt;
+&lt;h3&gt;VoxChord Key Rev B 0.3.2 统一灯光语义与 Mac 色点 1:1 对齐（Mac &amp;amp; 硬件）&lt;/h3&gt;
+&lt;ul&gt;&lt;li&gt;&lt;strong&gt;内置 Rev B 0.3.2 固件（CRC16 3731）&lt;/strong&gt;：三槽位指示（单击查槽 / 双击第 3 下按住 0.8s 切主机 / 配对成功）取消数闪烁，统一改为 &lt;strong&gt;0.8 秒稳亮&lt;/strong&gt;，色相彻底拉开不混淆——&lt;strong&gt;S1 纯蓝&lt;/strong&gt;、&lt;strong&gt;S2 纯绿&lt;/strong&gt;、&lt;strong&gt;S3 洋红粉紫&lt;/strong&gt;。&lt;/li&gt;&lt;li&gt;&lt;strong&gt;全机状态灯光零冲突&lt;/strong&gt;：录音中保持暖橙常亮，上传/识别改为中性白灯呼吸，上屏与双击回车成功改为白灯短闪 250ms（将绿色专留给 S2），USB 配对/升级窗口为冷紫慢呼吸，USB-C 充电为超低亮白灯慢呼吸（满电白灯稳亮 3 秒后熄灭），报错/&lt;code&gt;source_busy&lt;/code&gt;/低电保持红灯快闪 2 下。&lt;/li&gt;&lt;li&gt;&lt;strong&gt;Mac 端槽位色点 1:1 同步&lt;/strong&gt;：「设置 → 设备与音源」与 USB 配对向导中的 S1 / S2 / S3 色点统一同步为蓝 / 绿 / 洋红粉，并同步更新配对完成提示文案。&lt;/li&gt;&lt;/ul&gt;
+&lt;h2&gt;下载与安装&lt;/h2&gt;
+&lt;ul&gt;&lt;li&gt;&lt;strong&gt;macOS 13+&lt;/strong&gt;：&lt;code&gt;VoxChord-1.7.2-macOS-universal.dmg&lt;/code&gt;，支持 Apple Silicon 与 Intel，使用 Developer ID 签名并通过 Apple 公证。已安装的 Mac 客户端会通过自动更新收到本版本。&lt;/li&gt;&lt;li&gt;&lt;strong&gt;iPhone / iOS 17+&lt;/strong&gt;：&lt;a href="https://apps.apple.com/app/id6829771739"&gt;App Store&lt;/a&gt;（本次为 Mac 端与硬件固件维护更新，iOS 1.7.0 保持原有 App Store 审核队列不变）。&lt;/li&gt;&lt;li&gt;&lt;strong&gt;自行签名安装&lt;/strong&gt;：&lt;code&gt;iMic-1.7.2-iOS-unsigned.ipa&lt;/code&gt; 是未签名真机包，需使用自己的 Apple ID 或开发团队重新签名，不能直接点击安装。&lt;/li&gt;&lt;li&gt;&lt;strong&gt;校验&lt;/strong&gt;：安装包与 &lt;code&gt;SHA256SUMS.txt&lt;/code&gt; 放在同一目录，执行 &lt;code&gt;shasum -a 256 -c SHA256SUMS.txt&lt;/code&gt;。&lt;/li&gt;&lt;li&gt;完整源码对应本 Release 的 &lt;code&gt;v1.7.2&lt;/code&gt; 标签。&lt;/li&gt;&lt;/ul&gt;
+&lt;h2&gt;构建&lt;/h2&gt;
+&lt;ul&gt;&lt;li&gt;Mac：1.7.2（22）。&lt;/li&gt;&lt;li&gt;内置硬件固件：VoxChord Key Rev B &lt;code&gt;0.3.2&lt;/code&gt;（CRC16 &lt;code&gt;3731&lt;/code&gt;）。&lt;/li&gt;&lt;/ul&gt;
+&lt;h2&gt;验证&lt;/h2&gt;
+&lt;ul&gt;&lt;li&gt;&lt;code&gt;DEVELOPER_DIR=/Applications/Xcode.app/Contents/Developer swift test&lt;/code&gt;（123/123）：全套协议与核心单测通过。&lt;/li&gt;&lt;li&gt;&lt;code&gt;./scripts/test-voice-engine.sh&lt;/code&gt;（含 25 块非对齐流式 &lt;code&gt;PCMFrameChunker&lt;/code&gt; 与 &lt;code&gt;LocalMicConfigChangePolicy&lt;/code&gt; 回归）、&lt;code&gt;./scripts/test-mac-settings.sh&lt;/code&gt;（中英双语）、&lt;code&gt;./scripts/test-pairing-popup.sh&lt;/code&gt;、&lt;code&gt;./scripts/test-l10n.sh&lt;/code&gt;（1056 keys）、&lt;code&gt;hardware/voxchord-key/tests/interop.py&lt;/code&gt;（Rev B &lt;code&gt;0.3.2&lt;/code&gt; 双主机槽位互操作）、&lt;code&gt;python3 tools/check-site.py&lt;/code&gt;、&lt;code&gt;./scripts/package-release.sh --check-only&lt;/code&gt;：全部通过。&lt;/li&gt;&lt;/ul&gt;</description>
+      <enclosure url="https://github.com/Drafffffff/iMic/releases/download/v1.7.2/VoxChord-1.7.2-macOS-universal.dmg" length="4404061" type="application/octet-stream" sparkle:edSignature="EescwNBW2namY1ulEGViVAgmepVfFD3nYrPojrIX6uc+FxhE1sGH5Q603VFMrgyOp6HhcFXy3Qwxq7D6IShfBg==" />
+    </item>
+    <item>
       <title>VoxChord 1.7.1 (21)</title>
       <pubDate>Sat, 26 Dec 2026 19:16:10 GMT</pubDate>
       <sparkle:version>21</sparkle:version>
