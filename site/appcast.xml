@@ -2,6 +2,24 @@
 <rss xmlns:sparkle="http://www.andymatuschak.org/xml-namespaces/sparkle" version="2.0">
   <channel>
     <item>
+      <title>VoxChord 1.7.5 (25)</title>
+      <pubDate>Mon, 28 Dec 2026 13:56:48 GMT</pubDate>
+      <sparkle:version>25</sparkle:version>
+      <sparkle:shortVersionString>1.7.5</sparkle:shortVersionString>
+      <sparkle:minimumSystemVersion>13.0</sparkle:minimumSystemVersion>
+      <description>&lt;style&gt;:root{color-scheme:light dark;}body{font-family:-apple-system,BlinkMacSystemFont,"SF Pro Text",sans-serif;font-size:13px;line-height:1.6;margin:14px 16px;}h1{font-size:17px;margin:0 0 10px;}h2{font-size:14px;margin:14px 0 6px;}h3{font-size:13px;margin:10px 0 4px;}p{margin:6px 0;}ul{margin:6px 0;padding-left:18px;}li{margin:4px 0;}code{font-family:ui-monospace,SFMono-Regular,Menlo,monospace;font-size:12px;padding:1px 4px;border-radius:4px;background:rgba(128,128,128,.16);}a{color:#ff6a00;text-decoration:none;}&lt;/style&gt;&lt;h1&gt;VoxChord 1.7.5&lt;/h1&gt;
+&lt;h2&gt;主要更新&lt;/h2&gt;
+&lt;h3&gt;VoxChord Key Rev B &lt;code&gt;0.3.4&lt;/code&gt; 固件：首次唤醒闪烁连线、30 分钟热保活与办公区提速（Mac &amp;amp; 硬件）&lt;/h3&gt;
+&lt;ul&gt;&lt;li&gt;&lt;strong&gt;冷启动唤醒以当前槽位色闪烁至建连停闪&lt;/strong&gt;：&lt;/li&gt;&lt;li&gt;休眠态&lt;strong&gt;轻点 1 下&lt;/strong&gt;（&lt;code&gt;&amp;lt; 250 ms&lt;/code&gt;）：主动启动 BLE 扫描与建连握手，全程以当前槽位柔和 RGB 色闪烁（150 ms 亮 / 150 ms 灭）；认证通过后立即停闪，短稳亮 ~300 ms 确认后熄灭进入热保活待命；超时失败则红灯快闪 2 下休眠。已热连时轻点 1 下保持亮 0.8 s 当前槽位色查状态，不误发回车。&lt;/li&gt;&lt;li&gt;休眠态&lt;strong&gt;直接按住 PTT 说话&lt;/strong&gt;：&lt;code&gt;t = 0 ms&lt;/code&gt; 照常开启 PDM 预缓冲（零丢字），BLE 认证完成前 LED 以当前槽位色闪烁提示「正在连蓝牙」，连上瞬间切为稳亮当前槽位色（若提前松手则切白灯呼吸上传）。&lt;/li&gt;&lt;li&gt;&lt;strong&gt;热保活超时延长至 30 分钟&lt;/strong&gt;：正常电量（&lt;code&gt;&amp;gt;= 3550 mV&lt;/code&gt;）热保活由 2 分钟延长至 &lt;strong&gt;30 分钟（1,800 秒）&lt;/strong&gt;，期间随时按住 ≤ 15 ms 秒发；低电预警（&lt;code&gt;3400–3550 mV&lt;/code&gt;）放宽至 &lt;strong&gt;120 秒&lt;/strong&gt; 并每 30 秒复查电压护电芯；插着 USB-C 维持长连不休眠。&lt;/li&gt;&lt;li&gt;&lt;strong&gt;多设备办公区蓝牙冷启提速&lt;/strong&gt;：调优 Zephyr 4.1 控制器接收缓冲与广播报告队列（&lt;code&gt;BT_CTLR_RX_BUFFERS&lt;/code&gt; 1 → 6、&lt;code&gt;BT_BUF_EVT_DISCARDABLE_COUNT&lt;/code&gt; 3 → 16），在扫描回调入口 O(1) 跳过非可连接信标，并支持首选槽位命中 &lt;code&gt;SCAN_RSP&lt;/code&gt; 32 位指纹后即刻建连，大幅降低设备密集办公环境下的广播丢包与首次建连耗时。&lt;/li&gt;&lt;li&gt;&lt;strong&gt;内置最新固件&lt;/strong&gt;：Mac 客户端内嵌 Rev B &lt;code&gt;0.3.4&lt;/code&gt; 固件（&lt;code&gt;CRC16 FBB7&lt;/code&gt;），可直接通过「设置 → 设备与音源 → 固件升级」一键更新。&lt;/li&gt;&lt;/ul&gt;
+&lt;h2&gt;下载与安装&lt;/h2&gt;
+&lt;ul&gt;&lt;li&gt;&lt;strong&gt;macOS 13+&lt;/strong&gt;：&lt;code&gt;VoxChord-1.7.5-macOS-universal.dmg&lt;/code&gt;，支持 Apple Silicon 与 Intel，使用 Developer ID 签名并通过 Apple 公证。已安装的 Mac 客户端会通过自动更新收到本版本。&lt;/li&gt;&lt;li&gt;&lt;strong&gt;iPhone / iOS 17+&lt;/strong&gt;：&lt;a href="https://apps.apple.com/app/id6829771739"&gt;App Store&lt;/a&gt;（本次为 Mac 端与 VoxChord Key 硬件固件更新，iOS 1.7.0 保持原有 App Store 审核队列不变）。&lt;/li&gt;&lt;li&gt;&lt;strong&gt;自行签名安装&lt;/strong&gt;：&lt;code&gt;iMic-1.7.5-iOS-unsigned.ipa&lt;/code&gt; 是未签名真机包，需使用自己的 Apple ID 或开发团队重新签名，不能直接点击安装。&lt;/li&gt;&lt;li&gt;&lt;strong&gt;校验&lt;/strong&gt;：安装包与 &lt;code&gt;SHA256SUMS.txt&lt;/code&gt; 放在同一目录，执行 &lt;code&gt;shasum -a 256 -c SHA256SUMS.txt&lt;/code&gt;。&lt;/li&gt;&lt;li&gt;完整源码对应本 Release 的 &lt;code&gt;v1.7.5&lt;/code&gt; 标签。&lt;/li&gt;&lt;/ul&gt;
+&lt;h2&gt;构建&lt;/h2&gt;
+&lt;ul&gt;&lt;li&gt;Mac：1.7.5（25）。&lt;/li&gt;&lt;li&gt;内置硬件固件：VoxChord Key Rev B &lt;code&gt;0.3.4&lt;/code&gt;（CRC16 &lt;code&gt;FBB7&lt;/code&gt;）。&lt;/li&gt;&lt;/ul&gt;
+&lt;h2&gt;验证&lt;/h2&gt;
+&lt;ul&gt;&lt;li&gt;&lt;code&gt;hardware/voxchord-key/tests/interop.py&lt;/code&gt;（Rev B &lt;code&gt;0.3.4&lt;/code&gt; 双主机互操作）、&lt;code&gt;DEVELOPER_DIR=/Applications/Xcode.app/Contents/Developer swift test&lt;/code&gt;、&lt;code&gt;./scripts/test-l10n.sh&lt;/code&gt;、&lt;code&gt;./scripts/test-voice-engine.sh&lt;/code&gt;、&lt;code&gt;./scripts/test-ble-reconnect.sh&lt;/code&gt;、&lt;code&gt;./scripts/test-mac-settings.sh&lt;/code&gt;（中英双语）、&lt;code&gt;python3 tools/check-site.py&lt;/code&gt;、&lt;code&gt;./scripts/package-release.sh --check-only&lt;/code&gt;：全部通过。&lt;/li&gt;&lt;/ul&gt;</description>
+      <enclosure url="https://github.com/Drafffffff/iMic/releases/download/v1.7.5/VoxChord-1.7.5-macOS-universal.dmg" length="4463373" type="application/octet-stream" sparkle:edSignature="FQFsgZzWb3YRYfQ7Dour2y3jE44NATcQF3WSK2X6jvwxdhyG+6tQGuShazEd+/XMaK9bybADClFx5fTZCxkTBw==" />
+    </item>
+    <item>
       <title>VoxChord 1.7.4 (24)</title>
       <pubDate>Sun, 27 Dec 2026 15:59:09 GMT</pubDate>
       <sparkle:version>24</sparkle:version>
