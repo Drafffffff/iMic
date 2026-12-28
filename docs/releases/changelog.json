@@ -1,5 +1,19 @@
 [
   {
+    "version": "1.7.5",
+    "date": "2026-12-28",
+    "zh": [
+      "内置 VoxChord Key Rev B 0.3.4 固件（CRC16 FBB7）：休眠态轻点 1 下主动扫连并按当前槽位色闪烁至建连停闪（300ms 稳亮确认后进入热保活），直接按住 PTT 在建连前同样闪烁提示、连上立刻切稳亮，彻底消除「一按开说却没连上」的困惑。",
+      "热保活超时大幅延长：正常电量热保活由 2 分钟延长至 30 分钟（1,800 秒），低电预警放宽至 120 秒并周期护电芯，插着 USB-C 维持长连待命。",
+      "多设备办公区蓝牙冷启提速：扩容 Zephyr 4.1 链路层接收缓冲与广播事件队列并快速过滤非可连接信标，支持首选槽位 SCAN_RSP 指纹即连，显著降低设备密集环境下的广播丢包与建连耗时。"
+    ],
+    "en": [
+      "Bundled VoxChord Key Rev B 0.3.4 firmware (CRC16 FBB7): single-tapping from sleep now actively scans and connects while softly blinking the active slot color until authenticated (300ms solid confirmation before entering hot standby), and holding PTT from sleep blinks until connected before turning solid.",
+      "Extended hot keep-alive to 30 minutes (1,800s) on normal battery (120s on low-battery warning with periodic voltage checks; indefinite while USB-C powered) for instant <=15ms follow-up utterances.",
+      "Faster cold-wake BLE connection in crowded offices: expanded Zephyr 4.1 controller RX and discardable advertising buffers, added O(1) filtering for non-connectable beacons, and enabled immediate preferred-slot connection on SCAN_RSP fingerprint match."
+    ]
+  },
+  {
     "version": "1.7.4",
     "date": "2026-12-27",
     "zh": [
