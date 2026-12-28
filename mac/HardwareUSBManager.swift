@@ -18,8 +18,8 @@ enum HardwareUSBProtocol {
 
     static let uf2Command = Data("UF2\n".utf8)
     static let infoCommand = Data("INFO\n".utf8)
-    static let bundledFirmwareVersion = "0.3.3"
-    static let bundledFirmwareLabel = "Rev B · 0.3.3 (CRC16 7643)"
+    static let bundledFirmwareVersion = "0.3.4"
+    static let bundledFirmwareLabel = "Rev B · 0.3.4 (CRC16 FBB7)"
 
     /// Parses optional `slot=<1..3>` and `mask=<0..7>` tokens from firmware `OK pairing ...` reply.
     static func parseProvisionReply(_ reply: String?) -> (slot: Int?, mask: Int?) {

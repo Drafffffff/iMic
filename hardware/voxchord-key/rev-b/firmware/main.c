@@ -133,12 +133,17 @@ static int choose_pair_slot(const char *mac, int requested_1based)
     return store.active < VK_MAX_SLOTS ? store.active : 0;
 }
 
+/* ---------------- Hot Keep-Alive Timeouts ---------------- */
+#define HOT_KEEPALIVE_NORMAL_MS  1800000LL /* 30 min (>= 3550 mV) */
+#define HOT_KEEPALIVE_LOW_BAT_MS  120000LL /*  2 min (3400..3550 mV) */
+
 /* ---------------- Software PWM LED Engine (16 levels @ 62.5 Hz) ---------------- */
 /* Rev B uses equal 1k resistors on R/G/B; duties are intentionally kept soft (~33-47% peak)
  * with subtle pastel blending for a calm frosted diffuser look and minimal top-cap bleed. */
 enum led_mode {
     LED_OFF = 0,
     LED_SOLID,
+    LED_BLINK_CONNECT,
     LED_BREATH_UPLOAD,
     LED_BREATH_PAIR,
     LED_BREATH_CHARGE,
@@ -156,7 +161,12 @@ static void led_timer_cb(struct k_timer *t)
     uint8_t mode = led_mode_cur;
     if (mode != LED_SOLID) {
         breath_tick++;
-        if (mode == LED_BREATH_UPLOAD) {
+        if (mode == LED_BLINK_CONNECT) {
+            /* 150 ms ON / 150 ms OFF in active slot soft RGB color (clear connecting cue) */
+            if ((breath_tick % 300) >= 150) {
+                r = 0; g = 0; b = 0;
+            }
+        } else if (mode == LED_BREATH_UPLOAD) {
             /* 1.4 s soft neutral-white breathing (max 8/15 duty, calm frosted glow) */
             uint16_t p = breath_tick % 1400;
             uint8_t level = (uint8_t)((p < 700) ? (1 + (p * 7) / 700) : (1 + ((1400 - p) * 7) / 700));
@@ -224,11 +234,29 @@ static void led_flash_success(void)
     led_off();
 }
 
+static void slot_rgb_values(int slot_idx, uint8_t *r, uint8_t *g, uint8_t *b)
+{
+    if (slot_idx == 0) { *r = 1; *g = 1; *b = 7; }       /* S1: Soft Mist Blue (zero cyan, calm & crisp) */
+    else if (slot_idx == 1) { *r = 1; *g = 5; *b = 1; }  /* S2: Soft Sage Green (attenuated G, warm organic) */
+    else { *r = 7; *g = 1; *b = 5; }                     /* S3: Soft Sakura Pink-Magenta (warm pastel R+B) */
+}
+
 static void led_slot_color(int slot_idx)
 {
-    if (slot_idx == 0) led_rgb(1, 1, 7);       /* S1: Soft Mist Blue (zero cyan, calm & crisp) */
-    else if (slot_idx == 1) led_rgb(1, 5, 1);  /* S2: Soft Sage Green (attenuated G, warm organic) */
-    else led_rgb(7, 1, 5);                     /* S3: Soft Sakura Pink-Magenta (warm pastel R+B) */
+    uint8_t r, g, b;
+    slot_rgb_values(slot_idx, &r, &g, &b);
+    led_rgb(r, g, b);
+}
+
+static void led_blink_slot(int slot_idx)
+{
+    uint8_t r, g, b;
+    slot_rgb_values(slot_idx, &r, &g, &b);
+    if (led_mode_cur == LED_BLINK_CONNECT && led_r == r && led_g == g && led_b == b) return;
+    led_r = r; led_g = g; led_b = b;
+    breath_tick = 0;
+    led_mode_cur = LED_BLINK_CONNECT;
+    k_timer_start(&led_timer, K_MSEC(1), K_MSEC(1));
 }
 
 static void led_recording(void) { led_slot_color(store.active); } /* Active slot color on PTT hold */
@@ -238,6 +266,19 @@ static void led_show_slot(int slot_idx)
     led_slot_color(slot_idx);
     k_msleep(800);
     led_off();
+}
+
+static bool pressed(void);
+
+static void led_confirm_connected(int slot_idx)
+{
+    /* Brief ~300 ms solid slot-color confirmation after cold wake connect; interruptible
+     * immediately if the user presses PTT right away. */
+    led_slot_color(slot_idx);
+    for (int i = 0; i < 30 && !pressed(); i++) {
+        k_msleep(10);
+    }
+    if (!pressed()) led_off();
 }
 
 static void led_blink_red(int times)
@@ -464,7 +505,7 @@ K_THREAD_STACK_DEFINE(keygen_stack, 4096);
 static int keygen_err;
 K_SEM_DEFINE(ptt_edge_sem, 0, 1);
 static struct gpio_callback ptt_cb_data;
-static atomic_t stop_requested, producer_done, producer_error;
+static atomic_t stop_requested, producer_done, producer_error, link_connected_flag;
 static bool producer_started;
 static int64_t capture_started;
 
@@ -567,7 +608,10 @@ static void produce(void *unused1, void *unused2, void *unused3)
     if (!err && nrfx_pdm_start(&pdm) != NRFX_SUCCESS) err = -EIO;
 
     unsigned released = 0;
-    if (!err) led_recording();
+    if (!err) {
+        if (atomic_get(&link_connected_flag)) led_recording();
+        else led_blink_slot(store.active);
+    }
     while (!err && pdm_frames < 30000 && released < 2 && !atomic_get(&stop_requested)) {
         if (k_sem_take(&pdm_tick, K_MSEC(150)) != 0) {
             err = -ETIMEDOUT;
@@ -588,7 +632,8 @@ static void produce(void *unused1, void *unused2, void *unused3)
     if (!err) err = atomic_get(&producer_error);
     if (!atomic_get(&stop_requested)) {
         if (err) led_rgb(10, 0, 0);
-        else led_set_mode(LED_BREATH_UPLOAD);
+        else if (atomic_get(&link_connected_flag)) led_set_mode(LED_BREATH_UPLOAD);
+        else led_blink_slot(store.active);
     }
     atomic_set(&producer_error, err);
     atomic_set(&producer_done, 1);
@@ -633,6 +678,7 @@ static int upload(bool *was_short)
     }
     stop_capture();
     if (!err) err = atomic_get(&producer_error);
+    if (!err) led_set_mode(LED_BREATH_UPLOAD);
     if (was_short) *was_short = (sent < 25);
     return err ? err : link_end(sent < 25);
 }
@@ -739,12 +785,30 @@ static void perform_factory_reset(void)
     stop_capture();
     radio_close();
     link_clear();
+    atomic_clear(&link_connected_flag);
     memset(&store, 0, sizeof(store));
     store.version = 1;
     (void)save_slots();
     (void)settings_delete("voice/peer");
     led_blink_red(3);
     while (pressed()) k_msleep(20);
+}
+
+static void disconnect_hot_link(bool *connected_hot)
+{
+    radio_close();
+    link_clear();
+    *connected_hot = false;
+    atomic_clear(&link_connected_flag);
+}
+
+static void wait_for_initial_settings(void)
+{
+    int64_t set_end = k_uptime_get() + 120;
+    while (!link_has_settings() && k_uptime_get() < set_end) {
+        if (link_poll() < 0) break;
+        k_msleep(2);
+    }
 }
 
 static void update_charging_led(bool cable)
@@ -838,6 +902,7 @@ static int run(bool woke_from_off)
     gpio_add_callback(key.port, &ptt_cb_data);
 
     bool connected_hot = false;
+    atomic_clear(&link_connected_flag);
     struct peer_record active_rec = {0};
 
     /* Unpaired boot: enter USB pairing immediately if cabled, else silent sleep. */
@@ -894,30 +959,50 @@ static int run(bool woke_from_off)
             perform_factory_reset();
             goto done;
         } else if (g == GESTURE_QUAD_TAP) {
-            if (connected_hot) { radio_close(); link_clear(); connected_hot = false; }
+            if (connected_hot) disconnect_hot_link(&connected_hot);
             (void)do_pairing_flow();
             goto done;
         } else if (g == GESTURE_SINGLE_TAP) {
-            if (mv < 3550 && !cable) {
-                led_blink_red(2);
+            if (connected_hot) {
+                /* Already in hot keep-alive: brief slot-color status check, never send Return. */
+                if (mv < 3550 && !cable) {
+                    led_blink_red(2);
+                } else {
+                    led_show_slot(store.active);
+                }
             } else {
-                led_show_slot(store.active);
-            }
-            if (!connected_hot && !usb_present()) goto done;
-        } else if (g == GESTURE_DOUBLE_TAP) {
-            /* Double-tap: Send Return/Enter to current active host (wakes & connects if asleep). */
-            int err = 0;
-            if (!connected_hot) {
-                led_set_mode(LED_BREATH_UPLOAD);
+                /* Cold wake single-tap: actively scan, connect & authenticate while blinking
+                 * the current slot color, then stop blinking (brief 300 ms solid confirm)
+                 * and enter 30-min hot keep-alive standby. */
+                led_blink_slot(store.active);
                 active_rec = store.slots[store.active];
-                err = connect_and_auth_slot(&active_rec, false);
+                int err = connect_and_auth_slot(&active_rec, false);
+                if (!err) wait_for_initial_settings();
                 if (err) {
-                    radio_close();
-                    link_clear();
+                    disconnect_hot_link(&connected_hot);
                     led_blink_red(2);
                     if (!usb_present()) goto done;
                 } else {
                     connected_hot = true;
+                    atomic_set(&link_connected_flag, 1);
+                    led_confirm_connected(store.active);
+                }
+            }
+        } else if (g == GESTURE_DOUBLE_TAP) {
+            /* Double-tap: Send Return/Enter to current active host (wakes & connects if asleep). */
+            int err = 0;
+            if (!connected_hot) {
+                led_blink_slot(store.active);
+                active_rec = store.slots[store.active];
+                err = connect_and_auth_slot(&active_rec, false);
+                if (!err) wait_for_initial_settings();
+                if (err) {
+                    disconnect_hot_link(&connected_hot);
+                    led_blink_red(2);
+                    if (!usb_present()) goto done;
+                } else {
+                    connected_hot = true;
+                    atomic_set(&link_connected_flag, 1);
                 }
             }
             if (connected_hot) {
@@ -933,9 +1018,7 @@ static int run(bool woke_from_off)
                 if (!err && !link_input_done(&applied)) err = -ETIMEDOUT;
                 if (err) {
                     led_blink_red(2);
-                    radio_close();
-                    link_clear();
-                    connected_hot = false;
+                    disconnect_hot_link(&connected_hot);
                     if (!usb_present()) goto done;
                 } else if (!applied) {
                     led_blink_red(2);
@@ -952,33 +1035,30 @@ static int run(bool woke_from_off)
             store.active = (uint8_t)next_occupied_slot(prev);
             if (store.active != prev) {
                 (void)save_slots();
-                if (connected_hot) { radio_close(); link_clear(); connected_hot = false; }
+                if (connected_hot) disconnect_hot_link(&connected_hot);
             }
             if (!connected_hot && !usb_present()) goto done;
         } else {
             /* GESTURE_HOLD_SPEECH: PDM capture is already running with 0 ms lost! */
             int err = 0;
             if (!connected_hot) {
+                led_blink_slot(store.active);
                 active_rec = store.slots[store.active];
                 err = connect_and_auth_slot(&active_rec, false);
-                if (!err) {
-                    int64_t set_end = k_uptime_get() + 120;
-                    while (!err && !link_has_settings() && k_uptime_get() < set_end) {
-                        err = link_poll();
-                        k_msleep(2);
-                    }
-                }
+                if (!err) wait_for_initial_settings();
                 if (err) {
                     stop_capture();
-                    radio_close();
-                    link_clear();
+                    disconnect_hot_link(&connected_hot);
                     led_blink_red(2);
                     while (pressed()) k_msleep(20);
                     goto done;
                 }
                 connected_hot = true;
+                atomic_set(&link_connected_flag, 1);
                 if (producer_started && !atomic_get(&producer_done)) {
                     led_recording();
+                } else {
+                    led_set_mode(LED_BREATH_UPLOAD);
                 }
             }
 
@@ -997,9 +1077,7 @@ static int run(bool woke_from_off)
                 link_reset_session();
             } else if (err) {
                 led_blink_red(2);
-                radio_close();
-                link_clear();
-                connected_hot = false;
+                disconnect_hot_link(&connected_hot);
                 while (pressed()) k_msleep(20);
                 goto done;
             } else {
@@ -1022,7 +1100,7 @@ static int run(bool woke_from_off)
         bool had_cable = usb_present();
         if (!had_cable) {
             int cur_mv = read_battery_mv();
-            int64_t dur = (cur_mv < 3550) ? 30000 : 120000;
+            int64_t dur = (cur_mv < 3550) ? HOT_KEEPALIVE_LOW_BAT_MS : HOT_KEEPALIVE_NORMAL_MS;
             battery_deadline = k_uptime_get() + dur;
         }
 
@@ -1034,11 +1112,12 @@ static int run(bool woke_from_off)
         for (;;) {
             if (pressed()) { woke_by_ptt = true; break; }
             bool cur_cable = usb_present();
+            int64_t now = k_uptime_get();
             if (cur_cable) {
                 had_cable = true;
                 battery_deadline = 0;
-                if (k_uptime_get() - last_bat_poll >= 1000) {
-                    last_bat_poll = k_uptime_get();
+                if (now - last_bat_poll >= 1000) {
+                    last_bat_poll = now;
                     update_charging_led(true);
                 }
             } else {
@@ -1046,14 +1125,20 @@ static int run(bool woke_from_off)
                     had_cable = false;
                     led_off();
                     int cur_mv = read_battery_mv();
-                    battery_deadline = k_uptime_get() + ((cur_mv < 3550) ? 30000 : 120000);
+                    battery_deadline = now + ((cur_mv < 3550) ? HOT_KEEPALIVE_LOW_BAT_MS : HOT_KEEPALIVE_NORMAL_MS);
+                    last_bat_poll = now;
+                } else if (now - last_bat_poll >= 30000) {
+                    last_bat_poll = now;
+                    int cur_mv = read_battery_mv();
+                    if (cur_mv < 3400) break;
+                    if (cur_mv < 3550 && battery_deadline - now > HOT_KEEPALIVE_LOW_BAT_MS) {
+                        battery_deadline = now + HOT_KEEPALIVE_LOW_BAT_MS;
+                    }
                 }
-                if (!connected_hot || k_uptime_get() >= battery_deadline) break;
+                if (!connected_hot || now >= battery_deadline) break;
             }
             if (connected_hot && link_poll() < 0) {
-                radio_close();
-                link_clear();
-                connected_hot = false;
+                disconnect_hot_link(&connected_hot);
                 if (!cur_cable) break;
             }
             if (k_sem_take(&ptt_edge_sem, K_MSEC(50)) == 0 && pressed()) {
@@ -1070,8 +1155,7 @@ done:
     gpio_pin_interrupt_configure_dt(&key, GPIO_INT_DISABLE);
     gpio_remove_callback(key.port, &ptt_cb_data);
     stop_capture();
-    radio_close();
-    link_clear();
+    disconnect_hot_link(&connected_hot);
     led_off();
     memset(&active_rec, 0, sizeof(active_rec));
     memset(&legacy_peer, 0, sizeof(legacy_peer));

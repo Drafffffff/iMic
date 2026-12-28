@@ -34,6 +34,7 @@ struct scan_entry {
     uint8_t flags; /* bit0=used, bit1=has_svc, bit2=has_tag */
 };
 static struct scan_entry scan_cache[8];
+static size_t scan_cache_next;
 static char slot_tags[VK_MAX_SLOTS][8];
 static uint8_t scan_mask;
 static int scan_preferred;
@@ -116,7 +117,8 @@ static void advertisement(const bt_addr_le_t *addr, int8_t rssi, uint8_t type,
                           struct net_buf_simple *ad)
 {
     ARG_UNUSED(rssi);
-    ARG_UNUSED(type);
+    /* Crowded-office fast reject: ignore non-connectable beacons before parsing AD payloads. */
+    if (type != BT_GAP_ADV_TYPE_ADV_IND && type != BT_GAP_ADV_TYPE_SCAN_RSP) return;
     if (atomic_get(&found) || is_skipped(addr)) return;
 
     struct ad_parse_ctx ctx = {0};
@@ -134,7 +136,9 @@ static void advertisement(const bt_addr_le_t *addr, int8_t rssi, uint8_t type,
         for (size_t i = 0; i < ARRAY_SIZE(scan_cache); i++) {
             if (!(scan_cache[i].flags & 1)) { e = &scan_cache[i]; break; }
         }
-        if (!e) e = &scan_cache[0];
+        if (!e) {
+            e = &scan_cache[scan_cache_next++ % ARRAY_SIZE(scan_cache)];
+        }
         bt_addr_le_copy(&e->addr, addr);
         e->flags = 1;
     }
@@ -155,14 +159,18 @@ static void advertisement(const bt_addr_le_t *addr, int8_t rssi, uint8_t type,
             }
             return;
         }
-        if (!(e->flags & 2)) return; /* Wait for ADV_IND confirming VoxChord service UUID. */
         if (slot == scan_preferred) {
+            /* SCAN_RSP only comes from a connectable ADV_IND advertiser and carries our exact
+             * 32-bit VK-<8hex> Mac fingerprint; connect immediately even if the earlier ADV_IND
+             * HCI report was dropped in a dense office. Full 128-bit UUID + Identity GATT read
+             * still verifies the host after connecting. */
             if (atomic_cas(&found, 0, 1)) {
                 bt_addr_le_copy(&candidate, addr);
                 k_sem_give(&discovered);
             }
             return;
         }
+        if (!(e->flags & 2)) return; /* Wait for ADV_IND confirming VoxChord service UUID. */
         /* Matched another allowed slot (only when caller passed multi-bit mask). */
         if (k_uptime_get() - scan_started_at >= 650) {
             if (atomic_cas(&found, 0, 1)) {
@@ -329,6 +337,7 @@ int radio_connect_slots(const char *const macs[], uint8_t mask, int preferred, i
         atomic_clear(&has_fallback);
         atomic_clear(&dead);
         memset(scan_cache, 0, sizeof(scan_cache));
+        scan_cache_next = 0;
         ring_buf_reset(&rx);
         k_sem_reset(&discovered);
         k_sem_reset(&connected);
@@ -337,11 +346,13 @@ int radio_connect_slots(const char *const macs[], uint8_t mask, int preferred, i
         k_sem_reset(&tx_credit);
         for (int i = 0; i < TX_INFLIGHT_LIMIT; i++) k_sem_give(&tx_credit);
 
+        /* 100% duty-cycle continuous active scan (30 ms window == interval reduces channel-hop
+         * gaps in dense office environments while hitting all 3 adv channels every 90 ms). */
         struct bt_le_scan_param scan = {
             .type = BT_LE_SCAN_TYPE_ACTIVE,
             .options = BT_LE_SCAN_OPT_NONE,
-            .interval = 0x0020,
-            .window = 0x0020,
+            .interval = 0x0030,
+            .window = 0x0030,
         };
         scan_started_at = k_uptime_get();
         err = bt_le_scan_start(&scan, advertisement);
