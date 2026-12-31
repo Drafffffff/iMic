@@ -236,6 +236,7 @@ final class AppDelegate: NSObject, NSApplicationDelegate, NSWindowDelegate {
     /// Unified 3-source voice session engine (Key / iPhone / Mac built-in).
     lazy var voiceHUD = VoiceHUDPanel(headless: headless)
     let localMic = LocalMicCapture()
+    let cursorOverlay = CursorOverlay()
     let hotkeyMonitor = GlobalHotkeyMonitor()
     lazy var voiceCoordinator: VoiceSessionCoordinator = makeVoiceCoordinator()
     private var voiceEngineConfigured = false
@@ -524,6 +525,7 @@ final class AppDelegate: NSObject, NSApplicationDelegate, NSWindowDelegate {
             }
         }
         let willSleep = center.addObserver(forName: NSWorkspace.willSleepNotification, object: nil, queue: .main) { [weak self] _ in
+            self?.cursorOverlay.dismiss()
             self?.bleBridge?.handleSystemWillSleep()
         }
         let didWake = center.addObserver(forName: NSWorkspace.didWakeNotification, object: nil, queue: .main) { [weak self] _ in
@@ -847,7 +849,7 @@ final class AppDelegate: NSObject, NSApplicationDelegate, NSWindowDelegate {
     }
 
     private func startLocalPreview(source: VoiceSource, tokenID: Int) {
-        guard !headless, preview == nil, livePreviewEnabled else { return }
+        guard !headless, preview == nil, livePreviewEnabled || cursorOverlay.active else { return }
         let hotwords = vocabularyForRecognition
             ? Array(Vocabulary.hotwords(vocabulary.entries, mode: DeepSeekConfiguration.options.mode).keys) : []
         let started = MainActor.assumeIsolated {
@@ -903,6 +905,7 @@ final class AppDelegate: NSObject, NSApplicationDelegate, NSWindowDelegate {
             ))
             return
         }
+        cursorOverlay.dismiss()
         let session = externalSessionNextID
         externalSessionNextID -= 1
         cancelPreview()
@@ -1585,6 +1588,7 @@ final class AppDelegate: NSObject, NSApplicationDelegate, NSWindowDelegate {
         lastInsertFailureCode = nil
         lastFocusLossCopied = false
         inserting = true
+        cursorOverlay.dismiss()
         activeTextDelivery = ActiveTextDelivery(
             seq: seq, deviceID: deviceID, text: clean, action: action,
             pid: front.processIdentifier, targetName: front.localizedName
@@ -2882,6 +2886,13 @@ extension AppDelegate {
             guard let self else { return }
             switch phase {
             case .listening(let src):
+                if self.voiceCoordinator.usesCursorOverlay {
+                    self.voiceHUD.hide()
+                    self.voiceCaptureTarget(source: src, canCaptureTarget: false)
+                    self.cursorOverlay.begin()
+                } else {
+                    self.cursorOverlay.yield(to: src)
+                }
                 let tokenID = self.voiceCoordinator.activeToken?.id ?? 0
                 self.currentSession = tokenID
                 self.stopAt = nil
@@ -2908,7 +2919,7 @@ extension AppDelegate {
                     self.startLocalPreview(source: src, tokenID: tokenID)
                 }
                 self.sendGestureState()
-                self.voiceHUD.showListening(source: src)
+                if !self.cursorOverlay.active { self.voiceHUD.showListening(source: src) }
                 self.setStatus(L10n.text("Listening…"))
                 self.refreshUI()
                 self.updateStatusBar()
@@ -2919,7 +2930,7 @@ extension AppDelegate {
                 if let ext = self.voiceCoordinator.activeToken?.externalSessionID {
                     self.link.send(.state(session: ext, phase: "transcribing"))
                 }
-                self.voiceHUD.showPolishing(source: src)
+                if !self.cursorOverlay.active { self.voiceHUD.showPolishing(source: src) }
                 self.setStatus(L10n.text("Preparing text…"))
                 self.refreshUI()
                 self.updateStatusBar()
@@ -2927,7 +2938,7 @@ extension AppDelegate {
             case .polishing(let src):
                 self.stopLocalPreview()
                 self.recognitionFinalReceived = true
-                self.voiceHUD.showPolishing(source: src)
+                if !self.cursorOverlay.active { self.voiceHUD.showPolishing(source: src) }
                 self.setStatus(L10n.text("Polishing…"))
                 self.refreshUI()
                 self.updateStatusBar()
@@ -2964,11 +2975,13 @@ extension AppDelegate {
             if self.stopAt == nil {
                 self.elapsedLabel.stringValue = String(format: "%.1f s", locale: L10n.locale, elapsed)
             }
-            self.voiceHUD.updateLevel(level)
+            if self.cursorOverlay.active { self.cursorOverlay.updateLevel(level) }
+            else { self.voiceHUD.updateLevel(level) }
         }
 
         voiceCoordinator.onTranscriptChanged = { [weak self] text, _ in
             guard let self else { return }
+            self.cursorOverlay.preview(text)
             if self.transcriptText != text {
                 self.transcriptText = text
                 self.refreshUI()
@@ -2979,7 +2992,7 @@ extension AppDelegate {
             guard let self else { return }
             switch reason {
             case .sourceBusy(let activeSource, let requestedSource):
-                self.voiceHUD.showBusy(activeSource: activeSource, requestedSource: requestedSource)
+                if !self.cursorOverlay.active { self.voiceHUD.showBusy(activeSource: activeSource, requestedSource: requestedSource) }
                 if requestedSource == .macBuiltIn {
                     self.hotkeyMonitor.resetActiveSession()
                 }
@@ -3012,7 +3025,15 @@ extension AppDelegate {
             self.polishFallbackIsCommand = summary.polishFallbackIsCommand
             self.refreshCloudFailure()
 
-            if summary.isShortClip {
+            if self.cursorOverlay.active {
+                self.cursorOverlay.finish(summary.pendingEntry)
+                self.transcriptText = self.cursorOverlay.draft?.text ?? summary.finalText
+                if self.cursorOverlay.ready {
+                    self.setStatus(VoiceStrings.text("Click a text field or tap Right Option"))
+                } else if summary.isShortClip || summary.finalText.isEmpty {
+                    self.setStatus(self.defaultIdleStatusText())
+                }
+            } else if summary.isShortClip {
                 self.voiceHUD.handleSessionCleared()
                 if let ext = summary.token.externalSessionID {
                     self.link.send(.result(
@@ -3071,14 +3092,19 @@ extension AppDelegate {
             if token.source == .macBuiltIn {
                 self.hotkeyMonitor.resetActiveSession()
             }
-            self.voiceHUD.handleSessionCleared()
-            self.transcriptText = recoveredText
+            if self.cursorOverlay.active { self.cursorOverlay.finish(nil) }
+            else { self.voiceHUD.handleSessionCleared() }
+            self.transcriptText = self.cursorOverlay.draft?.text ?? recoveredText
             self.meter.doubleValue = 0
             if notifySource, let ext = token.externalSessionID {
                 self.link.send(.failure(session: ext, code: reason.code, message: reason.localizedMessage))
             }
             if self.headless { self.emit("FAILURE \(reason.localizedMessage)") }
-            self.setStatus(reason.localizedMessage, transient: reason.code == "cancelled")
+            if self.cursorOverlay.ready {
+                self.setStatus(VoiceStrings.text("Click a text field or tap Right Option"))
+            } else {
+                self.setStatus(reason.localizedMessage, transient: reason.code == "cancelled")
+            }
             self.refreshUI()
             self.updateStatusBar()
         }
@@ -3109,6 +3135,7 @@ extension AppDelegate {
         }
 
         voiceCoordinator.onRawASR = { [weak self] raw in
+            self?.cursorOverlay.preview(raw)
             if self?.headless == true { self?.emit("ASR_RAW \(raw)") }
         }
 
@@ -3137,6 +3164,32 @@ extension AppDelegate {
 
         if enableLocalHotkey {
             hotkeyMonitor.config = MacDirectMicConfig.makeHotkeyConfig()
+            cursorOverlay.onDismiss = { [weak self] in
+                guard let self, self.currentSession == nil else { return }
+                self.setStatus(self.defaultIdleStatusText())
+                self.refreshUI()
+            }
+            cursorOverlay.canType = { [weak self] in
+                guard let self else { return false }
+                return !disableInput && self.automatic.state == .on && self.inputAllowed()
+            }
+            cursorOverlay.deliver = { [weak self] target, draft in
+                guard let self, !self.voiceCoordinator.isActive, !self.externalSessionActive,
+                      !self.inserting, !self.clearingInput, self.activeTextDelivery == nil else { return false }
+                let text = TypedTextSafety.sanitize(draft.text, terminal: target.isTerminal)
+                guard !text.isEmpty else { return false }
+                self.inserting = true
+                self.inputTarget = target
+                defer { self.inserting = false; self.inputTarget = nil }
+                guard self.typeText(text, pid: target.pid) else { return false }
+                let app = NSRunningApplication(processIdentifier: target.pid)
+                self.textHistory?.markTyped(id: draft.entry.id, appName: app?.localizedName, bundleID: app?.bundleIdentifier)
+                self.targetAppName = app?.localizedName
+                self.lastInsertSucceeded = true
+                return true
+            }
+            cursorOverlay.hotkey = { [weak self] in self?.handleLocalHotkeyAction($0) }
+            hotkeyMonitor.onKeyboardEvent = { [weak self] in self?.cursorOverlay.keyboard($0) ?? false }
             hotkeyMonitor.onAction = { [weak self] action in
                 self?.handleLocalHotkeyAction(action)
             }
@@ -3150,6 +3203,7 @@ extension AppDelegate {
         let cfgObs = center.addObserver(forName: MacDirectMicConfig.didChangeNotification, object: nil, queue: .main) { [weak self] _ in
             guard let self else { return }
             self.hotkeyMonitor.config = MacDirectMicConfig.makeHotkeyConfig()
+            if !CursorPrefix.routes(self.hotkeyMonitor.config) { self.cursorOverlay.dismiss() }
             self.settingsCoordinator?.refreshDevicesAndInputs()
             self.refreshUI()
             self.updateStatusBar()
@@ -3184,10 +3238,17 @@ extension AppDelegate {
                     message: L10n.text("Resend was canceled on your Mac. Text is still held on the string.")
                 )
             }
+            let overlay = CursorPrefix.routes(hotkeyMonitor.config)
+            if overlay && LocalMicCapture.permissionStatus() != .authorized {
+                hotkeyMonitor.resetActiveSession()
+                setStatus(LocalMicError.permissionDenied.localizedMessage, transient: true)
+                return
+            }
             let result = voiceCoordinator.beginSession(
                 source: .macBuiltIn,
                 externalSessionID: nil,
-                canCaptureTarget: true
+                canCaptureTarget: true,
+                cursorPrefix: overlay ? cursorOverlay.prefix : nil
             )
             switch result {
             case .started(let token):
@@ -3209,6 +3270,7 @@ extension AppDelegate {
             }
 
         case .stopRecording:
+            cursorOverlay.released()
             localMic.stop(flushTail: true)
             voiceCoordinator.endSession(for: .macBuiltIn)
 

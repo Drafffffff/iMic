@@ -913,6 +913,144 @@ do {
            "HUD frame centers horizontally at bottom margin")
 }
 
+// MARK: - Cursor overlay
+
+do {
+    var config = GlobalHotkeyConfig.default
+    expect(CursorPrefix.routes(config, enabled: true), "Mac hold routes to cursor overlay")
+    expect(!CursorPrefix.routes(config, enabled: false), "Direct mode bypasses cursor overlay")
+    config.mode = .toggle
+    expect(!CursorPrefix.routes(config, enabled: true), "Toggle always uses direct delivery")
+
+    let screen = CGRect(x: -1400, y: 100, width: 1400, height: 900)
+    let size = CGSize(width: 320, height: 96)
+    for point in [CGPoint(x: -1399, y: 101), CGPoint(x: -1, y: 101),
+                  CGPoint(x: -1399, y: 999), CGPoint(x: -1, y: 999)] {
+        let frame = CursorOverlayPanel.position(point, size: size, screen: screen)
+        expect(screen.contains(frame) && !frame.contains(point), "Card flips inside secondary screen at \(point)")
+    }
+    var click = CursorClick()
+    let start = CGPoint.zero
+    for (count, modified, x, duration, valid) in [(1, false, 4.0, 0.5, true), (2, false, 0, 0.1, false),
+        (1, true, 0, 0.1, false), (1, false, 4.1, 0.1, false), (1, false, 0, 0.501, false)] {
+        click.begin(start, at: 0, count: count, modified: modified)
+        let accepted = click.end(CGPoint(x: x, y: 0), at: duration, count: 1, modified: false)
+        expect(accepted == valid, "Click down filtering count=\(count), modifiers=\(modified), x=\(x), t=\(duration)")
+    }
+    click.begin(start, at: 0, count: 1, modified: false)
+    click.drag(CGPoint(x: 3, y: 4))
+    expect(!click.end(start, at: 0.1, count: 1, modified: false), "Drag returning to origin remains rejected")
+    for (count, modified) in [(2, false), (1, true)] {
+        click.begin(start, at: 0, count: 1, modified: false)
+        expect(!click.end(start, at: 0.1, count: count, modified: modified), "Reject modified or multiple mouse-up")
+    }
+    let id = click.generation
+    expect(!click.accept(generation: id, editable: true, elapsed: 0.04) &&
+           !click.accept(generation: id, editable: true, elapsed: 0.15), "Stable focus waits for double-click guard")
+    click.begin(start, at: 0.17, count: 2, modified: false)
+    expect(!click.accept(generation: id, editable: true, elapsed: 0.18), "Second mouse down cancels pending click")
+    let next = click.generation
+    expect(!click.accept(generation: next, editable: true, elapsed: 0.18) &&
+           click.accept(generation: next, editable: true, elapsed: 0.22) &&
+           !click.accept(generation: next, editable: true, elapsed: 0.3), "Wait for stable samples, then fire once")
+    let fast = click.generation
+    _ = click.accept(generation: fast, editable: true, elapsed: 0.09)
+    expect(click.accept(generation: fast, editable: true, elapsed: 0.18), "Stable click fires at 180 ms")
+    var tap = CursorPress(start: 0, appending: true)
+    expect(tap.action(at: 0.299) == .confirm && tap.action(at: 0.301) == .append, "Tap vs long hold append")
+    tap.interrupted = true
+    expect(tap.action(at: 0.1) == .ignore, "Keyboard or pointer activity invalidates tap")
+    let polishing = CursorPress(start: 0, appending: false)
+    expect(polishing.action(at: 0.1) == .confirm && polishing.action(at: 0.4) == .ignore,
+           "Polishing tap latches, long press does not start a recording")
+    expect(CursorLatch.allows(.editable, explicit: false) && !CursorLatch.allows(.unknown("weak"), explicit: false)
+           && CursorLatch.allows(.unknown("weak"), explicit: true), "Weak AX requires explicit confirmation")
+    for reason in ["user_intervened", "window_changed", "element_changed", "active_app_changed", "secure"] {
+        expect(!CursorLatch.allows(.focusLost(reason), explicit: true), "Revoke latch for \(reason)")
+    }
+    let rex = TypedTextSafety.isTerminal(bundleIdentifier: "com.superlogical.rex", labels: [])
+    expect(rex && TypedTextSafety.sanitize("abc\ndef\tghi", terminal: rex) == "abc def ghi", "Rex terminal sanitization")
+}
+
+do {
+    let env = EnvBox(livePreview: false)
+    var previews: [String] = []
+    env.coordinator.onTranscriptChanged = { text, _ in previews.append(text) }
+    let prefix = CursorPrefix(original: "旧", text: "旧。")
+    guard case .started(let token) = env.coordinator.beginSession(source: .macBuiltIn, cursorPrefix: prefix) else { exit(1) }
+    env.coordinator.appendPCM(makePCM(samples: 8000), token: token)
+    env.coordinator.submitDevicePreview(source: .macBuiltIn, text: "草稿")
+    expect(previews == ["草稿"] && env.deliveryEngine.livePreviews.isEmpty && env.deliveryEngine.capturedSources.isEmpty,
+           "Card preview independent of live typing preference")
+    env.coordinator.endSession(token: token)
+    env.asrs[0].onFinal?("发送", 90)
+    expect(env.deliveryEngine.voiceSendCount == 0 && env.polishEngine.lastInputText == "发送",
+           "Only new segment polished and voice send disabled")
+    env.polishEngine.pendingCompletion?("发送。")
+    guard let entry = env.completions.last?.pendingEntry else { exit(1) }
+    expect(entry.original == "旧发送" && entry.final == "旧。发送。" && entry.outcome == .kept &&
+           env.historyStore.entries().map(\.id) == [entry.id] && env.historyStore.entries().first?.outcome == .kept &&
+           !env.coordinator.isActive, "Combined draft kept and lease released")
+    expect(env.deliveryEngine.deliveredFinalTexts.isEmpty && env.visualEngine.beginCount == 0 &&
+           env.visualEngine.prepareCount == 0 && env.visualEngine.sweepDeliveredCount == 0, "No external typing or sweep")
+    let draft = CursorDraft(entry: entry, readyAt: 5)
+    expect(!draft.shouldDismiss(now: 64.99) && draft.shouldDismiss(now: 65), "60 second draft TTL")
+    for source in [VoiceSource.iphone, .voxchordKey] {
+        expect(draft.shouldDismiss(now: 6, incoming: source), "Draft yields to \(source)")
+        guard case .started(let next) = env.coordinator.beginSession(source: source, cursorPrefix: prefix) else { exit(1) }
+        expect(!env.coordinator.usesCursorOverlay && env.deliveryEngine.capturedSources.last?.0 == source,
+               "Remote sources retain direct route")
+        env.coordinator.cancelSession(token: next)
+    }
+    var other = entry
+    other.id = UUID()
+    env.historyStore.append(other)
+    expect(env.historyStore.markTyped(id: entry.id, appName: "Notes", bundleID: "com.apple.Notes"), "Mark typed by ID")
+    let disk = TextHistoryStore(directory: env.historyDir).entries()
+    expect(disk.count == 2 && disk.first?.outcome == .kept && disk.last?.id == entry.id &&
+           disk.last?.outcome == .typed && disk.last?.appName == "Notes" && disk.last?.bundleID == "com.apple.Notes" &&
+           disk.last?.original == entry.original && disk.last?.final == entry.final, "Update in place preserves both variants")
+}
+
+do {
+    let env = EnvBox(polishMode: .terminal)
+    guard case .started(let token) = env.coordinator.beginSession(source: .macBuiltIn, cursorPrefix: CursorPrefix()) else { exit(1) }
+    env.coordinator.appendPCM(makePCM(samples: 8000), token: token)
+    env.coordinator.endSession(token: token)
+    env.asrs[0].onFinal?("保留原文", 90)
+    env.scheduler.runAll()
+    guard let entry = env.completions.last?.pendingEntry else { exit(1) }
+    expect(entry.final == "保留原文" && entry.polish?.fallback == true, "Overlay polish timeout retains original")
+
+    // Use in-process event objects only. No keyboard events are posted to other apps.
+    let overlay = CursorOverlay()
+    var actions: [GlobalHotkeyAction] = []
+    overlay.hotkey = { action in
+        actions.append(action)
+        if action == .startRecording { overlay.begin() }
+        if action == .cancelRecording { overlay.finish(nil) }
+    }
+    func key(_ type: NSEvent.EventType, _ code: Int, _ flags: NSEvent.ModifierFlags, _ time: Double) -> NSEvent {
+        NSEvent.keyEvent(with: type, location: .zero, modifierFlags: flags, timestamp: time,
+                         windowNumber: 0, context: nil, characters: "", charactersIgnoringModifiers: "",
+                         isARepeat: false, keyCode: UInt16(code))!
+    }
+    overlay.begin()
+    overlay.preview("实时文字")
+    overlay.released()
+    _ = overlay.keyboard(key(.flagsChanged, kVK_RightOption, .option, 1))
+    _ = overlay.keyboard(key(.flagsChanged, kVK_RightOption, [], 1.1))
+    expect(actions.isEmpty, "Tap while polishing never opens microphone")
+    overlay.finish(entry)
+    _ = overlay.keyboard(key(.flagsChanged, kVK_RightOption, .option, 2))
+    _ = overlay.keyboard(key(.keyDown, kVK_Escape, .option, 2.5))
+    expect(actions == [.startRecording, .cancelRecording] && overlay.ready && overlay.draft?.entry.id == entry.id,
+           "Escape during append restores old draft")
+    _ = overlay.keyboard(key(.keyDown, kVK_Escape, [], 3))
+    expect(!overlay.ready && env.historyStore.entries().first?.outcome == .kept, "Escape at READY keeps history only")
+    overlay.hotkey = nil
+}
+
 // Verify en & zh-Hans VoiceEngine.strings parity and busy/done/sent translations
 do {
     let args = CommandLine.arguments

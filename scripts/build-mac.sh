@@ -86,6 +86,8 @@ build_binary() {
     "$ROOT/mac/LocalMicCapture.swift" \
     "$ROOT/mac/GlobalHotkeyMonitor.swift" \
     "$ROOT/mac/VoiceHUDPanel.swift" \
+    "$ROOT/mac/CursorOverlay.swift" \
+    "$ROOT/mac/CursorOverlayPanel.swift" \
     "$ROOT/mac/SingleInstance.swift" \
     "$ROOT/mac/Permissions.swift" \
     "$ROOT/mac/Onboarding.swift" \

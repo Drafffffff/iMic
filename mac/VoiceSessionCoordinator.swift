@@ -288,6 +288,7 @@ struct VoiceSessionConfiguration {
 }
 
 struct VoiceSessionCompletion: Equatable {
+    var pendingEntry: TextHistoryEntry? = nil
     let token: VoiceSessionToken
     let originalText: String
     let finalText: String
@@ -362,6 +363,7 @@ final class VoiceSessionCoordinator {
     private final class ActiveSession {
         let token: VoiceSessionToken
         let config: VoiceSessionConfiguration
+        var cursorPrefix: CursorPrefix?
         var gate: ShortClipGate
         var phase: VoiceSessionPhase
         var frames = 0
@@ -462,6 +464,7 @@ final class VoiceSessionCoordinator {
     // MARK: - Live State Inspection
 
     var activeToken: VoiceSessionToken? { active?.token }
+    var usesCursorOverlay: Bool { active?.cursorPrefix != nil }
     var activeSource: VoiceSource? { active?.token.source }
     var phase: VoiceSessionPhase { active?.phase ?? .idle }
     var isActive: Bool { active != nil }
@@ -486,7 +489,8 @@ final class VoiceSessionCoordinator {
     func beginSession(
         source: VoiceSource,
         externalSessionID: Int? = nil,
-        canCaptureTarget: Bool = true
+        canCaptureTarget: Bool = true,
+        cursorPrefix: CursorPrefix? = nil
     ) -> VoiceSessionStartResult {
         if isClearingInput() {
             let reason = VoiceSessionRejectionReason.clearInProgress
@@ -519,7 +523,12 @@ final class VoiceSessionCoordinator {
             return .rejected(reason)
         }
 
-        let config = configProvider()
+        var config = configProvider()
+        let prefix = source == .macBuiltIn ? cursorPrefix : nil
+        if prefix != nil {
+            config.livePreviewEnabled = true
+            config.voiceSendCommandEnabled = false
+        }
         guard !config.apiKey.isEmpty else {
             let reason = VoiceSessionRejectionReason.missingAPIKey
             IMicLog.write("mac.voice", "start rejected missing key source=\(source.rawValue)")
@@ -540,12 +549,15 @@ final class VoiceSessionCoordinator {
         }
 
         let session = ActiveSession(token: token, config: config, now: nowProvider())
+        session.cursorPrefix = prefix
         session.isSequenced = externalSessionID != nil
         active = session
         lastBusyNoticeKey = nil
 
-        visualEngine.beginSession()
-        deliveryEngine.captureTarget(source: source, canCaptureTarget: canCaptureTarget)
+        if prefix == nil {
+            visualEngine.beginSession()
+            deliveryEngine.captureTarget(source: source, canCaptureTarget: canCaptureTarget)
+        }
 
         IMicLog.write("mac.voice", "start id=\(token.id) source=\(source.rawValue) ext=\(externalSessionID ?? -1)")
         emitPhaseChange(.listening(source: source), source: source)
@@ -1018,7 +1030,7 @@ final class VoiceSessionCoordinator {
             session.lastPreviewApplied = nowProvider()
             onTranscriptChanged?(text, false)
         }
-        if deliveryEngine.allowsStreamingPreview,
+        if session.cursorPrefix == nil, deliveryEngine.allowsStreamingPreview,
            !text.isEmpty || !deliveryEngine.committedInputText.isEmpty {
             deliveryEngine.deliverLivePreview(text)
         }
@@ -1061,20 +1073,22 @@ final class VoiceSessionCoordinator {
             fallback: false
         )
         session.polishFallbackIsCommand = polishConfig.options.isCommand
-        let fallback = polishConfig.options.fallbackText(for: raw)
+        let fallback = session.cursorPrefix == nil ? polishConfig.options.fallbackText(for: raw) : raw
 
-        visualEngine.prepareForDelivery(
-            sessionID: token.id,
-            committedText: deliveryEngine.committedInputText,
-            allowed: { [weak self] in
-                guard let self, self.active?.token == token else { return false }
-                return true
-            },
-            interrupted: { [weak self] in
-                guard let self, self.active?.token == token else { return }
-                self.deliveryEngine.markLiveInputBlocked()
-            }
-        )
+        if session.cursorPrefix == nil {
+            visualEngine.prepareForDelivery(
+                sessionID: token.id,
+                committedText: deliveryEngine.committedInputText,
+                allowed: { [weak self] in
+                    guard let self, self.active?.token == token else { return false }
+                    return true
+                },
+                interrupted: { [weak self] in
+                    guard let self, self.active?.token == token else { return }
+                    self.deliveryEngine.markLiveInputBlocked()
+                }
+            )
+        }
 
         if case .invalid(let failure, let description) = polishEngine.validate(polishConfig) {
             IMicLog.write("mac.voice", "polish skipped provider=\(polishConfig.provider.rawValue) reason=invalid_config")
@@ -1127,6 +1141,10 @@ final class VoiceSessionCoordinator {
         session.phase = .delivering(source: token.source)
         emitPhaseChange(session.phase, source: token.source)
 
+        if session.cursorPrefix != nil {
+            finishDelivery(session: session, finalText: final, latency: latency)
+            return
+        }
         visualEngine.deliverAfterSweep { [weak self] in
             guard let self, let current = self.active, current.token == token else { return }
             self.finishDelivery(session: current, finalText: final, latency: latency)
@@ -1174,27 +1192,22 @@ final class VoiceSessionCoordinator {
         session.phase = .delivering(source: token.source)
         emitPhaseChange(session.phase, source: token.source)
 
-        deliveryEngine.deliverFinalText(clean) { [weak self] outcome in
+        let complete: (VoiceDeliveryOutcome) -> Void = { [weak self] outcome in
             guard let self, let current = self.active, current.token == token else { return }
             let rawOriginal = current.recognitionFinalReceived ? current.confirmedTranscript : clean
-            let trimmedOriginal = rawOriginal.trimmingCharacters(in: .whitespacesAndNewlines)
-            if !trimmedOriginal.isEmpty || !clean.isEmpty {
-                self.historyStoreProvider()?.append(
-                    TextHistoryEntry(
-                        appName: outcome.targetAppName,
-                        bundleID: outcome.targetBundleID,
-                        original: trimmedOriginal,
-                        final: clean,
-                        polish: current.sessionPolish,
-                        outcome: outcome.pasted ? .typed : .kept,
-                        source: token.source.rawValue
-                    )
-                )
-            }
+            let prefix = current.cursorPrefix
+            let entry = TextHistoryEntry(
+                appName: outcome.targetAppName, bundleID: outcome.targetBundleID,
+                original: (prefix?.original ?? "") + rawOriginal.trimmingCharacters(in: .whitespacesAndNewlines),
+                final: (prefix?.text ?? "") + clean, polish: current.sessionPolish,
+                outcome: outcome.pasted ? .typed : .kept, source: token.source.rawValue
+            )
+            if !rawOriginal.isEmpty || !clean.isEmpty { self.historyStoreProvider()?.append(entry) }
             let summary = VoiceSessionCompletion(
+                pendingEntry: prefix == nil || clean.isEmpty ? nil : entry,
                 token: token,
-                originalText: trimmedOriginal,
-                finalText: clean,
+                originalText: entry.original,
+                finalText: entry.final,
                 latencyMS: latency,
                 pasted: outcome.pasted,
                 targetAppName: outcome.targetAppName,
@@ -1210,16 +1223,24 @@ final class VoiceSessionCoordinator {
                 samples: current.samples
             )
             current.transcriptText = clean
-            self.visualEngine.finishDelivery(succeeded: outcome.pasted, finalText: clean, verified: outcome.verified)
+            if prefix == nil {
+                self.visualEngine.finishDelivery(succeeded: outcome.pasted, finalText: clean, verified: outcome.verified)
+            }
             self.releaseSession(current)
-            self.onTranscriptChanged?(clean, true)
+            self.onTranscriptChanged?(entry.final, true)
             self.emitPhaseChange(.idle, source: nil)
             self.onSessionCompleted?(summary)
+        }
+        if session.cursorPrefix != nil {
+            complete(VoiceDeliveryOutcome(pasted: false, targetAppName: nil, targetBundleID: nil,
+                                          failureCode: nil, failureMessage: nil, copiedToClipboard: nil, verified: false))
+        } else {
+            deliveryEngine.deliverFinalText(clean, completion: complete)
         }
     }
 
     private func abortActive(notifySource: Bool, reason: VoiceSessionRejectionReason) {
-        visualEngine.cancel()
+        if active?.cursorPrefix == nil { visualEngine.cancel() }
         guard let session = active else {
             deliveryEngine.cancelPendingInputWork()
             deliveryEngine.releaseTarget()

@@ -473,6 +473,7 @@ final class GlobalHotkeyMonitor {
         }
     }
 
+    var onKeyboardEvent: ((NSEvent) -> Bool)?
     var onAction: ((GlobalHotkeyAction) -> Void)?
 
     var config: GlobalHotkeyConfig {
@@ -536,7 +537,7 @@ final class GlobalHotkeyMonitor {
     }
 
     private func processNSEvent(_ event: NSEvent) {
-        guard !isSuspended else { return }
+        guard !isSuspended, onKeyboardEvent?(event) != true else { return }
         let input: GlobalHotkeyInputEvent
         switch event.type {
         case .flagsChanged:

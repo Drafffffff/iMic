@@ -46,7 +46,7 @@ enum TypedTextSafety {
     static let terminalBundles: Set<String> = [
         "com.apple.Terminal", "com.googlecode.iterm2", "io.appmakes.otty", "dev.warp.Warp-Stable", "dev.warp.Warp",
         "net.kovidgoyal.kitty", "com.mitchellh.ghostty", "org.alacritty", "io.alacritty", "co.zeit.hyper",
-        "com.github.wez.wezterm", "org.tabby"
+        "com.github.wez.wezterm", "org.tabby", "com.superlogical.rex"
     ]
 
     static let embeddedTerminalHostBundles: Set<String> = [

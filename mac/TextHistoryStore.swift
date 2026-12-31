@@ -43,7 +43,7 @@ struct TextHistoryEntry: Codable, Equatable {
     var hasDistinctOriginal: Bool { !original.isEmpty && original != final }
 }
 
-/// Append-only JSON Lines file in the app's support directory (0700 / 0600).
+/// Append-first JSON Lines file in the app's support directory (0700 / 0600).
 /// No network, no iCloud, no size cap: the purpose is recovering lost text.
 /// A damaged line is skipped instead of discarding the rest of the history.
 final class TextHistoryStore {
@@ -121,6 +121,16 @@ final class TextHistoryStore {
         if cache != nil { cache?.insert(entry, at: 0) }
         notify()
         return true
+    }
+
+    @discardableResult
+    func markTyped(id: UUID, appName: String?, bundleID: String?) -> Bool {
+        var current = load()
+        guard let index = current.firstIndex(where: { $0.id == id }) else { return false }
+        current[index].outcome = .typed
+        current[index].appName = appName
+        current[index].bundleID = bundleID
+        return rewrite(current)
     }
 
     @discardableResult

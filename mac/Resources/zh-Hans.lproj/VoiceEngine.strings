@@ -23,3 +23,11 @@
 "Listening on %@" = "正在通过 %@ 聆听…";
 "Done" = "已完成";
 "Sent" = "已发送";
+"Cursor overlay · Click to paste (default)" = "光标浮层 · 点选粘贴 (默认)";
+"Type directly" = "直接填入输入框";
+"Copy pending text" = "复制待填入文字";
+"Use original" = "改用原文";
+"Cancel pending text" = "取消待填入";
+"Click a text field or tap Right Option" = "点选输入框或轻点右 ⌥ 填入";
+"Copy from the menu bar" = "请从菜单栏复制";
+"%d chars" = "%d字";

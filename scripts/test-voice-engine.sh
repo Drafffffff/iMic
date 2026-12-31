@@ -29,6 +29,9 @@ xcrun swiftc -D DEBUG -swift-version 5 -O \
   "$ROOT/mac/LocalMicCapture.swift" \
   "$ROOT/mac/GlobalHotkeyMonitor.swift" \
   "$ROOT/mac/VoiceHUDPanel.swift" \
+  "$ROOT/mac/InputTarget.swift" \
+  "$ROOT/mac/CursorOverlay.swift" \
+  "$ROOT/mac/CursorOverlayPanel.swift" \
   "$ROOT/tests/VoiceSessionEngine/main.swift" \
   -o "$WORK/voice-engine-tests"
 

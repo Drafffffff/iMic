@@ -115,6 +115,8 @@ enum InputFocusPolicy {
         "AXDisclosureTriangle", "AXIncrementor", "AXColorWell"
     ]
 
+    static let cursorNavigationRoles = explicitNonEditableRoles.union(["AXRow", "AXList", "AXTab"])
+
     static let textInputRoles: Set<String> = [
         kAXTextFieldRole, kAXTextAreaRole, kAXComboBoxRole, "AXSearchField"
     ]
@@ -531,7 +533,7 @@ final class InputTarget {
         return FileManager.default.fileExists(atPath: framework.path)
     }
 
-    private let pid: pid_t
+    let pid: pid_t
     private let element: AXUIElement?
     private let initialWindow: AXUIElement?
     private let initialSelection: CFRange?
@@ -705,7 +707,26 @@ final class InputTarget {
         )
     }
 
-    func currentFocusDecision() -> InputFocusDecision {
+    static func secureFocus() -> Bool {
+        if IsSecureEventInputEnabled() { return true }
+        guard AXIsProcessTrusted(), let pid = NSWorkspace.shared.frontmostApplication?.processIdentifier else { return false }
+        guard case .value(let element) = probeFocusedElement(pid: pid) else { return false }
+        return isSecureInputActive(element: element)
+    }
+
+    // A toolbar or link can leave the old editor focused. Check the actual hit as well.
+    static func clickedPID(at point: CGPoint) -> pid_t? {
+        var hit: AXUIElement?
+        guard AXUIElementCopyElementAtPosition(AXUIElementCreateSystemWide(), Float(point.x), Float(point.y), &hit) == .success,
+              let hit, !isSecureInputActive(element: hit) else { return nil }
+        let role = stringAttribute(kAXRoleAttribute, on: hit) ?? ""
+        guard !InputFocusPolicy.cursorNavigationRoles.contains(role) else { return nil }
+        var pid: pid_t = 0
+        guard AXUIElementGetPid(hit, &pid) == .success, pid != getpid() else { return nil }
+        return pid
+    }
+
+    func currentFocusDecision(strict: Bool = false) -> InputFocusDecision {
         guard !userIntervened else { return .focusLost("user_intervened") }
         guard compatibilityFocusMatches() else { return .focusLost("active_app_changed") }
         let windowOutcome = Self.probeFocusedWindow(pid: pid)
@@ -742,13 +763,22 @@ final class InputTarget {
             elementComparison = .error(axError)
         }
 
+        if strict {
+            if Self.isSecureInputActive(element: currentElement) { return .focusLost("secure") }
+            if element != nil, case .error = elementOutcome { return .focusLost("unverified") }
+            if initialWindow != nil, case .error = windowOutcome { return .focusLost("unverified") }
+            if let currentElement, let role = Self.stringAttribute(kAXRoleAttribute, on: currentElement),
+               InputFocusPolicy.cursorNavigationRoles.contains(role) {
+                return .focusLost("navigation")
+            }
+        }
         return InputFocusPolicy.evaluateLiveQuery(
             userIntervened: userIntervened,
             activeAppMatches: compatibilityFocusMatches(),
             hadInitialWindow: initialWindow != nil,
             windowQuery: windowComparison,
             hadInitialElement: element != nil,
-            requireSameElement: mode != .keyboard,
+            requireSameElement: strict || mode != .keyboard,
             elementQuery: elementComparison,
             snapshot: {
                 Self.focusSnapshot(

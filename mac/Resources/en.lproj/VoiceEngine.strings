@@ -23,3 +23,11 @@
 "Listening on %@" = "Listening on %@";
 "Done" = "Done";
 "Sent" = "Sent";
+"Cursor overlay · Click to paste (default)" = "Cursor overlay · Click to paste (default)";
+"Type directly" = "Type directly";
+"Copy pending text" = "Copy pending text";
+"Use original" = "Use original";
+"Cancel pending text" = "Cancel pending text";
+"Click a text field or tap Right Option" = "Click a text field or tap Right Option";
+"Copy from the menu bar" = "Copy from the menu bar";
+"%d chars" = "%d chars";

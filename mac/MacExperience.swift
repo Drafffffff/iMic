@@ -29,6 +29,9 @@ extension AppDelegate: NSMenuDelegate {
         menu.addItem(.separator())
         menuMacDirectItem = item(L10n.text("Mac direct recording"), #selector(toggleMenuMacDirect))
         menu.addItem(menuMacDirectItem)
+        menu.addItem(item(VoiceStrings.text("Copy pending text"), #selector(copyPending)))
+        menu.addItem(item(VoiceStrings.text("Use original"), #selector(usePendingOriginal)))
+        menu.addItem(item(VoiceStrings.text("Cancel pending text"), #selector(cancelPending)))
         menuPolishItem = item(L10n.text("AI polish"), #selector(toggleMenuPolish)); menu.addItem(menuPolishItem)
         let modes = NSMenu(); modes.autoenablesItems = false
         menuModeItems = PolishMode.allCases.enumerated().map { index, mode in
@@ -94,6 +97,19 @@ extension AppDelegate: NSMenuDelegate {
         guard let button = statusItem.button else { return }
         statusMenu.popUp(positioning: menuStatusItem, at: NSPoint(x: 0, y: button.bounds.minY - 12), in: button)
     }
+
+    @objc private func copyPending() {
+        guard cursorOverlay.ready, let draft = cursorOverlay.draft else { return }
+        NSPasteboard.general.clearContents()
+        NSPasteboard.general.setString(draft.text, forType: .string)
+    }
+
+    @objc private func usePendingOriginal() {
+        cursorOverlay.useOriginal()
+        if let draft = cursorOverlay.draft { transcriptText = draft.text; refreshUI() }
+    }
+
+    @objc private func cancelPending() { cursorOverlay.dismiss() }
 
     func menuWillOpen(_ menu: NSMenu) { refreshInputPermission(); refreshStatusMenu() }
 
@@ -165,6 +181,11 @@ extension AppDelegate: NSMenuDelegate {
         }
 
         menuMacDirectItem?.title = L10n.text("Mac direct recording (%@)", L10n.argument(mac.hotkey.shortName))
+        for action in [#selector(copyPending), #selector(usePendingOriginal), #selector(cancelPending)] {
+            statusMenu?.items.first { $0.action == action }?.isHidden = !cursorOverlay.ready
+        }
+        statusMenu?.items.first { $0.action == #selector(usePendingOriginal) }?.isEnabled =
+            cursorOverlay.draft?.entry.hasDistinctOriginal == true && cursorOverlay.draft?.raw == false
         menuMacDirectItem?.state = mac.enabled ? .on : .off
 
         menuIssueAction?.isHidden = cloudFailure == nil
