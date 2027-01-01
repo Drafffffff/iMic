@@ -18,7 +18,8 @@ func allViews(_ root: NSView) -> [NSView] { [root] + root.subviews.flatMap(allVi
 func fileFingerprint() -> Data? { try? Data(contentsOf: CredentialFile.defaultURL) }
 
 let application = NSApplication.shared
-application.setActivationPolicy(.accessory)
+// Match the visible app so the main menu receives keyboard shortcuts.
+application.setActivationPolicy(.regular)
 application.finishLaunching()
 application.activate(ignoringOtherApps: true)
 // Setup wizard launch policy: a relaunch in the middle of the wizard must come back to it.

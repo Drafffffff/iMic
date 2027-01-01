@@ -1,5 +1,19 @@
 [
   {
+    "version": "1.7.6",
+    "date": "2027-01-01",
+    "zh": [
+      "Mac 上按住右 Option 说话，文字会跟着鼠标走。点选输入框即可填入，也可以轻点右 Option 在当前位置填入或替换选区。",
+      "润色时可提前点选输入框，定稿后自动填入。草稿就绪后再按住右 Option 就能追加口述。设置中可切回直接填入。",
+      "在 Rex 终端填入时，换行和制表符会转为空格，避免意外执行命令。"
+    ],
+    "en": [
+      "On Mac, hold Right Option to dictate into a preview that follows the pointer. Click a text field to paste, or tap Right Option to insert at the caret or replace a selection.",
+      "Choose a field while your text is being polished and VoxChord will paste it when ready. Hold Right Option again to add to the finished draft. You can switch back to direct input in Settings.",
+      "In Rex, VoxChord replaces line breaks and tabs with spaces to avoid running commands by accident."
+    ]
+  },
+  {
     "version": "1.7.5",
     "date": "2026-12-28",
     "zh": [
