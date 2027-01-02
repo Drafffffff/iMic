@@ -484,8 +484,11 @@ final class InputTarget {
     }
     private var pendingReplacement: PendingReplacement?
 
+    private static let rexBundle = "com.superlogical.rex"
+
     static func initialMode(bundleIdentifier: String?, electron: Bool = false, webArea: Bool = false, canObserveRange: Bool) -> Mode {
-        // Otty exposes a rendered screen, not the TUI editor cursor. Codex's
+        // Rex and Otty expose rendered screen offsets that drift from the
+        // TUI editor cursor on redraw. Codex's
         // rich-text composer advertises range support but AX tail selection can
         // leave a visible selection/formatting popover when replacement fails.
         // Electron editors (Qoder, Cursor, VS Code, Claude) expose ranges only once
@@ -500,7 +503,7 @@ final class InputTarget {
         if electron { return .keyboard }
         if webArea { return .finalOnly }
         switch bundleIdentifier {
-        case "io.appmakes.otty", "com.openai.codex": return .keyboard
+        case rexBundle, "io.appmakes.otty", "com.openai.codex": return .keyboard
         case "com.industryai.duiyoudakaifa": return .finalOnly
         default: return canObserveRange ? .verifiedRange : .keyboard
         }
@@ -544,6 +547,7 @@ final class InputTarget {
     private(set) var mode: Mode
     let isWebArea: Bool
     let isTerminal: Bool
+    private let isRex: Bool
     var allowsStreaming: Bool { mode != .finalOnly }
     var requiresConfirmation: Bool { mode == .verifiedRange }
     var visualElement: AXUIElement? { element }
@@ -589,12 +593,12 @@ final class InputTarget {
                                              webArea: webArea,
                                              canObserveRange: canObserve),
                            isWebArea: webArea || application?.bundleIdentifier == "com.industryai.duiyoudakaifa",
-                           isTerminal: terminal,
+                           isTerminal: terminal, isRex: application?.bundleIdentifier == rexBundle,
                            replacesSelectionDirectly: canReplace)
     }
 
     private init(pid: pid_t, element: AXUIElement?, initialWindow: AXUIElement?, initialSelection: CFRange?,
-                 mode: Mode, isWebArea: Bool, isTerminal: Bool, replacesSelectionDirectly: Bool) {
+                 mode: Mode, isWebArea: Bool, isTerminal: Bool, isRex: Bool, replacesSelectionDirectly: Bool) {
         self.pid = pid
         self.element = element
         self.initialWindow = initialWindow
@@ -602,10 +606,11 @@ final class InputTarget {
         self.mode = mode
         self.isWebArea = isWebArea
         self.isTerminal = isTerminal
+        self.isRex = isRex
         self.replacesSelectionDirectly = replacesSelectionDirectly
         let start = initialSelection.map { $0.location + $0.length }
         ownedStart = start
-        if let start, let element {
+        if mode == .verifiedRange, let start, let element {
             let count = min(32, start)
             leadingContext = Self.text(in: CFRange(location: start - count, length: count), on: element)
         } else {
@@ -778,7 +783,7 @@ final class InputTarget {
             hadInitialWindow: initialWindow != nil,
             windowQuery: windowComparison,
             hadInitialElement: element != nil,
-            requireSameElement: strict || mode != .keyboard,
+            requireSameElement: strict || isRex || mode != .keyboard,
             elementQuery: elementComparison,
             snapshot: {
                 Self.focusSnapshot(
@@ -825,6 +830,15 @@ final class InputTarget {
             }
         }
         if mode == .keyboard {
+            // Ignore Rex's drifting caret offset, but keep the captured pane
+            // and never backspace over a fresh selection.
+            if isRex, let element {
+                guard case .value(let current) = Self.probeFocusedElement(pid: pid),
+                      CFEqual(current, element), Self.selectedRange(current)?.length ?? 0 == 0 else {
+                    userIntervened = true
+                    return .interrupted("focus_or_selection_changed")
+                }
+            }
             if Self.isSecureInputActive(element: element) {
                 userIntervened = true
                 return .interrupted("secure_input")

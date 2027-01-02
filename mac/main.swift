@@ -1026,7 +1026,7 @@ final class AppDelegate: NSObject, NSApplicationDelegate, NSWindowDelegate {
                                                 output: options.output.rawValue, fallback: false)
         if !headless, automatic.state == .on, !disableInput,
            let target = inputTarget, target.allowsStreaming, let pid = targetPID {
-            polishEffect.prepare(pid: pid, element: target.visualElement, text: committedInputText,
+            polishEffect.prepare(pid: pid, element: target.visualElement, text: committedInputText, isTerminal: target.isTerminal,
                 allowed: { [weak self, weak target] in
                     guard let self, let target else { return false }
                     return self.currentSession == session && self.inputTarget === target
@@ -2295,6 +2295,8 @@ final class AppDelegate: NSObject, NSApplicationDelegate, NSWindowDelegate {
 
     @objc func toggleLivePreview() {
         MacPreferences.defaults.set(livePreviewCheck.state == .on, forKey: "livePreview")
+        settingsCoordinator?.refreshLocalSpeechPreview()
+        settingsCoordinator?.resize()
         IMicLog.write("mac.settings", "livePreview=\(livePreviewCheck.state == .on)")
         sendFeatureSettings()
     }
@@ -2732,6 +2734,7 @@ private final class AppDelegatePolishVisualEngine: VoicePolishVisualEngine {
             pid: pid,
             element: target.visualElement,
             text: committedText,
+            isTerminal: target.isTerminal,
             allowed: { [weak app, weak target] in
                 guard let app, let target else { return false }
                 return allowed()

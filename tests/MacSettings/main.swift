@@ -1,5 +1,6 @@
 import AppKit
 import Foundation
+import Speech
 
 func check(_ value: @autoclosure () -> Bool, _ message: String) {
     if !value() { fatalError(message) }
@@ -44,6 +45,21 @@ SetupProgress.save(.permissions, progressDefaults)
 check(SetupProgress.saved(progressDefaults) == .permissions, "Progress survives as the saved step")
 SetupProgress.clear(progressDefaults)
 check(SetupProgress.saved(progressDefaults) == nil, "Finishing clears progress")
+
+let speechReady = LocalSpeechPreviewPermission(status: .authorized)
+check(speechReady.isReady && speechReady.statusMark == "●" && speechReady.action == .none && !speechReady.buttonEnabled && speechReady.buttonTitle == L10n.text("Ready"),
+      "Authorized local speech shows a ready state without another prompt")
+let speechNotDetermined = LocalSpeechPreviewPermission(status: .notDetermined)
+check(!speechNotDetermined.isReady && speechNotDetermined.statusMark == "○" && speechNotDetermined.action == .request && speechNotDetermined.buttonEnabled && speechNotDetermined.buttonTitle == L10n.text("Enable Local Preview"),
+      "Undetermined local speech offers the one-click authorization action")
+let speechDenied = LocalSpeechPreviewPermission(status: .denied)
+check(speechDenied.action == .openSettings && speechDenied.buttonEnabled && speechDenied.buttonTitle == L10n.text("Open Settings…"),
+      "Denied local speech guides to System Settings instead of re-prompting")
+let speechRestricted = LocalSpeechPreviewPermission(status: .restricted)
+check(speechRestricted.action == .openSettings && speechRestricted.buttonEnabled,
+      "Restricted local speech also points to System Settings")
+check(SetupLinks.speechRecognition.absoluteString == "x-apple.systempreferences:com.apple.preference.security?Privacy_SpeechRecognition",
+      "Local speech settings link targets the Speech Recognition privacy pane")
 
 check(PolishCredentials.valid(String(repeating: "a", count: 4096), for: .custom), "4096-byte custom token is valid")
 check(!PolishCredentials.valid(String(repeating: "a", count: 4097), for: .custom), "Oversized custom token is rejected")
@@ -108,6 +124,53 @@ check(FocusLossClipboardPolicy.backupIfEnabled("retained text", defaults: MacPre
 check(simulatedClipboard == "retained text", "Backup copied full text when enabled")
 focusCopyCheck.performClick(nil)
 check(focusCopyCheck.state == .off && !FocusLossClipboardPolicy.isEnabled(defaults: MacPreferences.defaults), "Toggling back off persists to MacPreferences")
+
+// Local on-device live preview permission row: status, one-click request, and denied guidance.
+let speechStatus = allViews(generalPane).compactMap { $0 as? NSTextField }.first { $0.identifier?.rawValue == "localSpeechStatus" }!
+let speechDetail = allViews(generalPane).compactMap { $0 as? NSTextField }.first { $0.identifier?.rawValue == "localSpeechDetail" }!
+let speechAction = allViews(generalPane).compactMap { $0 as? NSButton }.first { $0.identifier?.rawValue == "localSpeechAction" }!
+check(speechStatus.stringValue == "○" && speechAction.title == L10n.text("Enable Local Preview") && speechAction.isEnabled,
+      "General live preview area shows local speech permission status and action")
+check(speechDetail.stringValue == LocalSpeechPreviewPermission(status: .notDetermined).detail,
+      "General live preview area explains why Speech Recognition is requested")
+var speechRequests = 0
+var speechCompletion: ((LocalSpeechPreviewPermission) -> Void)?
+var speechOpened: [URL] = []
+settings.localSpeechPermissionProvider = { LocalSpeechPreviewPermission(status: .notDetermined) }
+settings.localSpeechRequester = { completion in speechRequests += 1; speechCompletion = completion }
+settings.localSpeechSettingsOpener = { speechOpened.append($0) }
+settings.select(.general)
+settings.refreshPermissions()
+check(speechRequests == 0, "Opening settings and refreshing never auto-prompts Speech Recognition")
+app.livePreviewCheck.performClick(nil)
+check(app.livePreviewCheck.state == .off && !speechAction.isEnabled && speechRequests == 0,
+      "Turning preview off disables the permission action without a prompt")
+app.livePreviewCheck.performClick(nil)
+check(speechAction.isEnabled && speechRequests == 0, "Turning preview on never triggers authorization")
+speechAction.performClick(nil)
+check(speechRequests == 1 && !speechAction.isEnabled, "Clicking Enable Local Preview requests permission once")
+settings.refreshPermissions()
+check(!speechAction.isEnabled, "Activation during the system prompt must not re-enable the request")
+// The system's synchronous status query can lag behind the authorization reply.
+speechCompletion?(.ready)
+check(speechStatus.stringValue == "●" && speechAction.title == L10n.text("Ready") && !speechAction.isEnabled,
+      "Authorized local speech updates the row to Ready")
+check(speechDetail.stringValue == LocalSpeechPreviewPermission(status: .authorized).detail,
+      "Ready detail explains local preview availability")
+settings.localSpeechPermissionProvider = { LocalSpeechPreviewPermission(status: .denied) }
+settings.select(.general)
+check(speechStatus.stringValue == "○" && speechAction.title == L10n.text("Open Settings…") && speechAction.isEnabled,
+      "Denied local speech shows System Settings guidance")
+check(speechDetail.stringValue == LocalSpeechPreviewPermission(status: .denied).detail,
+      "Denied detail tells the user to allow Speech Recognition in System Settings")
+speechAction.performClick(nil)
+check(speechRequests == 1 && speechOpened == [SetupLinks.speechRecognition],
+      "Denied local speech opens Speech Recognition settings without prompting again")
+settings.localSpeechPermissionProvider = { .ready }
+settings.refreshPermissions()
+check(speechStatus.stringValue == "●" && !speechAction.isEnabled && speechRequests == 1,
+      "Returning from System Settings refreshes the granted permission without a second request")
+settings.localSpeechSettingsOpener = nil
 
 let hudCheck = allViews(generalPane).compactMap { $0 as? NSButton }.first {
     $0.title == L10n.text("Show floating voice HUD")
@@ -284,6 +347,8 @@ func paste(_ text: String, into field: NSTextField) {
     let window = field.window!
     window.makeKeyAndOrderFront(nil)
     application.activate(ignoringOtherApps: true)
+    // AppKit activation is asynchronous. Menu shortcuts follow the key window.
+    wait(until: { application.isActive && application.keyWindow === window })
     check(window.makeFirstResponder(field), "Input accepts focus")
     check(field.currentEditor() != nil, "Native field editor is active")
     command("a", in: window)

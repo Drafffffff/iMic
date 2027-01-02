@@ -380,7 +380,7 @@ func run() {
         return !stopped && NSWorkspace.shared.frontmostApplication?.processIdentifier == pid
     }
     effect.beginSession()
-    effect.prepare(pid: pid, element: target.visualElement, text: options.typed,
+    effect.prepare(pid: pid, element: target.visualElement, text: options.typed, isTerminal: target.isTerminal,
                    allowed: { NSWorkspace.shared.frontmostApplication?.processIdentifier == pid },
                    interrupted: {
                        fixtureLock.lock(); fixtureInterrupted = true; fixtureLock.unlock()

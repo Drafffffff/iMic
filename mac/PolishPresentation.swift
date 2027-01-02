@@ -267,7 +267,6 @@ struct PolishEffectLifecycle {
     enum Phase: Hashable { case idle, locating, sweeping, holding, skipped, writing, releasing, finished, cancelled }
     private(set) var phase: Phase = .idle
     var blocksGestures: Bool { [.locating, .sweeping, .holding, .writing, .releasing].contains(phase) }
-    private(set) var hasResult = false
 
     mutating func beginPreparation() { self = Self(); phase = .locating }
     mutating func visualPrepared() -> Bool {
@@ -277,16 +276,12 @@ struct PolishEffectLifecycle {
     mutating func sweepFinished() {
         if phase == .sweeping { phase = .holding }
     }
-    mutating func selectResult() -> Bool {
-        guard !hasResult, phase != .cancelled, phase != .finished else { return false }
-        hasResult = true; return true
-    }
     mutating func skipVisual() {
         guard [.idle, .locating, .sweeping, .holding].contains(phase) else { return }
         phase = .skipped
     }
     mutating func beginWriting() -> Bool {
-        guard hasResult, [.idle, .holding, .skipped].contains(phase) else { return false }
+        guard [.idle, .locating, .sweeping, .holding, .skipped].contains(phase) else { return false }
         phase = .writing; return true
     }
     mutating func beginRelease() -> Bool {

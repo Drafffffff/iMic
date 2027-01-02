@@ -145,7 +145,17 @@ private final class ASRWebSocketDelegate: NSObject, URLSessionTaskDelegate, URLS
     private var _negotiatedProtocol: String?
     private var _closeCode = 0
     private var _closeReason: String?
-    var onClose: ((Int, String?) -> Void)?
+    private var _onClose: ((Int, String?) -> Void)?
+    var onClose: ((Int, String?) -> Void)? {
+        get {
+            lock.lock(); defer { lock.unlock() }
+            return _onClose
+        }
+        set {
+            lock.lock(); defer { lock.unlock() }
+            _onClose = newValue
+        }
+    }
 
     func snapshot(for socket: URLSessionWebSocketTask) -> ASRTransportSnapshot {
         lock.lock()
@@ -202,10 +212,9 @@ private final class ASRWebSocketDelegate: NSObject, URLSessionTaskDelegate, URLS
         lock.lock()
         _closeCode = closeCode.rawValue
         _closeReason = reasonText
+        let callback = _onClose
         lock.unlock()
-        DispatchQueue.main.async { [weak self] in
-            self?.onClose?(closeCode.rawValue, reasonText)
-        }
+        callback?(closeCode.rawValue, reasonText)
     }
 }
 
@@ -232,13 +241,13 @@ private final class ASRWebSocketTransport:ASRMessageTransport {
     func send(_ message:ASRWireMessage,completion:@escaping (Error?)->Void) {
         let frame:URLSessionWebSocketTask.Message
         switch message {case .text(let text):frame = .string(text);case .audio(let pcm):frame = .data(pcm)}
-        socket.send(frame){error in DispatchQueue.main.async {
+        socket.send(frame){error in
             let status = (self.socket.response as? HTTPURLResponse)?.statusCode ?? 0
             completion(error != nil && (status == 401 || status == 403) ? NSError(domain: "iMic.ASR.HTTP", code: status) : error)
-        }}
+        }
     }
     func receive(completion:@escaping (Result<Data,Error>)->Void) {
-        socket.receive{result in DispatchQueue.main.async {
+        socket.receive{result in
             switch result {
             case .failure(let error):
                 let status = (self.socket.response as? HTTPURLResponse)?.statusCode ?? 0
@@ -250,22 +259,67 @@ private final class ASRWebSocketTransport:ASRMessageTransport {
                 @unknown default:completion(.failure(NSError(domain:"iMic.ASR",code:1)))
                 }
             }
-        }}
+        }
     }
     func cancel(){delegate.onClose=nil;socket.cancel(with:.normalClosure,reason:nil);session.invalidateAndCancel()}
 }
 
 final class BailianASR {
+    // All audio queue state, WebSocket send/receive and timers run on one serial
+    // queue; only public callbacks hop back to the main thread.
+    private let workQueue: DispatchQueue
+    private let stateLock = NSLock()
+    private var callbacksCancelled = false
+    private var _onPreview: ((String)->Void)?
+    private var _onConfirmed: ((String)->Void)?
+    private var _previewEnabled = false
+    private var _onFinal: ((String,Double)->Void)?
+    private var _failureCode = "asr"
+    private var _onError: ((String)->Void)?
+    private var _onMetrics: ((ASRMetrics)->Void)?
+    private var _onVocabularyRejected: (()->Void)?
+    private var _onFailure: ((CloudFailure) -> Void)?
+    private var _completionDeadline: Date?
+
     // Interim hypotheses and confirmed prefixes are separate callbacks; the caller
     // chooses its preview/input policy. onFinal represents the complete utterance.
-    var onPreview: ((String)->Void)?
+    var onPreview: ((String)->Void)? {
+        get { locked { _onPreview } }
+        set { locked { _onPreview = newValue } }
+    }
     var onPartial: ((String)->Void)? { get { onPreview } set { onPreview = newValue } }
-    var onConfirmed: ((String)->Void)?
-    var previewEnabled = false
-    var onFinal: ((String,Double)->Void)?
-    private(set) var failureCode = "asr"
-    var onError: ((String)->Void)?
-    var onMetrics: ((ASRMetrics)->Void)?
+    var onConfirmed: ((String)->Void)? {
+        get { locked { _onConfirmed } }
+        set { locked { _onConfirmed = newValue } }
+    }
+    var previewEnabled: Bool {
+        get { locked { _previewEnabled } }
+        set { locked { _previewEnabled = newValue } }
+    }
+    var onFinal: ((String,Double)->Void)? {
+        get { locked { _onFinal } }
+        set { locked { _onFinal = newValue } }
+    }
+    var failureCode: String { locked { _failureCode } }
+    var onError: ((String)->Void)? {
+        get { locked { _onError } }
+        set { locked { _onError = newValue } }
+    }
+    var onMetrics: ((ASRMetrics)->Void)? {
+        get { locked { _onMetrics } }
+        set { locked { _onMetrics = newValue } }
+    }
+    var onVocabularyRejected: (()->Void)? {
+        get { locked { _onVocabularyRejected } }
+        set { locked { _onVocabularyRejected = newValue } }
+    }
+    var onFailure: ((CloudFailure) -> Void)? {
+        get { locked { _onFailure } }
+        set { locked { _onFailure = newValue } }
+    }
+    /// audio.end 后先等上传，finish-task 送达后才进入最终识别期限。
+    var completionDeadline: Date? { locked { _completionDeadline } }
+
     private let transportFactory:(URLRequest)->ASRMessageTransport
     private var taskID=UUID().uuidString
     private var started=false
@@ -288,8 +342,9 @@ final class BailianASR {
     private var confirmedThrough = 0
     private var confirmedText = ""
     private var previewCount = 0
-    private var timer:Timer?
-    private var startupTimer:Timer?
+    private var timer: DispatchWorkItem?
+    private var startupTimer: DispatchWorkItem?
+    private var deadlineID = 0
     private var totalBytes=0
     private var request:URLRequest?
     private var model=ASRConfiguration.model
@@ -298,25 +353,59 @@ final class BailianASR {
     private var retriedWithoutVocabulary=false
     /// 每次（重新）连接递增；旧连接迟到的回调一律丢弃。
     private var generation=0
-    /// 词库被百炼拒绝、已改为不带词库识别时调用（task-started 之后），只用于提示。
-    var onVocabularyRejected:(()->Void)?
-    /// audio.end 后先等上传，finish-task 送达后才进入最终识别期限。
-    private(set) var completionDeadline:Date?
 
     // manual remains source-compatible with the old benchmark entry point.
     // Message ASR always aggregates VAD sentences until explicit end().
-    init(manual:Bool=true,transportFactory:@escaping (URLRequest)->ASRMessageTransport = {ASRWebSocketTransport($0)}) {
+    init(manual:Bool=true,workQueue:DispatchQueue? = nil,transportFactory:@escaping (URLRequest)->ASRMessageTransport = {ASRWebSocketTransport($0)}) {
+        self.workQueue = workQueue ?? DispatchQueue(label: "imic.asr", qos: .userInitiated)
         self.transportFactory=transportFactory
     }
-    var onFailure: ((CloudFailure) -> Void)?
+    private func locked<T>(_ body: () -> T) -> T {
+        stateLock.lock(); defer { stateLock.unlock() }
+        return body()
+    }
+    private func clearCallbacks() {
+        locked {
+            _onPreview=nil; _onConfirmed=nil; _onFinal=nil; _onError=nil
+            _onFailure=nil; _onMetrics=nil; _onVocabularyRejected=nil
+        }
+    }
+    // Explicit cancellation invalidates even callbacks already queued behind
+    // typing on main. Normal socket teardown must still deliver the final event.
+    private func deliver(_ callback: @escaping () -> Void) {
+        DispatchQueue.main.async {
+            guard !self.locked({ self.callbacksCancelled }) else { return }
+            callback()
+        }
+    }
+    private func emitPreview(_ text:String) {
+        if let callback = onPreview { deliver { callback(text) } }
+    }
+    private func emitConfirmed(_ text:String) {
+        if let callback = onConfirmed { deliver { callback(text) } }
+    }
+    private func emitVocabularyRejected() {
+        if let callback = onVocabularyRejected { deliver(callback) }
+    }
+    private func reportFailure(_ issue: CloudFailure) {
+        if let callback = onFailure { deliver { callback(issue) } }
+    }
+    private func emitMetrics(_ metrics: ASRMetrics) {
+        if let callback = onMetrics { deliver { callback(metrics) } }
+    }
     func start(key:String,endpoint:String,model:String,vocabulary:[String:Int]=[:]) {
+        workQueue.async {
+            self.startOnQueue(key:key,endpoint:endpoint,model:model,vocabulary:vocabulary)
+        }
+    }
+    private func startOnQueue(key:String,endpoint:String,model:String,vocabulary:[String:Int]) {
         guard !started,!cancelled else{return}
         started=true;startedAt=Date()
-        guard !key.isEmpty else{fail(L10n.text("Configure your Model Studio API Key first"), code: "key");return}
-        guard model==ASRConfiguration.model else{fail(L10n.text("Set the recognition model to %@", L10n.argument(ASRConfiguration.model)), code: "asr_model");return}
+        guard !key.isEmpty else{failOnQueue(L10n.text("Configure your Model Studio API Key first"), code: "key");return}
+        guard model==ASRConfiguration.model else{failOnQueue(L10n.text("Set the recognition model to %@", L10n.argument(ASRConfiguration.model)), code: "asr_model");return}
         IMicLog.write("mac.asr", "start model=\(model) vocabulary=\(vocabulary.count)")
         guard let url = BailianAddress.url(ASRConfiguration.inferenceEndpoint(endpoint), scheme: "wss", path: "/api-ws/v1/inference") else {
-            onFailure?(.address); fail(BailianIssue.address.message, code: "cloud_address"); return
+            reportFailure(.address); failOnQueue(BailianIssue.address.message, code: "cloud_address"); return
         }
         var request=URLRequest(url:url);request.timeoutInterval=ASRConfiguration.resourceTimeout
         request.setValue("Bearer \(key)",forHTTPHeaderField:"Authorization")
@@ -333,12 +422,15 @@ final class BailianASR {
         generation+=1;let current=generation
         let transport=transportFactory(request);self.transport=transport
         transport.onClose = { [weak self] code, reason in
-            guard let self, !self.cancelled, self.generation == current else { return }
-            IMicLog.write("mac.asr", ASRDiagnostics.formatClose(code: code, reason: reason, state: self.diagnosticStateSummary))
+            guard let self else { return }
+            self.workQueue.async {
+                guard !self.cancelled, self.generation == current else { return }
+                IMicLog.write("mac.asr", ASRDiagnostics.formatClose(code: code, reason: reason, state: self.diagnosticStateSummary))
+            }
         }
         transport.resume();receive(current)
         sending=true
-        var parameters:[String:Any]=["format":"pcm","sample_rate":16000,"intermediate_result_enabled":true,
+        var parameters:[String:Any] = ["format":"pcm","sample_rate":16000,"intermediate_result_enabled":true,
             "vad_model":"near_meeting_16k","heartbeat":true]
         if !vocabulary.isEmpty {parameters["vocabulary"]=vocabulary}
         sendJSON(["header":header("run-task"),"payload":["task_group":"audio","task":"asr",
@@ -357,9 +449,9 @@ final class BailianASR {
                 self.failTransport(error)
             }else{self.pump()}
         }
-        startupTimer?.invalidate();startupTimer=nil
+        startupTimer?.cancel();startupTimer=nil
         if !cancelled && !ready {
-            startupTimer=Timer.scheduledTimer(withTimeInterval:10,repeats:false){[weak self] _ in
+            let item = DispatchWorkItem { [weak self] in
                 guard let self,!self.cancelled,self.generation==current else{return}
                 if !self.ready{
                     let timeoutError = URLError(.timedOut)
@@ -373,6 +465,8 @@ final class BailianASR {
                     self.failTransport(timeoutError)
                 }
             }
+            startupTimer=item
+            workQueue.asyncAfter(deadline: .now()+10,execute: item)
         }
     }
     /// 词库在 task-started 之前被拒绝时，音频仍全部在本地队列里，换一个任务不带词库重试一次，
@@ -390,19 +484,25 @@ final class BailianASR {
     private func sendJSON(_ value:[String:Any],completion:@escaping (Int, Error?)->Void) {
         guard let transport=transport,!cancelled else{return}
         guard let data=try? JSONSerialization.data(withJSONObject:value),let text=String(data:data,encoding:.utf8) else{
-            fail(L10n.text("Could not encode the recognition request"), code: "asr_encoding");return
+            failOnQueue(L10n.text("Could not encode the recognition request"), code: "asr_encoding");return
         }
         let byteCount = text.utf8.count
-        transport.send(.text(text)){ error in completion(byteCount, error) }
+        transport.send(.text(text)){ [weak self] error in
+            guard let self else { return }
+            self.workQueue.async { completion(byteCount, error) }
+        }
     }
     func append(_ pcm:Data) {
+        workQueue.async { self.appendOnQueue(pcm) }
+    }
+    private func appendOnQueue(_ pcm:Data) {
         guard started,!cancelled,!ended,!pcm.isEmpty else{return}
-        guard pcm.count%2==0 else{fail(L10n.text("Invalid recording data format"), code: "asr_audio");return}
+        guard pcm.count%2==0 else{failOnQueue(L10n.text("Invalid recording data format"), code: "asr_audio");return}
         // 累计音频与共享会话上限一致，队列只是尚未上传的子集，不能靠排空绕过上限。
         let limit = IMicLink.maxSessionSeconds * IMicLink.sampleRate * 2
         guard pcm.count<=limit-totalBytes else{
             IMicLog.write("mac.asr", "audio overflow total=\(totalBytes) incoming=\(pcm.count) limit=\(limit)")
-            fail(L10n.text("Recording exceeded the session limit. This input has stopped."), code: "recording_limit");return
+            failOnQueue(L10n.text("Recording exceeded the session limit. This input has stopped."), code: "recording_limit");return
         }
         totalBytes+=pcm.count
         queue.append(pcm);queuedBytes+=pcm.count
@@ -412,6 +512,9 @@ final class BailianASR {
         pump()
     }
     func end() {
+        workQueue.async { self.endOnQueue() }
+    }
+    private func endOnQueue() {
         guard started,!cancelled,!ended else{return}
         ended=true;endAt=Date();queuedAtEndMS=Double(queuedBytes)/32
         let wait=ASRConfiguration.uploadTimeout(audioSeconds:Double(queuedBytes)/Double(IMicLink.sampleRate*2))
@@ -420,21 +523,32 @@ final class BailianASR {
         pump()
     }
     private func armDeadline(_ interval:TimeInterval,code:String,message:String) {
-        timer?.invalidate()
-        completionDeadline=Date().addingTimeInterval(interval)
-        timer=Timer.scheduledTimer(withTimeInterval:interval,repeats:false){[weak self] _ in
-            self?.fail(message, code: code)
+        timer?.cancel()
+        deadlineID += 1
+        let id = deadlineID
+        locked { _completionDeadline = Date().addingTimeInterval(interval) }
+        let item = DispatchWorkItem { [weak self] in
+            guard let self, !self.cancelled, self.deadlineID == id else { return }
+            self.failOnQueue(message, code: code)
         }
+        timer=item
+        workQueue.asyncAfter(deadline: .now()+interval,execute: item)
     }
     private func pump() {
         guard ready,!sending,!cancelled,let transport=transport else{return}
         let current = generation
         if queueHead<queue.count {
+            // Binary PCM16 at 16 kHz mono is 32 bytes/ms. Keep 100 ms
+            // (3,200 B) chunks while live; once audio has backed up (or is
+            // draining after end), coalesce queued bytes up to 500 ms
+            // (16,000 B) per frame to cut serial send round trips. All limits
+            // are even, preserving 2-byte sample alignment.
+            let frameLimit = min(queuedBytes, 16_000)
             // Binary PCM, not base64 JSON. Avoid repeatedly shifting a long
             // recording's frame array; compact only after a substantial prefix.
-            var pcm=Data(capacity:3200)
-            while queueHead<queue.count && pcm.count<3200 {
-                let count=min(3200-pcm.count,queue[queueHead].count-queueOffset)
+            var pcm=Data(capacity:frameLimit)
+            while queueHead<queue.count && pcm.count<frameLimit {
+                let count=min(frameLimit-pcm.count,queue[queueHead].count-queueOffset)
                 pcm.append(queue[queueHead].dropFirst(queueOffset).prefix(count))
                 queuedBytes-=count;queueOffset+=count
                 if queueOffset==queue[queueHead].count {
@@ -449,17 +563,21 @@ final class BailianASR {
             let payloadBytes = pcm.count
             sending=true
             transport.send(.audio(pcm)){[weak self] error in
-                guard let self=self,!self.cancelled,self.generation==current else{return};self.sending=false
-                if let error {
-                    IMicLog.write("mac.asr", ASRDiagnostics.formatError(
-                        error,
-                        phase: "audio_send",
-                        payloadBytes: payloadBytes,
-                        snapshot: transport.diagnosticsSnapshot,
-                        state: self.diagnosticStateSummary
-                    ))
-                    self.fail(L10n.text("Model Studio audio upload failed"), code: "asr_upload")
-                }else{self.pump()}
+                guard let self else{return}
+                self.workQueue.async {
+                    guard !self.cancelled,self.generation==current else{return}
+                    self.sending=false
+                    if let error {
+                        IMicLog.write("mac.asr", ASRDiagnostics.formatError(
+                            error,
+                            phase: "audio_send",
+                            payloadBytes: payloadBytes,
+                            snapshot: transport.diagnosticsSnapshot,
+                            state: self.diagnosticStateSummary
+                        ))
+                        self.failOnQueue(L10n.text("Model Studio audio upload failed"), code: "asr_upload")
+                    }else{self.pump()}
+                }
             }
         }else if ended && !finishSent {
             finishSent=true;finishAt=Date();sending=true
@@ -473,7 +591,7 @@ final class BailianASR {
                         snapshot: transport.diagnosticsSnapshot,
                         state: self.diagnosticStateSummary
                     ))
-                    self.fail(L10n.text("Could not finish recognition"), code: "asr_end")
+                    self.failOnQueue(L10n.text("Could not finish recognition"), code: "asr_end")
                 }else{
                     self.finishAt=Date()
                     self.armDeadline(ASRConfiguration.finalResultTimeout,code:"asr_final_timeout",message:L10n.text("Timed out waiting for the final recognition result"))
@@ -484,24 +602,28 @@ final class BailianASR {
     }
     private func receive(_ current:Int) {
         transport?.receive{[weak self] result in
-            guard let self=self,!self.cancelled,self.generation==current else{return}
-            switch result {
-            case .failure(let error):
-                IMicLog.write("mac.asr", ASRDiagnostics.formatError(
-                    error,
-                    phase: "receive",
-                    payloadBytes: nil,
-                    snapshot: self.transport?.diagnosticsSnapshot ?? ASRTransportSnapshot(),
-                    state: self.diagnosticStateSummary
-                ))
-                self.failTransport(error)
-            case .success(let data):
-                guard data.count<=1_000_000,let object=(try? JSONSerialization.jsonObject(with:data)) as? [String:Any] else{
-                    self.fail(L10n.text("Model Studio returned an invalid recognition event"), code: "asr_event");return
-                }
-                self.handle(object)
-                if !self.cancelled,self.generation==current{self.receive(current)}
+            guard let self else{return}
+            self.workQueue.async { self.handleReceive(result,current:current) }
+        }
+    }
+    private func handleReceive(_ result:Result<Data,Error>,current:Int) {
+        guard !cancelled,generation==current else{return}
+        switch result {
+        case .failure(let error):
+            IMicLog.write("mac.asr", ASRDiagnostics.formatError(
+                error,
+                phase: "receive",
+                payloadBytes: nil,
+                snapshot: self.transport?.diagnosticsSnapshot ?? ASRTransportSnapshot(),
+                state: self.diagnosticStateSummary
+            ))
+            self.failTransport(error)
+        case .success(let data):
+            guard data.count<=1_000_000,let object=(try? JSONSerialization.jsonObject(with:data)) as? [String:Any] else{
+                self.failOnQueue(L10n.text("Model Studio returned an invalid recognition event"), code: "asr_event");return
             }
+            self.handle(object)
+            if !self.cancelled,self.generation==current{self.receive(current)}
         }
     }
     private func handle(_ value:[String:Any]) {
@@ -509,8 +631,8 @@ final class BailianASR {
         switch header["event"] as? String ?? "" {
         case "task-started":
             guard !ready else{return};ready=true;readyAt=Date()
-            startupTimer?.invalidate();startupTimer=nil
-            if retriedWithoutVocabulary {onVocabularyRejected?()}
+            startupTimer?.cancel();startupTimer=nil
+            if retriedWithoutVocabulary {emitVocabularyRejected()}
             IMicLog.write("mac.asr", "task started after_ms=\(Int((readyAt ?? Date()).timeIntervalSince(startedAt)*1000)) queued=\(queuedBytes)")
             pump()
         case "result-generated":
@@ -521,11 +643,11 @@ final class BailianASR {
             IMicLog.write("mac.asr", "sentence ended=\(ended) chars=\(text.count)")
             if ended {
                 guard let id=sentence["sentence_id"] as? Int,id>0 else{return}
-                guard id<=4096,text.count<=24000 else{fail(L10n.text("Recognition result too long. Please make a shorter recording."), code: "asr_long");return}
+                guard id<=4096,text.count<=24000 else{failOnQueue(L10n.text("Recognition result too long. Please make a shorter recording."), code: "asr_long");return}
                 guard results[id] != text else { return }
                 let previous = confirmedText
                 results[id]=text
-                guard results.values.reduce(0,{$0+$1.count})<=24000 else{fail(L10n.text("Recognition result too long. Please make a shorter recording."), code: "asr_long");return}
+                guard results.values.reduce(0,{$0+$1.count})<=24000 else{failOnQueue(L10n.text("Recognition result too long. Please make a shorter recording."), code: "asr_long");return}
                 if id <= confirmedThrough {
                     confirmedText = (1...confirmedThrough).compactMap { results[$0] }.joined()
                 }
@@ -534,31 +656,32 @@ final class BailianASR {
                     confirmedText += next
                 }
                 if !confirmedText.isEmpty, confirmedText != previous {
-                    onConfirmed?(confirmedText.trimmingCharacters(in:.whitespacesAndNewlines))
-                    guard !cancelled else { return }
+                    emitConfirmed(confirmedText.trimmingCharacters(in:.whitespacesAndNewlines))
                     if previewEnabled {
                         previewCount += 1
-                        onPreview?(confirmedText.trimmingCharacters(in:.whitespacesAndNewlines))
+                        emitPreview(confirmedText.trimmingCharacters(in:.whitespacesAndNewlines))
                     }
                 }
             } else if previewEnabled {
                 if let id = sentence["sentence_id"] as? Int, id != confirmedThrough + 1 { return }
                 previewCount += 1
-                onPreview?((confirmedText+text).trimmingCharacters(in:.whitespacesAndNewlines))
+                emitPreview((confirmedText+text).trimmingCharacters(in:.whitespacesAndNewlines))
             }
         case "task-finished":
-            guard finishSent else{fail(L10n.text("Recognition ended early. Please retry."), code: "asr_early");return}
+            guard finishSent else{failOnQueue(L10n.text("Recognition ended early. Please retry."), code: "asr_early");return}
             guard confirmedThrough == (results.keys.max() ?? 0) else {
-                fail(L10n.text("Recognition ended early. Please retry."), code: "asr_early"); return
+                failOnQueue(L10n.text("Recognition ended early. Please retry."), code: "asr_early"); return
             }
             let text=confirmedText,now=Date()
             IMicLog.write("mac.asr", "task finished chars=\(text.count) sentences=\(results.count) queued=\(queuedBytes)")
             let latency=endAt.map{now.timeIntervalSince($0)*1000} ?? 0
             let finalCallback = onFinal
-            onMetrics?(ASRMetrics(connectionMS:readyAt.map{$0.timeIntervalSince(startedAt)*1000} ?? 0,
+            let metrics = ASRMetrics(connectionMS:readyAt.map{$0.timeIntervalSince(startedAt)*1000} ?? 0,
                 queuedAtEndMS:queuedAtEndMS,uploadTailMS:finishAt.flatMap{finish in endAt.map{finish.timeIntervalSince($0)*1000}} ?? 0,
-                serverFinalMS:finishAt.map{now.timeIntervalSince($0)*1000} ?? 0,endToFinalMS:latency,previews:previewCount))
-            cancel();finalCallback?(text,latency)
+                serverFinalMS:finishAt.map{now.timeIntervalSince($0)*1000} ?? 0,endToFinalMS:latency,previews:previewCount)
+            emitMetrics(metrics)
+            cancelOnQueue()
+            if let finalCallback { deliver { finalCallback(text,latency) } }
         case "task-failed":
             // Display bounded code identifiers only; never echo error_message
             // or request payloads, which can contain credential/audio data.
@@ -568,30 +691,36 @@ final class BailianASR {
             IMicLog.write("mac.asr", "task failed code=\(code) queued=\(queuedBytes)")
             if retryWithoutVocabulary(code:code) {return}
             let issue = CloudFailure.classify(code: code, message: header["error_message"] as? String ?? "")
-            onFailure?(issue)
-            fail(issue.title(service: L10n.text("Model Studio")), code: issue.linkCode)
+            reportFailure(issue)
+            failOnQueue(issue.title(service: L10n.text("Model Studio")), code: issue.linkCode)
         default:break
         }
     }
     func cancel() {
-        cancelled=true;timer?.invalidate();timer=nil;startupTimer?.invalidate();startupTimer=nil
-        completionDeadline=nil;queue.removeAll();queueHead=0;queueOffset=0;queuedBytes=0
+        locked { callbacksCancelled = true }
+        workQueue.async { self.cancelOnQueue() }
+    }
+    private func cancelOnQueue() {
+        cancelled=true;timer?.cancel();timer=nil;startupTimer?.cancel();startupTimer=nil
+        deadlineID += 1
+        locked { _completionDeadline=nil }
+        queue.removeAll();queueHead=0;queueOffset=0;queuedBytes=0
         transport?.cancel();transport=nil
-        onPartial=nil;onPreview=nil;onConfirmed=nil;onFinal=nil;onError=nil;onFailure=nil;onMetrics=nil;onVocabularyRejected=nil
+        clearCallbacks()
     }
     private func failTransport(_ error: Error) {
         guard !cancelled else { return }
         let ns = error as NSError
         let issue = CloudFailure.classify(status: ns.domain == "iMic.ASR.HTTP" ? ns.code : 0, error: error)
-        onFailure?(issue)
-        fail(issue.title(service: L10n.text("Model Studio")), code: issue.linkCode)
+        reportFailure(issue)
+        failOnQueue(issue.title(service: L10n.text("Model Studio")), code: issue.linkCode)
     }
-    private func fail(_ message:String, code: String = "asr"){
+    private func failOnQueue(_ message:String, code: String = "asr"){
         guard !cancelled else{return}
         IMicLog.write("mac.asr", "fail reason=\(message) queued=\(queuedBytes)")
-        failureCode = code
+        locked { _failureCode = code }
         let errorCallback = onError
-        cancel()
-        errorCallback?(message)
+        cancelOnQueue()
+        if let errorCallback { deliver { errorCallback(message) } }
     }
 }

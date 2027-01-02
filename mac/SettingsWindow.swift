@@ -66,6 +66,14 @@ final class SettingsWindowCoordinator: NSObject, NSWindowDelegate {
     private var microphoneActionButton: NSButton!
     private var screenStatus: NSTextField!
     private var bluetoothStatus: NSTextField!
+    private var localSpeechStatus: NSTextField!
+    private var localSpeechDetail: NSTextField!
+    private var localSpeechActionButton: NSButton!
+    private var localSpeechRow: NSView!
+    private var requestingLocalSpeech = false
+    var localSpeechPermissionProvider: () -> LocalSpeechPreviewPermission
+    var localSpeechRequester: (@escaping (LocalSpeechPreviewPermission) -> Void) -> Void
+    var localSpeechSettingsOpener: ((URL) -> Void)?
     private struct HardwareSlotView {
         let container: NSView
         let dot: NSView
@@ -100,6 +108,13 @@ final class SettingsWindowCoordinator: NSObject, NSWindowDelegate {
         self.validationSession = validationSession
         window = SettingsPanel(contentRect: NSRect(x: 0, y: 0, width: 560, height: 420),
             styleMask: [.titled, .closable], backing: .buffered, defer: false)
+        localSpeechPermissionProvider = { [weak app] in
+            app?.preview == nil ? .current() : .notDetermined
+        }
+        localSpeechRequester = { [weak app] completion in
+            guard let app, app.preview == nil else { completion(.ready); return }
+            app.requestLocalSpeechPermission { completion(LocalSpeechPreviewPermission(status: $0)) }
+        }
         super.init()
         if app.preview == "settings-external-key" {
             previewKeys[.bailian] = ResolvedCredential(key: "sk-preview-external-credential", source: .environment("DASHSCOPE_API_KEY"))
@@ -158,7 +173,7 @@ final class SettingsWindowCoordinator: NSObject, NSWindowDelegate {
         if pane == .permissions { refreshPermissions() }
         if pane == .devices { refreshDevicesAndInputs() }
         if pane == .general {
-            refreshLoginState(); refreshUpdates()
+            refreshLoginState(); refreshUpdates(); refreshLocalSpeechPreview()
             app?.voiceHUDCheck?.state = app?.voiceHUD.isEnabled == true ? .on : .off
         }
         if pane == .vocabulary { vocabularySettings?.reload() }
@@ -220,6 +235,56 @@ final class SettingsWindowCoordinator: NSObject, NSWindowDelegate {
         case .vocabulary: return vocabularyPane()
         }
     }
+    private func localSpeechPreviewRow() -> NSView {
+        let status = note("○"); status.widthAnchor.constraint(equalToConstant: 18).isActive = true
+        status.identifier = NSUserInterfaceItemIdentifier("localSpeechStatus")
+        let detail = note("")
+        detail.identifier = NSUserInterfaceItemIdentifier("localSpeechDetail")
+        let text = column([app!.label(L10n.text("On-device live preview"), size: 12, color: .imicIvory), detail], spacing: 4)
+        let button = action(L10n.text("Enable Local Preview"), #selector(authorizeLocalSpeechPreview))
+        button.identifier = NSUserInterfaceItemIdentifier("localSpeechAction")
+        button.setContentHuggingPriority(.required, for: .horizontal)
+        button.setContentCompressionResistancePriority(.required, for: .horizontal)
+        let row = app!.row([status, text, button], spacing: 10)
+        text.widthAnchor.constraint(equalTo: row.widthAnchor,
+            constant: -(38 + max(120, button.fittingSize.width))).isActive = true
+        text.setContentHuggingPriority(.init(1), for: .horizontal)
+        localSpeechRow = row
+        localSpeechStatus = status; localSpeechDetail = detail; localSpeechActionButton = button
+        refreshLocalSpeechPreview()
+        return row
+    }
+    func refreshLocalSpeechPreview(_ result: LocalSpeechPreviewPermission? = nil) {
+        guard let localSpeechRow else { return }
+        let enabled = app?.livePreviewCheck.state == .on
+        localSpeechRow.isHidden = !enabled
+        let permission = result ?? localSpeechPermissionProvider()
+        localSpeechStatus.stringValue = permission.statusMark
+        localSpeechStatus.textColor = permission.isReady ? .imicOrange : .imicMuted
+        localSpeechStatus.setAccessibilityLabel(permission.isReady ? L10n.text("Allowed") : L10n.text("Not allowed yet"))
+        localSpeechDetail.stringValue = permission.detail
+        localSpeechActionButton.title = permission.buttonTitle
+        localSpeechActionButton.isEnabled = enabled && !requestingLocalSpeech && permission.buttonEnabled
+        localSpeechActionButton.setAccessibilityLabel(permission.buttonTitle)
+    }
+    @objc private func authorizeLocalSpeechPreview() {
+        guard !requestingLocalSpeech, app?.livePreviewCheck.state == .on else { return }
+        switch localSpeechPermissionProvider().action {
+        case .request:
+            requestingLocalSpeech = true
+            localSpeechActionButton.isEnabled = false
+            localSpeechRequester { [weak self] result in
+                self?.requestingLocalSpeech = false
+                self?.refreshLocalSpeechPreview(result)
+                self?.resize()
+            }
+        case .openSettings:
+            if let localSpeechSettingsOpener { localSpeechSettingsOpener(SetupLinks.speechRecognition) }
+            else { open(SetupLinks.speechRecognition) }
+        case .none:
+            break
+        }
+    }
     private func general() -> NSStackView {
         let app = app!
         app.automatic.title = L10n.text("Type into the active app after recognition")
@@ -238,7 +303,7 @@ final class SettingsWindowCoordinator: NSObject, NSWindowDelegate {
             key: VoiceHUDPanel.enabledDefaultsKey,
             defaultValue: VoiceHUDPanel.defaultEnabled
         )
-        let input = column([app.automatic, app.livePreviewCheck, app.autoCopyOnFocusLossCheck,
+        let input = column([app.automatic, app.livePreviewCheck, localSpeechPreviewRow(), app.autoCopyOnFocusLossCheck,
             note(L10n.text("When no editable text field is focused, typing is skipped and the full text stays on your iPhone string for resending. Turn this on to also copy it to the Mac clipboard.")),
             app.voiceHUDCheck,
             note(L10n.text("Display a compact status pill at the bottom of the screen while speaking and polishing.")),
@@ -1210,6 +1275,7 @@ final class SettingsWindowCoordinator: NSObject, NSWindowDelegate {
         if let micButton = microphoneActionButton {
             micButton.title = micStatus == .notDetermined ? L10n.text("Allow Microphone") : L10n.text("Open Settings…")
         }
+        refreshLocalSpeechPreview()
     }
     @objc private func openAccessibility() { open(SetupLinks.accessibility) }
     @objc private func authorizeMicrophone() {

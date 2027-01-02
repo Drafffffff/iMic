@@ -9,8 +9,12 @@ private final class RecognitionTransport: ASRMessageTransport {
     private(set) var sentEvents: [String] = []
     private(set) var sentAudioChunks: [Data] = []
     private(set) var runTasks: [[String: Any]] = []
-    func resume() {}
+    private(set) var resumeOnMainThread: [Bool] = []
+    private(set) var sendOnMainThread: [Bool] = []
+    private(set) var receiveOnMainThread: [Bool] = []
+    func resume() { resumeOnMainThread.append(Thread.isMainThread) }
     func send(_ message: ASRWireMessage, completion: @escaping (Error?) -> Void) {
+        sendOnMainThread.append(Thread.isMainThread)
         switch message {
         case .text(let text):
             if let data = text.data(using: .utf8),
@@ -35,7 +39,10 @@ private final class RecognitionTransport: ASRMessageTransport {
         let next = pendingSends.removeFirst()
         next()
     }
-    func receive(completion: @escaping (Result<Data, Error>) -> Void) { receiver = completion }
+    func receive(completion: @escaping (Result<Data, Error>) -> Void) {
+        receiveOnMainThread.append(Thread.isMainThread)
+        receiver = completion
+    }
     // Retain a queued receive so cancellation is exercised against an in-flight callback.
     func cancel() {}
     func event(_ event: String, sentence: [String: Any]? = nil, task: String? = nil) throws {
@@ -59,6 +66,7 @@ private final class RecognitionTransport: ASRMessageTransport {
 }
 
 final class ASRStreamingTests: XCTestCase {
+    private var workQueue: DispatchQueue!
     private var transport: RecognitionTransport!
     private var recognizer: BailianASR!
     private var confirmed: [String] = []
@@ -67,29 +75,55 @@ final class ASRStreamingTests: XCTestCase {
     private var failures: [String] = []
 
     override func setUpWithError() throws {
+        workQueue = DispatchQueue(label: "test.asr.\(UUID().uuidString)")
         transport = RecognitionTransport()
-        recognizer = BailianASR(transportFactory: { [transport = transport!] _ in transport })
+        recognizer = BailianASR(workQueue: workQueue, transportFactory: { [transport = transport!] _ in transport })
         recognizer.previewEnabled = true
         recognizer.onConfirmed = { [weak self] in self?.confirmed.append($0) }
         recognizer.onPreview = { [weak self] in self?.previews.append($0) }
         recognizer.onFinal = { [weak self] text, _ in self?.finals.append(text) }
         recognizer.onError = { [weak self] in self?.failures.append($0) }
         recognizer.start(key: "sk-isolated-test", endpoint: "wss://dashscope.aliyuncs.com/api-ws/v1/inference", model: ASRConfiguration.model)
-        try transport.event("task-started")
+        settle()
+        try event("task-started")
         guard failures.isEmpty else {
             throw NSError(domain: "ASRStreamingFixture", code: 1, userInfo: [NSLocalizedDescriptionKey: failures.joined(separator: "; ")])
         }
     }
-    override func tearDown() { recognizer.cancel() }
+    override func tearDown() {
+        recognizer.cancel()
+        settle()
+        recognizer = nil
+        transport = nil
+    }
+    /// Drains chained work-queue hops (send completion -> pump -> next send) and
+    /// then delivers public callbacks that are expected on the main thread.
+    private func settle(rounds: Int = 20) {
+        guard workQueue != nil else { return }
+        for _ in 0..<rounds { workQueue.sync {} }
+        let flushed = expectation(description: "Pending public callbacks delivered")
+        DispatchQueue.main.async { flushed.fulfill() }
+        wait(for: [flushed], timeout: 2)
+    }
+    private func sentence(_ id: Int, _ text: String, ended: Bool, heartbeat: Bool = false, task: String? = nil) throws {
+        try transport.sentence(id, text, ended: ended, heartbeat: heartbeat, task: task)
+        settle()
+    }
+    private func event(_ event: String, sentence: [String: Any]? = nil, task: String? = nil) throws {
+        try transport.event(event, sentence: sentence, task: task)
+        settle()
+    }
     private func finish() throws {
         recognizer.end()
-        try transport.event("task-finished")
+        settle()
+        try event("task-finished")
     }
 
     func testTransportFailuresCarryActionableReasonsWithoutServiceBody() throws {
         var issue: CloudFailure?
         recognizer.onFailure = { issue = $0 }
         transport.fail(NSError(domain: "iMic.ASR.HTTP", code: 401))
+        settle()
         XCTAssertEqual(issue, .key)
         XCTAssertEqual(failures, [BailianIssue.invalidKey.message])
         XCTAssertTrue(finals.isEmpty)
@@ -98,6 +132,7 @@ final class ASRStreamingTests: XCTestCase {
         var issue: CloudFailure?
         recognizer.onFailure = { issue = $0 }
         transport.fail(URLError(.notConnectedToInternet))
+        settle()
         XCTAssertEqual(issue, .network)
         XCTAssertEqual(failures, [BailianIssue.network.message])
         XCTAssertTrue(finals.isEmpty)
@@ -106,6 +141,7 @@ final class ASRStreamingTests: XCTestCase {
         var issue: CloudFailure?
         recognizer.onFailure = { issue = $0 }
         try transport.serviceFailure("ModelNotFound")
+        settle()
         XCTAssertEqual(issue, .bailian(.permission))
         XCTAssertFalse(failures.joined().contains("sensitive"))
     }
@@ -115,112 +151,239 @@ final class ASRStreamingTests: XCTestCase {
                                  ("Model.AccessDenied", .permission), ("AllocationQuota.FreeTierOnly", .billing),
                                  ("Workspace.AccessDenied", .workspace)] {
             let fake = RecognitionTransport()
-            let asr = BailianASR(transportFactory: { _ in fake })
+            let asr = BailianASR(workQueue: workQueue, transportFactory: { _ in fake })
             var reason = ""
             asr.onError = { reason = $0 }
             asr.start(key: "sk-isolated-test", endpoint: ASRConfiguration.defaultEndpoint, model: ASRConfiguration.model)
+            settle()
             try fake.serviceFailure(code)
+            settle()
             XCTAssertEqual(reason, expected.message)
         }
     }
     func testUnsafeRecognitionEndpointsNeverCreateTransport() {
         for endpoint in ["wss://evil.example/api-ws/v1/inference", "wss://token-plan.cn-beijing.maas.aliyuncs.com/api-ws/v1/inference", "wss://dashscope.aliyuncs.com:444/api-ws/v1/inference", "wss://user@dashscope.aliyuncs.com/api-ws/v1/inference"] {
-            let asr = BailianASR(transportFactory: { _ in XCTFail("Must not send Key to unsafe host"); return RecognitionTransport() })
+            let asr = BailianASR(workQueue: workQueue, transportFactory: { _ in XCTFail("Must not send Key to unsafe host"); return RecognitionTransport() })
             asr.start(key: "sk-isolated-test", endpoint: endpoint, model: ASRConfiguration.model)
         }
+        settle()
     }
     func testInterimCorrectionsStayDisplayOnlyUntilSentenceEnds() throws {
-        try transport.sentence(1, "明天上午", ended: false)
-        try transport.sentence(1, "明天下午三点开会", ended: false)
+        try sentence(1, "明天上午", ended: false)
+        try sentence(1, "明天下午三点开会", ended: false)
         XCTAssertEqual(previews, ["明天上午", "明天下午三点开会"])
         XCTAssertEqual(confirmed, [])
         XCTAssertEqual(finals, [])
-        try transport.sentence(1, "明天下午三点开会。", ended: true)
+        try sentence(1, "明天下午三点开会。", ended: true)
         XCTAssertEqual(confirmed, ["明天下午三点开会。"])
         XCTAssertEqual(finals, [])
         try finish()
         XCTAssertEqual(finals, ["明天下午三点开会。"])
     }
     func testMissingSentenceHoldsLaterCompletionAndFlushesInOrder() throws {
-        try transport.sentence(3, "第三句。", ended: true)
+        try sentence(3, "第三句。", ended: true)
         XCTAssertEqual(confirmed, [])
-        try transport.sentence(1, "第一句。", ended: true)
-        try transport.sentence(3, "迟到临时第三句", ended: false)
+        try sentence(1, "第一句。", ended: true)
+        try sentence(3, "迟到临时第三句", ended: false)
         XCTAssertEqual(confirmed, ["第一句。"])
         XCTAssertEqual(previews.last, "第一句。")
-        try transport.sentence(2, "第二句。", ended: true)
-        try transport.sentence(2, "第二句。", ended: true)
+        try sentence(2, "第二句。", ended: true)
+        try sentence(2, "第二句。", ended: true)
         XCTAssertEqual(confirmed, ["第一句。", "第一句。第二句。第三句。"])
         try finish()
         XCTAssertEqual(finals, ["第一句。第二句。第三句。"])
     }
     func testCompletedCorrectionRebuildsPrefixWithoutReplayingOldInterim() throws {
-        try transport.sentence(1, "明天上午，", ended: true)
-        try transport.sentence(2, "三点开会。", ended: true)
-        try transport.sentence(1, "已经过期的临时文字", ended: false)
-        try transport.sentence(1, "明天下午，", ended: true)
+        try sentence(1, "明天上午，", ended: true)
+        try sentence(2, "三点开会。", ended: true)
+        try sentence(1, "已经过期的临时文字", ended: false)
+        try sentence(1, "明天下午，", ended: true)
         XCTAssertEqual(confirmed, ["明天上午，", "明天上午，三点开会。", "明天下午，三点开会。"])
         XCTAssertEqual(previews.last, "明天下午，三点开会。")
         try finish()
         XCTAssertEqual(finals, ["明天下午，三点开会。"])
     }
     func testOtherTasksAndHeartbeatsNeverReachCurrentTranscript() throws {
-        try transport.sentence(1, "别的会话", ended: true, task: "obsolete-task")
-        try transport.sentence(1, "心跳内容", ended: true, heartbeat: true)
-        try transport.sentence(1, "当前会话。", ended: true)
+        try sentence(1, "别的会话", ended: true, task: "obsolete-task")
+        try sentence(1, "心跳内容", ended: true, heartbeat: true)
+        try sentence(1, "当前会话。", ended: true)
         XCTAssertEqual(confirmed, ["当前会话。"])
         try finish()
         XCTAssertEqual(finals, ["当前会话。"])
     }
     func testCancellationRejectsQueuedCompletion() throws {
-        try transport.sentence(1, "未完成文字", ended: false)
+        try sentence(1, "未完成文字", ended: false)
         recognizer.cancel()
-        try transport.sentence(1, "取消后的迟到句子。", ended: true)
+        settle()
+        XCTAssertNil(recognizer.onFinal)
+        try sentence(1, "取消后的迟到句子。", ended: true)
         XCTAssertEqual(previews, ["未完成文字"])
         XCTAssertEqual(confirmed, [])
         XCTAssertEqual(finals, [])
         XCTAssertEqual(failures, [])
     }
+    func testCancellationSuppressesResultsAlreadyWaitingOnMain() throws {
+        var metrics = 0
+        recognizer.onMetrics = { _ in metrics += 1 }
+        try transport.sentence(1, "queued", ended: true)
+        recognizer.end()
+        workQueue.sync {}
+        workQueue.sync {}
+        XCTAssertEqual(transport.sentEvents.last, "finish-task")
+        try transport.event("task-finished")
+        workQueue.sync {}
+        // The worker has finished, but main has not yielded to any callbacks.
+        recognizer.cancel()
+        settle()
+        XCTAssertTrue(confirmed.isEmpty && previews.isEmpty && finals.isEmpty)
+        XCTAssertEqual(metrics, 0)
+    }
+    func testCancellationSuppressesQueuedServiceFailure() throws {
+        var issues = 0
+        recognizer.onFailure = { _ in issues += 1 }
+        try transport.serviceFailure("ModelNotFound")
+        workQueue.sync {}
+        recognizer.cancel()
+        settle()
+        XCTAssertTrue(failures.isEmpty)
+        XCTAssertEqual(issues, 0)
+    }
     func testOversizedCompletionFailsBeforeAnyTextCanBeCommitted() throws {
-        try transport.sentence(1, String(repeating: "字", count: 24_001), ended: true)
+        try sentence(1, String(repeating: "字", count: 24_001), ended: true)
         XCTAssertEqual(failures.count, 1)
         XCTAssertEqual(confirmed, [])
         XCTAssertEqual(finals, [])
     }
+    func testOddPCMByteCountFailsBeforeUpload() throws {
+        recognizer.append(Data([0x01, 0x02, 0x03]))
+        settle()
+        XCTAssertEqual(failures.count, 1)
+        XCTAssertEqual(recognizer.failureCode, "asr_audio")
+        XCTAssertTrue(transport.sentAudioChunks.isEmpty)
+    }
+    func testBlockedMainDoesNotDelayBacklogOrFinish() throws {
+        recognizer.append(Data(repeating: 1, count: 37_000))
+        recognizer.end()
+        // Do not spin the main run loop until the complete upload has drained.
+        for _ in 0..<6 { workQueue.sync {} }
+        XCTAssertEqual(transport.sentEvents, ["run-task", "audio:16000", "audio:16000", "audio:5000", "finish-task"])
+        XCTAssertFalse(transport.sendOnMainThread.contains(true))
+        XCTAssertGreaterThan(try XCTUnwrap(recognizer.completionDeadline).timeIntervalSinceNow, 55)
+    }
+    func testLiveStreamingKeepsLowLatencyChunks() throws {
+        let first = Data(repeating: 0x01, count: 3200)
+        let second = Data(repeating: 0x02, count: 3200)
+        recognizer.append(first)
+        settle()
+        recognizer.append(second)
+        settle()
+        XCTAssertEqual(transport.sentAudioChunks.map(\.count), [3200, 3200])
+        XCTAssertEqual(transport.sentAudioChunks.reduce(Data(), +), first + second)
+    }
+    func testBacklogCoalescesIntoCompliantEvenFrames() throws {
+        let queuedTransport = RecognitionTransport()
+        let asr = BailianASR(workQueue: workQueue, transportFactory: { _ in queuedTransport })
+        asr.start(key: "sk-isolated-test", endpoint: ASRConfiguration.defaultEndpoint, model: ASRConfiguration.model)
+        settle()
+        let sizes = [2, 6, 1002, 640, 3198, 3202, 11950]
+        let total = sizes.reduce(0, +)
+        XCTAssertEqual(total, 20_000)
+        var full = Data(capacity: total)
+        for index in 0..<total { full.append(UInt8(index % 256)) }
+        var offset = 0
+        for size in sizes {
+            asr.append(full.subdata(in: offset..<(offset + size)))
+            offset += size
+        }
+        asr.end()
+        settle()
+        try queuedTransport.event("task-started")
+        settle()
+        XCTAssertEqual(queuedTransport.sentAudioChunks.map(\.count), [16_000, 4_000])
+        XCTAssertTrue(queuedTransport.sentAudioChunks.allSatisfy { $0.count % 2 == 0 && $0.count <= 16_000 })
+        XCTAssertEqual(queuedTransport.sentAudioChunks.reduce(Data(), +), full)
+        XCTAssertEqual(queuedTransport.sentEvents, ["run-task", "audio:16000", "audio:4000", "finish-task"])
+    }
+    func testLiveBacklogCoalescesAfterInFlightFrame() throws {
+        let liveTransport = RecognitionTransport()
+        let asr = BailianASR(workQueue: workQueue, transportFactory: { _ in liveTransport })
+        asr.start(key: "sk-isolated-test", endpoint: ASRConfiguration.defaultEndpoint, model: ASRConfiguration.model)
+        settle()
+        try liveTransport.event("task-started")
+        settle()
+        liveTransport.deferSend = true
+        let first = Data(repeating: 0x11, count: 3200)
+        let second = Data(repeating: 0x22, count: 2000)
+        let third = Data(repeating: 0x33, count: 2000)
+        asr.append(first)
+        settle()
+        XCTAssertEqual(liveTransport.sentEvents, ["run-task", "audio:3200"])
+        asr.append(second)
+        asr.append(third)
+        settle()
+        XCTAssertEqual(liveTransport.sentEvents, ["run-task", "audio:3200"])
+        liveTransport.deferSend = false
+        liveTransport.flushNextSend()
+        settle()
+        XCTAssertEqual(liveTransport.sentEvents, ["run-task", "audio:3200", "audio:4000"])
+        XCTAssertEqual(liveTransport.sentAudioChunks.reduce(Data(), +), first + second + third)
+    }
     func testAppendQueuesAndDrainsAllAudioBeforeFinishTaskIsSent() throws {
         let queuedTransport = RecognitionTransport()
         queuedTransport.deferSend = true
-        let asr = BailianASR(transportFactory: { _ in queuedTransport })
+        let asr = BailianASR(workQueue: workQueue, transportFactory: { _ in queuedTransport })
         var finalTranscript: String?
         asr.onFinal = { text, _ in finalTranscript = text }
         asr.start(key: "sk-isolated-test", endpoint: ASRConfiguration.defaultEndpoint, model: ASRConfiguration.model)
+        settle()
         // Queue 4,000 bytes (> 3,200 chunk size) before run-task finishes and before task-started arrives.
         let pcm1 = Data(repeating: 0x11, count: 2000)
         let pcm2 = Data(repeating: 0x22, count: 2000)
         asr.append(pcm1)
         asr.append(pcm2)
         asr.end()
+        settle()
         XCTAssertEqual(queuedTransport.sentEvents, ["run-task"])
         queuedTransport.flushNextSend() // Finish run-task send; still waiting for task-started.
+        settle()
         XCTAssertEqual(queuedTransport.sentEvents, ["run-task"])
         try queuedTransport.event("task-started")
-        // First 3,200-byte chunk is sent immediately upon task-started; finish-task must wait.
-        XCTAssertEqual(queuedTransport.sentEvents, ["run-task", "audio:3200"])
+        settle()
+        // Backlog is coalesced into one compliant 500ms-bound frame; finish-task must wait.
+        XCTAssertEqual(queuedTransport.sentEvents, ["run-task", "audio:4000"])
         queuedTransport.flushNextSend()
-        // Remaining 800-byte chunk is sent next; finish-task still not sent until audio finishes.
-        XCTAssertEqual(queuedTransport.sentEvents, ["run-task", "audio:3200", "audio:800"])
-        queuedTransport.flushNextSend()
+        settle()
         // Now that the audio queue is drained, finish-task is sent.
-        XCTAssertEqual(queuedTransport.sentEvents, ["run-task", "audio:3200", "audio:800", "finish-task"])
+        XCTAssertEqual(queuedTransport.sentEvents, ["run-task", "audio:4000", "finish-task"])
         XCTAssertEqual(queuedTransport.sentAudioChunks.reduce(Data(), +), pcm1 + pcm2)
         queuedTransport.flushNextSend()
+        settle()
         try queuedTransport.sentence(1, "完整排队上传。", ended: true)
+        settle()
         try queuedTransport.event("task-finished")
+        settle()
         XCTAssertEqual(finalTranscript, "完整排队上传。")
     }
+    func testAudioPipelineStaysOffMainThreadAndCallbacksReturnToMain() throws {
+        XCTAssertFalse(transport.resumeOnMainThread.isEmpty)
+        XCTAssertFalse(transport.sendOnMainThread.isEmpty)
+        XCTAssertFalse(transport.receiveOnMainThread.isEmpty)
+        XCTAssertFalse(transport.resumeOnMainThread.contains(true))
+        XCTAssertFalse(transport.sendOnMainThread.contains(true))
+        XCTAssertFalse(transport.receiveOnMainThread.contains(true))
+        var callbackOnMain: [Bool] = []
+        recognizer.onPreview = { _ in callbackOnMain.append(Thread.isMainThread) }
+        recognizer.onConfirmed = { _ in callbackOnMain.append(Thread.isMainThread) }
+        recognizer.onFinal = { _, _ in callbackOnMain.append(Thread.isMainThread) }
+        try sentence(1, "实时预览", ended: false)
+        try sentence(1, "实时预览完成。", ended: true)
+        try finish()
+        XCTAssertEqual(callbackOnMain.count, 4)
+        XCTAssertTrue(callbackOnMain.allSatisfy { $0 })
+    }
     func testTaskFinishedRejectsDiscontiguousSentenceGap() throws {
-        try transport.sentence(1, "第一句。", ended: true)
-        try transport.sentence(3, "第三句。", ended: true)
+        try sentence(1, "第一句。", ended: true)
+        try sentence(3, "第三句。", ended: true)
         XCTAssertEqual(confirmed, ["第一句。"])
         try finish()
         XCTAssertEqual(finals, [])
@@ -232,14 +395,19 @@ final class ASRStreamingTests: XCTestCase {
 
         // Also reject when sentence_id=1 is missing (e.g. only sentence_id=2 arrived).
         let secondTransport = RecognitionTransport()
-        let secondASR = BailianASR(transportFactory: { _ in secondTransport })
+        let secondASR = BailianASR(workQueue: workQueue, transportFactory: { _ in secondTransport })
         var secondErrors: [String] = []
         secondASR.onError = { secondErrors.append($0) }
         secondASR.start(key: "sk-isolated-test", endpoint: ASRConfiguration.defaultEndpoint, model: ASRConfiguration.model)
+        settle()
         try secondTransport.event("task-started")
+        settle()
         try secondTransport.sentence(2, "缺了第一句。", ended: true)
+        settle()
         secondASR.end()
+        settle()
         try secondTransport.event("task-finished")
+        settle()
         XCTAssertEqual(secondErrors.count, 1)
         XCTAssertEqual(secondASR.failureCode, "asr_early")
         XCTAssertNil(secondASR.onError)
@@ -249,8 +417,9 @@ final class ASRStreamingTests: XCTestCase {
 
     private func makeRecognizer(vocabulary: [String: Int]) -> (RecognitionTransport, BailianASR) {
         let transport = RecognitionTransport()
-        let asr = BailianASR(transportFactory: { _ in transport })
+        let asr = BailianASR(workQueue: workQueue, transportFactory: { _ in transport })
         asr.start(key: "sk-isolated-test", endpoint: ASRConfiguration.defaultEndpoint, model: ASRConfiguration.model, vocabulary: vocabulary)
+        settle()
         return (transport, asr)
     }
 
@@ -279,7 +448,9 @@ final class ASRStreamingTests: XCTestCase {
         asr.onVocabularyRejected = { rejected += 1 }
         let firstTask = other.taskID
         asr.append(Data(repeating: 1, count: 3200))
+        settle()
         try other.serviceFailure("InvalidParameter")
+        settle()
         XCTAssertTrue(errors.isEmpty, "词库被拒时不应直接报错")
         XCTAssertEqual(other.runTasks.count, 2)
         XCTAssertNotEqual(other.taskID, firstTask)
@@ -287,13 +458,18 @@ final class ASRStreamingTests: XCTestCase {
         XCTAssertFalse(other.sentEvents.contains { $0.hasPrefix("audio:") }, "开始前不上传音频")
         // 旧任务迟到的事件被忽略。
         try other.event("task-started", task: firstTask)
+        settle()
         XCTAssertEqual(rejected, 0)
         try other.event("task-started")
+        settle()
         XCTAssertEqual(rejected, 1)
         XCTAssertEqual(other.sentAudioChunks.first?.count, 3200, "排队的音频在重试后完整上传")
         try other.sentence(1, "VoxChord。", ended: true)
+        settle()
         asr.end()
+        settle()
         try other.event("task-finished")
+        settle()
         XCTAssertEqual(finals, ["VoxChord。"])
         XCTAssertTrue(errors.isEmpty)
     }
@@ -303,7 +479,9 @@ final class ASRStreamingTests: XCTestCase {
         var errors: [String] = []
         asr.onError = { errors.append($0) }
         try other.serviceFailure("InvalidParameter")
+        settle()
         try other.serviceFailure("InvalidParameter")
+        settle()
         XCTAssertEqual(other.runTasks.count, 2)
         XCTAssertEqual(errors.count, 1)
     }
@@ -313,6 +491,7 @@ final class ASRStreamingTests: XCTestCase {
         var errors: [String] = []
         asr.onError = { errors.append($0) }
         try other.serviceFailure("InvalidApiKey")
+        settle()
         XCTAssertEqual(other.runTasks.count, 1)
         XCTAssertEqual(errors.count, 1)
     }
@@ -322,7 +501,9 @@ final class ASRStreamingTests: XCTestCase {
         var errors: [String] = []
         asr.onError = { errors.append($0) }
         try other.event("task-started")
+        settle()
         try other.serviceFailure("InternalError")
+        settle()
         XCTAssertEqual(other.runTasks.count, 1)
         XCTAssertEqual(errors.count, 1)
     }
@@ -416,12 +597,15 @@ final class ASRStreamingTests: XCTestCase {
         }
 
         let failing = FailingAudioTransport()
-        let asr = BailianASR(transportFactory: { _ in failing })
+        let asr = BailianASR(workQueue: workQueue, transportFactory: { _ in failing })
         var receivedErrors: [String] = []
         asr.onError = { receivedErrors.append($0) }
         asr.start(key: "sk-isolated-test", endpoint: ASRConfiguration.defaultEndpoint, model: ASRConfiguration.model)
+        settle()
         asr.append(Data(repeating: 0x01, count: 3200))
+        settle()
         try failing.emitTaskStarted()
+        settle()
         XCTAssertEqual(receivedErrors.count, 1)
         XCTAssertEqual(asr.failureCode, "asr_upload")
     }

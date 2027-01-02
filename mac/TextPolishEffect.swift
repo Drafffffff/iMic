@@ -193,7 +193,7 @@ final class TextPolishEffect: @unchecked Sendable {
     private var matchedVisibleUnits: Double = 0
     private var releaseEndpoint: CGPoint?
     private var validationTarget: Target?
-    private var delivery: (() -> Void)?
+    private var terminal = false
     private var allowed: (() -> Bool)?
     private var interrupted: (() -> Void)?
     private var deadline: DispatchWorkItem?
@@ -205,7 +205,7 @@ final class TextPolishEffect: @unchecked Sendable {
 
     func beginSession() { cancel(); lifecycle = PolishEffectLifecycle() }
 
-    func prepare(pid: pid_t, element: AXUIElement?, text: String,
+    func prepare(pid: pid_t, element: AXUIElement?, text: String, isTerminal: Bool = false,
                  allowed: @escaping () -> Bool, interrupted: @escaping () -> Void) {
         precondition(Thread.isMainThread)
         cancel()
@@ -213,16 +213,13 @@ final class TextPolishEffect: @unchecked Sendable {
         lifecycle.beginPreparation()
         targetPID = pid
         originalText = text
-        Self.snapshotScreens()
+        terminal = isTerminal
         self.allowed = allowed
         self.interrupted = interrupted
         guard Self.enabled, !text.isEmpty, allowed() else {
             IMicLog.write("mac.effect", "skipped reason=ineligible enabled=\(Self.enabled) chars=\(text.count)")
             lifecycle.skipVisual(); return
         }
-        // AX range geometry needs no screen recording; OCR is only a fallback tier.
-        let canCapture: Bool
-        if #available(macOS 14.0, *) { canCapture = CGPreflightScreenCaptureAccess() } else { canCapture = false }
         let token = EffectCancellation()
         cancellation = token
         let version = generation
@@ -236,6 +233,15 @@ final class TextPolishEffect: @unchecked Sendable {
             self?.userTookOver()
         }
         guard eventMonitor != nil else { lifecycle.skipVisual(); token.cancel(); return }
+        // Terminal AX geometry undercounts wide cells. Keep takeover monitoring,
+        // but skip both capture and the later post-write layout probes.
+        if terminal && TypedTextSafety.containsWideCharacters(text) {
+            skipVisual(reason: "terminal_wide_text")
+            return
+        }
+        Self.snapshotScreens()
+        let canCapture: Bool
+        if #available(macOS 14.0, *) { canCapture = CGPreflightScreenCaptureAccess() } else { canCapture = false }
         queue.async { [weak self] in
             guard let self, !token.cancelled,
                   let target = Self.locate(pid: pid, element: element, expected: text, token: token) else {
@@ -295,7 +301,7 @@ final class TextPolishEffect: @unchecked Sendable {
                         let light = Self.averageLuminance(image).map { $0 > 0.5 }
                         let rectangles = Self.recognize(image, field: target.field, expected: text, token: token,
                                                         allowClipped: target.singleLine, fieldScoped: target.element != nil)
-                        let unchanged = Self.valid(target)
+                        let unchanged = !token.cancelled && Self.valid(target)
                         let result = unchanged && !token.cancelled ? rectangles.rectangles : []
                         IMicLog.write("mac.effect", "ocr lines=\(result.count) ms=\(Int((ProcessInfo.processInfo.systemUptime-start)*1000))")
                         if result.isEmpty, unchanged, !token.cancelled { estimate(light); return }
@@ -310,22 +316,20 @@ final class TextPolishEffect: @unchecked Sendable {
         }
     }
 
-    /// Result selection is independent of OCR/intro. A fast result joins the
-    /// intro already in flight; a slow one releases the held loading state.
-    func deliverAfterSweep(_ completion: @escaping () -> Void) {
+    /// The result owns the handoff. A late locator must never install a new
+    /// panel, while a visible intro can hand its existing panel to loading now.
+    func deliverAfterSweep(_ completion: () -> Void) {
         precondition(Thread.isMainThread)
-        guard lifecycle.selectResult() else { return }
-        delivery = completion
-        if lifecycle.phase == .locating {
-            let version = generation
-            let work = DispatchWorkItem { [weak self] in
-                guard let self, self.generation == version, self.lifecycle.phase == .locating else { return }
-                self.skipVisual(reason: "location_deadline")
-            }
-            deadline = work
-            DispatchQueue.main.asyncAfter(deadline: .now() + 1.2, execute: work)
-        }
-        beginDeliveryIfReady()
+        let previous = lifecycle.phase
+        guard lifecycle.beginWriting() else { return }
+        deadline?.cancel(); deadline = nil
+        animationEnd?.cancel(); animationEnd = nil
+        if previous == .locating { cancellation?.cancel() }
+        if previous == .sweeping { sweepView?.hold() }
+        IMicLog.write("mac.effect", "writing overlay=\(panel != nil)")
+        sweepView?.beginLoading()
+        writingRows = regions; writingField = validationTarget?.field
+        completion()
     }
 
     func cancel() {
@@ -343,7 +347,7 @@ final class TextPolishEffect: @unchecked Sendable {
         writingRows = []; writingField = nil; stability = FieldFollow.Stability()
         trackingSamples = 0; geometryRevision = 0; lastProbeRevision = -1; slowSamples = 0; queryTotal = 0; queryMaximum = 0
         settlementEpoch += 1
-        delivery = nil; allowed = nil; interrupted = nil; targetPID = nil
+        allowed = nil; interrupted = nil; targetPID = nil
     }
 
     private func removeMonitors() {
@@ -368,7 +372,6 @@ final class TextPolishEffect: @unchecked Sendable {
         regions = []; paragraphHint = nil
         lifecycle.skipVisual()
         IMicLog.write("mac.effect", "skipped reason=\(reason)")
-        beginDeliveryIfReady()
     }
 
     private func prepared(_ rectangles: [CGRect], generation version: Int, target: Target? = nil, visibleUnits: Double = 0,
@@ -460,14 +463,13 @@ final class TextPolishEffect: @unchecked Sendable {
         trackGeometry(generation: generation)
         let reduced = NSWorkspace.shared.accessibilityDisplayShouldReduceMotion
         let duration = reduced ? 0.12 : SweepLineLayout.duration(lineCount: regions.count)
-        IMicLog.write("mac.effect", "sweep lines=\(regions.count) paragraphs=\((paragraphHint ?? SweepLineLayout.paragraphEnds(regions)).count) source=\(paragraphHint == nil ? "gaps" : "text") palette=\((lightBackground ?? Self.systemAppearanceIsLight) ? "light" : "dark")\(lightBackground == nil ? "(system)" : "") reduced=\(reduced) ms=\(Int(duration*1000)) resultReady=\(lifecycle.hasResult) \(Self.geometry(regions, endpoint: nil))")
+        IMicLog.write("mac.effect", "sweep lines=\(regions.count) paragraphs=\((paragraphHint ?? SweepLineLayout.paragraphEnds(regions)).count) source=\(paragraphHint == nil ? "gaps" : "text") palette=\((lightBackground ?? Self.systemAppearanceIsLight) ? "light" : "dark")\(lightBackground == nil ? "(system)" : "") reduced=\(reduced) ms=\(Int(duration*1000)) \(Self.geometry(regions, endpoint: nil))")
         let version = generation
         let work = DispatchWorkItem { [weak self] in
             guard let self, self.generation == version, self.lifecycle.phase == .sweeping else { return }
             self.lifecycle.sweepFinished()
             self.sweepView?.hold()
-            IMicLog.write("mac.effect", "holding resultReady=\(self.lifecycle.hasResult)")
-            self.beginDeliveryIfReady()
+            IMicLog.write("mac.effect", "holding")
         }
         animationEnd = work
         DispatchQueue.main.asyncAfter(deadline: .now()+duration, execute: work)
@@ -536,24 +538,13 @@ final class TextPolishEffect: @unchecked Sendable {
         .init(windowID: target.windowID, window: target.window, element: target.elementFrame, visible: target.field)
     }
 
-    private func beginDeliveryIfReady() {
-        guard let callback = delivery, lifecycle.beginWriting() else { return }
-        deadline?.cancel(); deadline = nil
-        delivery = nil
-        IMicLog.write("mac.effect", "writing overlay=\(panel != nil)")
-        // Rails belong to the pre-polish text: they turn into shimmering skeleton
-        // placeholders until the new layout is known.
-        sweepView?.beginLoading()
-        writingRows = regions; writingField = validationTarget?.field
-        callback()
-    }
-
     /// Called AFTER completeSession has resolved its input retries. Keep the
     /// loading layer through the handoff; an event-post return isn't a paint ACK.
     func finishDelivery(succeeded: Bool, finalText: String, verified: Bool) {
         precondition(Thread.isMainThread)
         guard lifecycle.phase == .writing else { return }
-        guard succeeded, panel != nil, let pid = targetPID,
+        guard succeeded, panel != nil, !(terminal && TypedTextSafety.containsWideCharacters(finalText)),
+              let pid = targetPID,
               NSWorkspace.shared.frontmostApplication?.processIdentifier == pid else { finishVisual(); return }
         Self.snapshotScreens()
         guard let target = validationTarget, let token = cancellation else { reveal(source: "no_target", burst: false); return }
@@ -767,7 +758,7 @@ final class TextPolishEffect: @unchecked Sendable {
         writingRows = []; writingField = nil; stability = FieldFollow.Stability()
         trackingSamples = 0; geometryRevision = 0; lastProbeRevision = -1; slowSamples = 0; queryTotal = 0; queryMaximum = 0
         settlementEpoch += 1
-        delivery = nil; allowed = nil; interrupted = nil
+        allowed = nil; interrupted = nil
         lifecycle.finish()
         onVisualFinished?()
     }
@@ -784,14 +775,6 @@ final class TextPolishEffect: @unchecked Sendable {
     /// text-marker API (Chrome, Safari, Electron), whose AXBoundsForRange is
     /// often an empty rectangle.
     private static func textLayout(target: Target, text: String) -> TextLayout? {
-        // Terminal AX boxes are half as wide as wide (CJK) text really is; OCR
-        // reads what is actually drawn.
-        if TypedTextSafety.containsWideCharacters(text),
-           TypedTextSafety.isTerminal(bundleIdentifier: NSRunningApplication(processIdentifier: target.pid)?.bundleIdentifier,
-                                      labels: []) {
-            IMicLog.write("mac.effect", "locate editor_geometry=off cause=terminal_wide_text")
-            return nil
-        }
         if let layout = rangeLayout(target: target, text: text) { return layout }
         guard let element = target.element, let field = visibleField(element, window: target.window),
               let marker = TextMarkerGeometry.layout(element: element, text: text, field: field,
@@ -1117,6 +1100,7 @@ final class TextPolishEffect: @unchecked Sendable {
         guard !token.cancelled else { return RecognizedRegions() }
         let request = makeOCRRequest(imageHeight: image.height)
         do { try VNImageRequestHandler(cgImage: image).perform([request]) } catch { return RecognizedRegions() }
+        guard !token.cancelled else { return RecognizedRegions() }
         let observations = (request.results ?? []).sorted {
             abs($0.boundingBox.midY-$1.boundingBox.midY) > 0.015 ? $0.boundingBox.midY > $1.boundingBox.midY : $0.boundingBox.minX < $1.boundingBox.minX
         }

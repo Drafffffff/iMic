@@ -121,6 +121,17 @@ final class InputRangeTests: XCTestCase {
         }
     }
 
+    func testRexRenderedOffsetsNeverGateStreamingOnRangeConfirmation() {
+        for canObserve in [false, true] {
+            XCTAssertEqual(InputTarget.initialMode(bundleIdentifier: "com.superlogical.rex",
+                                                   canObserveRange: canObserve), .keyboard)
+        }
+        XCTAssertEqual(InputTarget.initialMode(bundleIdentifier: "com.superlogical.rex", webArea: true,
+                                               canObserveRange: true), .finalOnly)
+        XCTAssertEqual(InputTarget.initialMode(bundleIdentifier: "com.superlogical.rex.other",
+                                               canObserveRange: true), .verifiedRange)
+    }
+
     func testOttyPresentationRangesDoNotEnableAXRevision() {
         XCTAssertEqual(InputTarget.initialMode(bundleIdentifier: "io.appmakes.otty",
                                                canObserveRange: true), .keyboard)

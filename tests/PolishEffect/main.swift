@@ -198,7 +198,6 @@ final class PolishEffectTests: XCTestCase {
         XCTAssertTrue(effect.visualPrepared())
         effect.sweepFinished()
         XCTAssertTrue(effect.blocksGestures)
-        XCTAssertTrue(effect.selectResult())
         XCTAssertTrue(effect.beginWriting())
         XCTAssertTrue(effect.blocksGestures)
         XCTAssertTrue(effect.beginRelease())
@@ -281,30 +280,47 @@ final class PolishEffectTests: XCTestCase {
         XCTAssertTrue(flow.visualPrepared())
         flow.sweepFinished()
         XCTAssertEqual(flow.phase, .holding)
-        XCTAssertFalse(flow.beginWriting())
-        XCTAssertTrue(flow.selectResult())
         XCTAssertTrue(flow.beginWriting())
         XCTAssertEqual(flow.phase, .writing)
     }
-    func testFastResultStillWaitsForIntroAndWritesOnlyOnce() {
+    func testFastResultWritesImmediatelyAndLateOCRCannotStartSweep() {
         var flow = PolishEffectLifecycle()
         flow.beginPreparation()
-        XCTAssertTrue(flow.selectResult())
-        XCTAssertFalse(flow.beginWriting())
-        XCTAssertTrue(flow.visualPrepared())
-        XCTAssertFalse(flow.beginWriting())
-        flow.sweepFinished()
         XCTAssertTrue(flow.beginWriting())
+        XCTAssertFalse(flow.visualPrepared())
+        flow.skipVisual()
+        flow.sweepFinished()
+        XCTAssertEqual(flow.phase, .writing)
         XCTAssertFalse(flow.beginWriting())
-        XCTAssertFalse(flow.selectResult())
+    }
+    func testTerminalWideTextSkipsBothVisualPassesAndWritesOnce() {
+        let effect = TextPolishEffect()
+        var commits = 0, finishes = 0
+        effect.onVisualFinished = { finishes += 1 }
+        effect.prepare(pid: getpid(), element: nil, text: "Rex 中文", isTerminal: true,
+                       allowed: { true }, interrupted: { XCTFail("No takeover") })
+        XCTAssertEqual(effect.phase, .skipped)
+        effect.deliverAfterSweep {
+            commits += 1
+            XCTAssertEqual(effect.phase, .writing)
+            effect.deliverAfterSweep { XCTFail("Reentrant write") }
+            effect.finishDelivery(succeeded: true, finalText: "润色完成", verified: false)
+        }
+        effect.deliverAfterSweep { XCTFail("Duplicate write") }
+        XCTAssertEqual(commits, 1)
+        XCTAssertEqual(finishes, 1)
+        XCTAssertEqual(effect.phase, .finished)
+        XCTAssertFalse(effect.didShowSweep)
+        XCTAssertFalse(effect.blocksGestures)
     }
     func testResultArrivingMidSweepDoesNotRemoveOverlay() {
         var flow = PolishEffectLifecycle()
         flow.beginPreparation(); XCTAssertTrue(flow.visualPrepared())
-        XCTAssertTrue(flow.selectResult())
         XCTAssertEqual(flow.phase, .sweeping)
         XCTAssertFalse(flow.beginRelease())
-        flow.sweepFinished(); XCTAssertTrue(flow.beginWriting())
+        XCTAssertTrue(flow.beginWriting())
+        flow.sweepFinished()
+        XCTAssertEqual(flow.phase, .writing)
         XCTAssertTrue(flow.beginRelease())
         XCTAssertFalse(flow.beginRelease())
         XCTAssertFalse(flow.beginWriting())
@@ -312,30 +328,28 @@ final class PolishEffectTests: XCTestCase {
     func testMissingGeometryDoesNotBlockFinalResult() {
         var flow = PolishEffectLifecycle()
         flow.beginPreparation(); flow.skipVisual()
-        XCTAssertTrue(flow.selectResult())
         XCTAssertTrue(flow.beginWriting())
     }
     func testCancelledIntroCannotResumeFromLateOCRorResult() {
         var flow = PolishEffectLifecycle()
         flow.beginPreparation(); flow.cancel()
         XCTAssertFalse(flow.visualPrepared())
-        XCTAssertFalse(flow.selectResult())
         flow.sweepFinished(); flow.skipVisual()
         XCTAssertFalse(flow.beginWriting())
     }
     func testFailedWriteCanFinishWithoutSuccessRelease() {
         var flow = PolishEffectLifecycle()
-        flow.skipVisual(); XCTAssertTrue(flow.selectResult())
+        flow.skipVisual()
         XCTAssertTrue(flow.beginWriting()); flow.finish()
         XCTAssertFalse(flow.beginRelease())
-        XCTAssertFalse(flow.selectResult())
+        XCTAssertFalse(flow.beginWriting())
     }
     func testNewPreparationDoesNotInheritPreviousResult() {
         var flow = PolishEffectLifecycle()
-        XCTAssertTrue(flow.selectResult()); XCTAssertTrue(flow.beginWriting())
+        XCTAssertTrue(flow.beginWriting())
         flow.finish(); flow.beginPreparation()
-        XCTAssertFalse(flow.hasResult)
         XCTAssertEqual(flow.phase, .locating)
+        XCTAssertTrue(flow.visualPrepared())
     }
     func testOCRFragmentsMergeIntoRowsInReadingOrder() {
         let firstLeft = CGRect(x: 20, y: 100, width: 80, height: 18)
