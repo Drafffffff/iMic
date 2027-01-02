@@ -130,7 +130,7 @@ let oldPhoneToken = Data(repeating: 0x11, count: 32)
 try! app.store.trust(deviceID: oldPhoneID, name: "Old iPhone", token: oldPhoneToken)
 app.window.orderOut(nil)
 DockPresence.shared?.update()
-check(application.activationPolicy() == .accessory && !app.window.isVisible,
+check(registeredPolicy() == .accessory && !app.window.isVisible,
       "starts hidden in menu bar (.accessory) with existing paired device")
 check(app.window.collectionBehavior.contains(.moveToActiveSpace),
       "main window moves to the active Space when surfaced")
@@ -152,7 +152,7 @@ let newPhone = PairingFixturePhone(port: port, name: "New iPhone")
 let pairReply = newPhone.sendHello(hasToken: false)
 check(pairReply.status == "pair_required", "server replies pair_required to new phone")
 wait(until: { app.window.isVisible && !app.pairPanel.isHidden })
-check(application.activationPolicy() == .regular,
+check(registeredPolicy() == .regular,
       "automatic pairing popup promotes menu-bar app to regular Dock presence")
 check(!app.pairPanel.isHidden && app.stageStack.isHidden && !app.pairCollapseButton.isHidden,
       "pairing code card replaces retained transcript stage")

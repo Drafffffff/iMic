@@ -20,7 +20,7 @@ xcrun swiftc -D DEBUG -swift-version 5 -framework AppKit -framework AVFoundation
   -F "$ROOT/build/vendor/Sparkle" -framework Sparkle \
   -Xlinker -rpath -Xlinker "$ROOT/build/vendor/Sparkle" \
   -framework ApplicationServices -framework Vision -framework ScreenCaptureKit -framework ServiceManagement \
-  "${SOURCES[@]}" "$ROOT/tests/PairingPopup/main.swift" -o "$WORK/pairing-popup-tests"
+  "${SOURCES[@]}" "$ROOT/tests/DockPresence/RegisteredPolicy.swift" "$ROOT/tests/PairingPopup/main.swift" -o "$WORK/pairing-popup-tests"
 for language in en zh-Hans; do
   "$WORK/pairing-popup-tests" --ui-preview=settings-external-key -AppleLanguages "($language)" "$@"
 done

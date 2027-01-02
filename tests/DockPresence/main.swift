@@ -40,30 +40,30 @@ check(DockPresence.wanted([main, panel, borderless]) == .accessory, "panels and 
 panel.orderOut(nil); borderless.orderOut(nil)
 
 DockPresence.shared = DockPresence(app: app)
-check(app.activationPolicy() == .accessory, "starts without Dock icon")
+check(registeredPolicy() == .accessory, "starts without Dock icon")
 
 DockPresence.willShowWindow()
 main.makeKeyAndOrderFront(nil)
 app.activate(ignoringOtherApps: true)
 settle()
-check(app.activationPolicy() == .regular, "opening the main window shows the Dock icon")
+check(registeredPolicy() == .regular, "opening the main window shows the Dock icon")
 
 history.makeKeyAndOrderFront(nil); settle()
 main.close(); settle()
-check(app.activationPolicy() == .regular, "another window still open keeps the Dock icon")
+check(registeredPolicy() == .regular, "another window still open keeps the Dock icon")
 
 history.miniaturize(nil); settle()
 check(history.isMiniaturized, "history window minimized")
-check(app.activationPolicy() == .regular, "a minimized window keeps the Dock icon")
+check(registeredPolicy() == .regular, "a minimized window keeps the Dock icon")
 history.deminiaturize(nil); settle()
 
 history.close(); settle()
-check(app.activationPolicy() == .accessory, "closing the last window hides the Dock icon")
+check(registeredPolicy() == .accessory, "closing the last window hides the Dock icon")
 
 main.makeKeyAndOrderFront(nil); settle()
-check(app.activationPolicy() == .regular, "a window shown without the hint still brings the Dock icon")
+check(registeredPolicy() == .regular, "a window shown without the hint still brings the Dock icon")
 main.orderOut(nil); DockPresence.shared?.update(); settle()
-check(app.activationPolicy() == .accessory, "hiding the window from the menu bar hides the Dock icon")
+check(registeredPolicy() == .accessory, "hiding the window from the menu bar hides the Dock icon")
 
 print(failures == 0 ? "dock presence: all passed" : "dock presence: \(failures) failed")
 exit(failures == 0 ? 0 : 1)
