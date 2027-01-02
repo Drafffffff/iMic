@@ -181,37 +181,36 @@ docs/            协议与架构说明
 
 ## 开发验证
 
-```bash
-# 协议单元测试
-DEVELOPER_DIR=/Applications/Xcode.app/Contents/Developer swift test
+日常 Mac 改动运行 `./scripts/test-core.sh`。它先校验中英文资源，再并行执行语音引擎、润色特效、Mac 构建和其余逻辑测试。每项只执行一次，输出各项耗时和总耗时。构建保存在 `build/mac.noindex/`。
 
-# 前后台恢复：生产 TCP 两端，正常复用、55 秒静默断链、令牌认证与退避跳过（本机回环，无云端/录音）
+该入口包含 CI 的四项检查（`swift test`、本地化、网站、Updater），也可以单独运行其中一项排查问题。
+
+```bash
+DEVELOPER_DIR=/Applications/Xcode.app/Contents/Developer swift test
+./scripts/test-l10n.sh
+python3 tools/check-site.py
+python3 -m unittest discover -s tests/Updater
+./scripts/test-voice-engine.sh  # 音源互斥、焦点路由、失焦接管、浮层几何和交付
+./scripts/test-input.sh         # 输入范围、清空保护、终端与 Unicode
+./scripts/test-asr.sh           # 流式识别、乱序、修订与取消
+./scripts/test-polish.sh        # 润色来源、地址和错误回退
+./scripts/test-polish-effect.sh # 扫光定位与迟到响应隔离
+./scripts/test-text-history.sh  # 历史读写、损坏行、搜索与删除
+./scripts/build-mac.sh
+```
+
+### 按需联调和预览
+
+链路、设备与真实识别按改动范围单独验证。iOS 的 `iMicUITests` 仅保留 `DemoCaptureUITests`，供 `scripts/site-demo*.sh` 采集演示。
+
+```bash
+# 前后台恢复与发现器生命周期（本机回环）
 ./scripts/test-ios-reconnect.sh --long-background
-# 前后台生命周期：旧发现器、断线交接期间回到前台、退避重建静默发现器等时序（本机回环）
 ./scripts/test-ios-foreground-lifecycle.sh
 
-# Mac 文本历史：本地 JSONL 读写、权限、损坏行容错、搜索、删除与清空（不联网）
-./scripts/test-text-history.sh
-
-# ASR 临时/确认句子、乱序补齐、修订、取消与会话隔离（不联网）
-./scripts/test-asr.sh
-
-# 弹射文字布局、箭矢动力学、居中快门与真实 Metal 曝光成像（不联网，需 Metal GPU）
-./scripts/test-receiver-flight.sh
-
-# 目标输入范围、终端换行、Unicode 坐标与原稿保护（不发送按键）
-./scripts/test-input.sh
-
-# 润色来源、凭据隔离、地址安全和错误回退
-./scripts/test-polish.sh
-
-# 扫光匹配、原稿排除、最终结果与迟到响应隔离
-./scripts/test-polish-effect.sh
 # 独立测试窗口：真实本机 OCR + 扫光，模拟润色成功/回退（不调用云端）
 ./scripts/test-polish-effect.sh --visual
 ./scripts/test-polish-effect.sh --visual --fallback
-# 真实应用中的扫光定位（Chrome、Safari、TextEdit、Zed、Cursor、终端；接管前台约 10 分钟）
-./scripts/test-polish-apps.sh
 
 # Mac 端无界面 + 真实 ASR 的端到端测试（使用 Mac 默认音频）
 ./scripts/test-link.sh
@@ -237,8 +236,6 @@ xcrun simctl launch --terminate-running-process booted art.malette.imic.app \
 默认输出到 `build/release/`：Mac 通用版 DMG、未签名 iOS IPA 与 SHA-256 清单。脚本从 `VERSION` 读取版本，在隔离目录构建，不替换本机已安装的应用，不使用个人设备签名产物。两端源码版本号须与 `VERSION` 保持一致。
 
 仅打包 iOS：`./scripts/package-ios.sh`。仅构建通用 Mac：`IMIC_ARCH=universal ./scripts/build-mac.sh`；开发用默认构建仍保留本机架构与本地签名行为。
-
-清空输入回归：`./scripts/test-input.sh` 检查选区与接管规则；`./scripts/test-clear-input.sh` 临时打开本测试自己的文本框，跨进程验证正常清空、编辑器忽略 AXValue 时的后备清空、只读字段拒绝。测试结束关闭临时窗口并返回原应用，不操作用户文档。
 
 ## 蓝牙兜底
 

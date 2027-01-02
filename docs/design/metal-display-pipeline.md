@@ -51,24 +51,13 @@
 
 ## 验证入口
 
+在已安装 Debug 包的模拟器中，分别检查待机、手势触摸、弹射和结果页面。待机诊断会自动执行保持、渐隐与恢复检查。
+
 ```bash
-./scripts/test-phosphor.sh
-./scripts/test-receiver-flight.sh
-
-IMIC_SIM_NAME=<simulator-uuid> \
-IMIC_SIM_APP=<Debug-iphonesimulator/iMic.app> \
-./scripts/test-ios-standby.sh
-
-cd ios
-xcodegen generate
-DEVELOPER_DIR=/Applications/Xcode.app/Contents/Developer \
-xcodebuild -project iMic.xcodeproj -scheme iMic -configuration Debug \
-  -destination 'platform=iOS Simulator,id=<simulator-uuid>' \
-  CODE_SIGNING_ALLOWED=NO test
+xcrun simctl launch --terminate-running-process booted art.malette.imic.app --ui-preview=idle --debug-standby-check
+xcrun simctl launch --terminate-running-process booted art.malette.imic.app --ui-preview=flight --debug-flight-count=120
+xcrun simctl launch --terminate-running-process booted art.malette.imic.app --ui-preview=result
 ```
-
-`tests/Phosphor` 直接编译生产 Metal shader，验证 xyz/投影、Swift/Metal 内存布局、HDR MRT、残影衰减与重置、模糊光晕、清晰模式色彩、CRT 可测调制、按压弹簧连续性。`tests/iOSUI` 检查三档模式切换、原生录音触摸穿透、结果入口和设备页往返。UI 预览没有麦克风采样，录音释放后的丢弃提示用于确认触摸路径；结果页另用 result 预览验证。
-
 
 ## 本轮验证记录
 
