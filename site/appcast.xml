@@ -2,6 +2,28 @@
 <rss xmlns:sparkle="http://www.andymatuschak.org/xml-namespaces/sparkle" version="2.0">
   <channel>
     <item>
+      <title>VoxChord 1.7.7 (27)</title>
+      <pubDate>Sat, 02 Jan 2027 10:24:54 GMT</pubDate>
+      <sparkle:version>27</sparkle:version>
+      <sparkle:shortVersionString>1.7.7</sparkle:shortVersionString>
+      <sparkle:minimumSystemVersion>13.0</sparkle:minimumSystemVersion>
+      <description>&lt;style&gt;:root{color-scheme:light dark;}body{font-family:-apple-system,BlinkMacSystemFont,"SF Pro Text",sans-serif;font-size:13px;line-height:1.6;margin:14px 16px;}h1{font-size:17px;margin:0 0 10px;}h2{font-size:14px;margin:14px 0 6px;}h3{font-size:13px;margin:10px 0 4px;}p{margin:6px 0;}ul{margin:6px 0;padding-left:18px;}li{margin:4px 0;}code{font-family:ui-monospace,SFMono-Regular,Menlo,monospace;font-size:12px;padding:1px 4px;border-radius:4px;background:rgba(128,128,128,.16);}a{color:#ff6a00;text-decoration:none;}&lt;/style&gt;&lt;h1&gt;VoxChord 1.7.7&lt;/h1&gt;
+&lt;h2&gt;主要更新&lt;/h2&gt;
+&lt;h3&gt;有输入框就直接填，失焦后草稿跟着鼠标走&lt;/h3&gt;
+&lt;ul&gt;&lt;li&gt;用 Mac 热键按住或切换录音，或从 iPhone、VoxChord Key 发起录音，文字都会直接填入当前聚焦的输入框。&lt;/li&gt;&lt;li&gt;没有聚焦输入框时，鼠标旁只显示一个小巧的录音指示，开口后最多展开两行文字。说话、转写、润色或填入时如果失焦，浮层会接管完整草稿，旧输入框里已经打出的文字会保留。&lt;/li&gt;&lt;li&gt;润色时就能点选新输入框，定稿后自动填入。草稿就绪后也可以点选输入框，或轻点右 Option 填入当前位置。开启 Mac「按住说话」后，再按住右 Option 就能追加一句。&lt;/li&gt;&lt;/ul&gt;
+&lt;h3&gt;终端填入更快，繁忙时少等一会儿&lt;/h3&gt;
+&lt;ul&gt;&lt;li&gt;Rex 直接使用键盘兼容模式，省去约 1.5 秒的范围确认等待，仍会检查焦点和选区。终端里包含中文等宽字符的文字，润色完成后立即填入，无需等待屏幕文字定位。&lt;/li&gt;&lt;li&gt;云端识别的音频发送移到后台。Mac 繁忙或网络不稳时，积压的音频会合并发送，缩短录音结束后的等待。&lt;/li&gt;&lt;/ul&gt;
+&lt;h3&gt;在设置中管理本机实时预览&lt;/h3&gt;
+&lt;ul&gt;&lt;li&gt;打开 Mac「设置 → 通用」，在实时预览区域查看 Apple 本机语音识别的授权状态，需要时可直接申请权限。&lt;/li&gt;&lt;/ul&gt;
+&lt;h2&gt;下载与安装&lt;/h2&gt;
+&lt;ul&gt;&lt;li&gt;&lt;strong&gt;macOS 13+&lt;/strong&gt; 用户可下载 &lt;code&gt;VoxChord-1.7.7-macOS-universal.dmg&lt;/code&gt;，支持 Apple Silicon 与 Intel，使用 Developer ID 签名并通过 Apple 公证。已安装 VoxChord 的用户可在菜单中检查更新。&lt;/li&gt;&lt;li&gt;&lt;strong&gt;iPhone / iOS 17+&lt;/strong&gt; 用户可从 &lt;a href="https://apps.apple.com/app/id6829771739"&gt;App Store&lt;/a&gt; 下载。本次仅更新 Mac 端，iPhone 无需升级。&lt;/li&gt;&lt;li&gt;&lt;strong&gt;自行签名安装&lt;/strong&gt;时，请使用自己的 Apple ID 或开发团队重新签名未签名真机包 &lt;code&gt;iMic-1.7.7-iOS-unsigned.ipa&lt;/code&gt;。&lt;/li&gt;&lt;li&gt;将两个安装包与 &lt;code&gt;SHA256SUMS.txt&lt;/code&gt; 放在同一目录，执行 &lt;code&gt;shasum -a 256 -c SHA256SUMS.txt&lt;/code&gt; 即可校验。&lt;/li&gt;&lt;li&gt;完整源码对应本次发布的 &lt;code&gt;v1.7.7&lt;/code&gt; 标签。&lt;/li&gt;&lt;/ul&gt;
+&lt;h2&gt;构建&lt;/h2&gt;
+&lt;ul&gt;&lt;li&gt;Mac：1.7.7（27）&lt;/li&gt;&lt;/ul&gt;
+&lt;h2&gt;验证&lt;/h2&gt;
+&lt;ul&gt;&lt;li&gt;核心测试、CI 检查、发布网络单测、iOS 签名保护检查和发布预检全部通过。&lt;/li&gt;&lt;/ul&gt;</description>
+      <enclosure url="https://github.com/Drafffffff/iMic/releases/download/v1.7.7/VoxChord-1.7.7-macOS-universal.dmg" length="5683320" type="application/octet-stream" sparkle:edSignature="35otzlTNTrJVPyZdLIlIUnY9G3AWsMbtXyvAdaQlNhHWfEsvVJuIqObfJQLH6w6n3Tu0dOPgMC1TzaVcQW1rCA==" />
+    </item>
+    <item>
       <title>VoxChord 1.7.6 (26)</title>
       <pubDate>Fri, 01 Jan 2027 04:41:50 GMT</pubDate>
       <sparkle:version>26</sparkle:version>
