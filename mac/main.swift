@@ -224,7 +224,9 @@ final class AppDelegate: NSObject, NSApplicationDelegate, NSWindowDelegate {
     var connectedName: String?
     var pairingRequested = false
     var pendingPairPresentation = false
-    var watchdog: Timer?
+    let watchdog = InputWatchdog()
+    var lastRenderedSources: ThreeSourceSnapshot?
+    var renderedPairedDevices: [PairedDevice]?
     var statusResetWork: DispatchWorkItem?
     var launched = false
     var pendingReopen = false
@@ -332,10 +334,7 @@ final class AppDelegate: NSObject, NSApplicationDelegate, NSWindowDelegate {
         presentLaunchWindows(needsSetup: shouldShowSetupOnLaunch())
         if playgroundMode { showDebugPlayground() }
         macUpdater.start()
-
-        watchdog = Timer.scheduledTimer(withTimeInterval: 0.5, repeats: true) { [weak self] _ in
-            self?.tick()
-        }
+        reconcileWatchdog()
     }
 
     func applicationShouldTerminateAfterLastWindowClosed(_ sender: NSApplication) -> Bool {
@@ -355,7 +354,8 @@ final class AppDelegate: NSObject, NSApplicationDelegate, NSWindowDelegate {
         IMicLog.write("mac.app", "willTerminate")
         removeSleepWakeObservers()
         removeConfigObservers()
-        watchdog?.invalidate()
+        voiceEngineConfigured = false
+        watchdog.stop()
         hotkeyMonitor.stop()
         localMic.stop(flushTail: false)
         stopLocalPreview()
@@ -489,9 +489,6 @@ final class AppDelegate: NSObject, NSApplicationDelegate, NSWindowDelegate {
         emit("PAIR_CODE=\(store.currentCode())")
         emit("MAC_ID=\(store.macID)")
         link.start()
-        watchdog = Timer.scheduledTimer(withTimeInterval: 0.5, repeats: true) { [weak self] _ in
-            self?.tick()
-        }
         emit("HEADLESS_READY")
     }
 
@@ -610,7 +607,7 @@ final class AppDelegate: NSObject, NSApplicationDelegate, NSWindowDelegate {
         case "text.deliver":
             handleDeliverText(message)
         case "pong":
-            syncHardwareKeyTelemetryFromLink()
+            break // onPeersChange already delivers telemetry for every peer.
         case "preview":
             let source = currentLinkVoiceSource()
             if source == .iphone, !(message.text ?? "").isEmpty {
@@ -696,6 +693,7 @@ final class AppDelegate: NSObject, NSApplicationDelegate, NSWindowDelegate {
     private func sendGestureState() {
         gestureLease.update(ready: currentSession == nil && !inserting && !clearingInput && !polishEffect.blocksGestures)
         if link.isConnected { link.send(.inputState(revision: gestureLease.revision, ready: gestureLease.ready)) }
+        if gestureLease.ready && !headless { macUpdater.drainIfPending() }
     }
 
     private func clearInput(_ message: LinkMessage) {
@@ -1440,8 +1438,26 @@ final class AppDelegate: NSObject, NSApplicationDelegate, NSWindowDelegate {
         presentPendingPairRequestIfNeeded()
     }
 
+    private var needsPermissionChecks: Bool {
+        !headless && (watchdog.presentation?.state.allowed != true ||
+            setupWizard?.window?.isVisible == true || settingsWindow?.isVisible == true)
+    }
+
+    func reconcileWatchdog() {
+        guard voiceEngineConfigured else { return }
+        watchdog.reconcile(sessionActive: voiceCoordinator.isActive, checkPermissions: needsPermissionChecks) { [weak self] in
+            self?.tick()
+        }
+    }
+
+    func applicationDidBecomeActive(_ notification: Notification) {
+        guard !headless, preview == nil, settingsWindow?.isVisible != true else { return }
+        refreshInputPermission()
+    }
+
     private func tick() {
-        if !headless { refreshInputPermission() }
+        if needsPermissionChecks { refreshInputPermission() }
+        else if !voiceCoordinator.isActive { watchdog.stop() }
         if voiceCoordinator.isActive {
             voiceCoordinator.tick()
             if voiceCoordinator.activeStopAt == nil {
@@ -2148,13 +2164,15 @@ final class AppDelegate: NSObject, NSApplicationDelegate, NSWindowDelegate {
         } else if hardwareKeyStore.snapshot.linkState == .hotLinked || hardwareKeyStore.snapshot.linkState == .recording {
             hardwareKeyStore.updateLiveTelemetry(hotLinked: false, recording: false)
         }
+        // The store's synchronous onChange may already have rendered this update.
+        guard !headless, currentThreeSourceSnapshot() != lastRenderedSources else { return }
         refreshUI()
-        updateStatusBar()
     }
 
     /// Unified snapshot of all three first-class sources (VoxChord Key, iPhone, Mac Mic).
     func currentThreeSourceSnapshot() -> ThreeSourceSnapshot {
         var keySnap = hardwareKeyStore.snapshot
+        keySnap.lastSeenAt = nil // Only compare fields used by the UI.
         let usbAttachedHere = hardwareUSB.detectedSerialDevice != nil || hardwareUSB.detectedBootloaderVolume != nil
         keySnap.isUSBAttachedToThisMac = usbAttachedHere
         if usbAttachedHere {
@@ -2201,13 +2219,13 @@ final class AppDelegate: NSObject, NSApplicationDelegate, NSWindowDelegate {
             isRecording: activeRecordingSource == .iphone && currentSession != nil
         )
 
-        let micPermission: AVAuthorizationStatus = preview != nil ? .authorized : MacDirectMicConfig.microphoneAuthorizationStatus()
+        let inputs = preview == nil ? localMic.inputSnapshot() : nil
         let macSnap = MacMicSourceSnapshot(
             enabled: MacDirectMicConfig.isEnabled(),
-            permission: micPermission,
+            permission: inputs?.permission ?? .authorized,
             hotkey: MacDirectMicConfig.hotkey(),
             triggerMode: MacDirectMicConfig.triggerMode(),
-            microphoneName: preview != nil ? L10n.text("System Default") : MacDirectMicConfig.selectedMicrophoneName(),
+            microphoneName: MacDirectMicConfig.selectedMicrophoneName(in: inputs?.devices ?? []),
             isRecording: activeRecordingSource == .macMic && currentSession != nil
         )
 
@@ -2235,11 +2253,11 @@ final class AppDelegate: NSObject, NSApplicationDelegate, NSWindowDelegate {
     }
 
     @objc func showSettings() {
-        refreshInputPermission()
         rebuildPairedList()
         settingsCoordinator?.show()
         DockPresence.willShowWindow()
         settingsWindow.makeKeyAndOrderFront(nil)
+        reconcileWatchdog()
         NSApp.activate(ignoringOtherApps: true)
     }
 
@@ -2377,6 +2395,7 @@ final class AppDelegate: NSObject, NSApplicationDelegate, NSWindowDelegate {
             setupWizard = wizard
             wizard.reopen(at: step)
         }
+        reconcileWatchdog()
     }
 
     /// New users, anyone missing the one required key, and a wizard interrupted by a
@@ -2987,6 +3006,7 @@ extension AppDelegate {
                 self.updateStatusBar()
                 self.presentPendingPairRequestIfNeeded()
             }
+            self.reconcileWatchdog()
             _ = source
         }
 
@@ -3240,17 +3260,24 @@ extension AppDelegate {
         let cfgObs = center.addObserver(forName: MacDirectMicConfig.didChangeNotification, object: nil, queue: .main) { [weak self] _ in
             guard let self else { return }
             self.hotkeyMonitor.config = MacDirectMicConfig.makeHotkeyConfig()
-            self.settingsCoordinator?.refreshDevicesAndInputs()
             self.refreshUI()
-            self.updateStatusBar()
         }
         let devObs = center.addObserver(forName: LocalMicCapture.devicesDidChangeNotification, object: nil, queue: .main) { [weak self] _ in
             guard let self else { return }
-            self.settingsCoordinator?.refreshDevicesAndInputs()
+            guard !self.headless else { return }
+            _ = self.localMic.inputSnapshot(refresh: true)
             self.refreshUI()
-            self.updateStatusBar()
         }
-        configObservers = [cfgObs, devObs]
+        let closeObs = center.addObserver(forName: NSWindow.willCloseNotification, object: nil, queue: .main) { [weak self] note in
+            guard let self, let window = note.object as? NSWindow,
+                  window === self.settingsWindow || window === self.setupWizard?.window else { return }
+            // willClose fires while the closing window is still visible.
+            DispatchQueue.main.async { [weak self] in
+                self?.reconcileWatchdog()
+                self?.macUpdater.drainIfPending()
+            }
+        }
+        configObservers = [cfgObs, devObs, closeObs]
     }
 
     private func removeConfigObservers() {

@@ -295,6 +295,7 @@ final class VoiceHUDPanel {
 
     #if DEBUG
     var debugPanelView: NSView? { containerView }
+    var debugShimmerTimer: Timer? { shimmerTimer }
     var debugIsPanelVisible: Bool { panel?.isVisible == true }
     var debugDoneIconFrame: NSRect? {
         guard let icon = doneIconView, !icon.isHidden else { return nil }
@@ -785,7 +786,9 @@ final class VoiceHUDPanel {
     private func startShimmerTimer() {
         guard shimmerTimer == nil else { return }
         shimmerTimer = Timer.scheduledTimer(withTimeInterval: 1.0 / 30.0, repeats: true) { [weak self] _ in
-            self?.waveformView?.advanceShimmer()
+            guard let self else { return }
+            guard self.panel?.isVisible == true else { self.stopShimmerTimer(); return }
+            self.waveformView?.advanceShimmer()
         }
     }
 

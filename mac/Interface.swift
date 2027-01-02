@@ -696,6 +696,7 @@ extension AppDelegate {
     func refreshUI() {
         guard window != nil else { return }
         let sources = currentThreeSourceSnapshot()
+        lastRenderedSources = sources
 
         let revealingPairCode = (pairPanelVisible || pairingRequested) && currentSession == nil
         // Never block the main window with a single-device "Waiting for your iPhone" wall:
@@ -813,11 +814,11 @@ extension AppDelegate {
         }
         if !processing { spinner.stopAnimation(nil) }
 
-        refreshInputPermission()
-        updateStatusBar()
-        refreshStatusMenu()
+        refreshInputPermission(recheck: false)
+        updateStatusBar(sources)
+        refreshStatusMenu(sources)
         refreshCloudFailure()
-        if settingsWindow != nil {
+        if settingsWindow?.isVisible == true {
             settingsCoordinator?.refreshPairCode()
             settingsCoordinator?.refreshDevicesAndInputs()
             rebuildPairedList()
@@ -859,9 +860,16 @@ extension AppDelegate {
         return L10n.text("%@ — release to type into the active app automatically.", L10n.argument(prompts.joined(separator: " / ")))
     }
 
-    func refreshInputPermission() {
-        let state = inputPermissionState()
+    func refreshInputPermission(recheck: Bool = true) {
+        let state = (recheck ? nil : watchdog.presentation?.state) ?? inputPermissionState()
         let keyMissing = key.stringValue.isEmpty
+        let screenCapture = recheck
+            ? (preview == nil && setupWizard?.window?.isVisible == true && CGPreflightScreenCaptureAccess())
+            : (watchdog.presentation?.screenCapture ?? false)
+        let next = InputPermissionPresentation(state: state, keyMissing: keyMissing,
+            automatic: automatic.state == .on, screenCapture: screenCapture)
+        guard watchdog.update(next) else { return }
+        reconcileWatchdog()
         permissionState.stringValue = keyMissing ? L10n.text("No Model Studio API Key yet")
             : state.allowed ? "" : (state.accessibility ? L10n.text("Typing permission has not taken effect") : L10n.text("Accessibility permission required"))
         permissionState.textColor = .imicOrange
@@ -875,9 +883,9 @@ extension AppDelegate {
         setupWizard?.refresh()
     }
 
-    func updateStatusBar() {
+    func updateStatusBar(_ snapshot: ThreeSourceSnapshot? = nil) {
         guard let button = statusItem?.button else { return }
-        let sources = currentThreeSourceSnapshot()
+        let sources = snapshot ?? currentThreeSourceSnapshot()
         let phase: MicStatusBarPresentation.Phase
         if currentSession != nil {
             phase = stopAt == nil ? .listening : .processing

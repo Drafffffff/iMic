@@ -108,6 +108,14 @@ final class CursorOverlay {
     private var latch = CursorLatch()
     private var monitors: [Any] = []
     private var timer: Timer?
+    #if DEBUG
+    var debugTrackingTimer: Timer? { timer }
+    #endif
+    deinit {
+        timer?.invalidate()
+        monitors.forEach(NSEvent.removeMonitor)
+    }
+
     private var lastCheck = -Double.infinity
     private lazy var panel = CursorOverlayPanel()
     private var now: TimeInterval { ProcessInfo.processInfo.systemUptime }

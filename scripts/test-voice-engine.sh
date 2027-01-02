@@ -27,6 +27,10 @@ xcrun swiftc -D DEBUG -swift-version 5 -O \
   "$ROOT/mac/Brand.swift" \
   "$ROOT/mac/VoiceSessionCoordinator.swift" \
   "$ROOT/mac/LocalMicCapture.swift" \
+  "$ROOT/mac/Permissions.swift" \
+  "$ROOT/mac/ActivityTimers.swift" \
+  "$ROOT/mac/VoiceSources.swift" \
+  "$ROOT/mac/PairingStore.swift" \
   "$ROOT/mac/GlobalHotkeyMonitor.swift" \
   "$ROOT/mac/VoiceHUDPanel.swift" \
   "$ROOT/mac/InputTarget.swift" \

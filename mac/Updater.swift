@@ -7,12 +7,8 @@ final class MacUpdater: NSObject, SPUUpdaterDelegate, SPUStandardUserDriverDeleg
     weak var app: AppDelegate?
     private(set) var controller: SPUStandardUpdaterController!
     private var started = false
-    private var pendingCheck = false
-    private var pendingPresentation = false
-    private var pendingRelaunch: (() -> Void)?
-    private var pendingMessage: String?
+    private let pending = PendingUpdates()
     private var manualCheck = false
-    private var timer: Timer?
 
     init(app: AppDelegate) {
         self.app = app
@@ -44,30 +40,40 @@ final class MacUpdater: NSObject, SPUUpdaterDelegate, SPUStandardUserDriverDeleg
     func setAutomaticInstalls(_ value: Bool) { controller.updater.automaticallyDownloadsUpdates = value && Self.configured }
 
     func start() {
-        guard timer == nil, (app?.preview == nil || Self.testing) else { return }
-        timer = Timer.scheduledTimer(withTimeInterval: 0.25, repeats: true) { [weak self] _ in self?.drain() }
+        guard app?.preview == nil || Self.testing else { return }
         drain()
     }
-    deinit { timer?.invalidate() }
+
+    private func reconcileTimer() {
+        pending.reconcile(needsStart: !started && Self.configured) { [weak self] in self?.drain() }
+    }
+
+    func drainIfPending() {
+        guard pending.timer != nil else { return }
+        // Finish session teardown before presenting a modal or handing off a relaunch.
+        DispatchQueue.main.async { [weak self] in
+            if self?.pending.timer != nil { self?.drain() }
+        }
+    }
 
     @objc func check() {
         guard (app?.preview == nil || Self.testing) else { return }
-        if !Self.configured { pendingMessage = L10n.text("This build has no update public key. Wait for an official build from the publisher.") }
-        else { pendingCheck = true }
-        start()
+        if !Self.configured { pending.message = L10n.text("This build has no update public key. Wait for an official build from the publisher.") }
+        else { pending.check = true }
         drain()
     }
 
     func drain() {
+        defer { reconcileTimer() }
         guard idle else { return }
-        if let relaunch = pendingRelaunch {
-            pendingRelaunch = nil
+        if let relaunch = pending.relaunch {
+            pending.relaunch = nil
             app?.prepareForUpdateRestart()
             relaunch()
             return
         }
-        if let message = pendingMessage {
-            pendingMessage = nil
+        if let message = pending.message {
+            pending.message = nil
             let alert = NSAlert(); alert.messageText = L10n.text("VoxChord Update"); alert.informativeText = message
             alert.runModal()
         }
@@ -79,11 +85,11 @@ final class MacUpdater: NSObject, SPUUpdaterDelegate, SPUStandardUserDriverDeleg
             // Do not allow an old defaults override to redirect release builds.
             controller.updater.clearFeedURLFromUserDefaults()
         }
-        if pendingPresentation {
-            pendingPresentation = false
+        if pending.presentation {
+            pending.presentation = false
             controller.checkForUpdates(nil)
-        } else if pendingCheck && !controller.updater.sessionInProgress {
-            pendingCheck = false; manualCheck = true
+        } else if pending.check && !controller.updater.sessionInProgress {
+            pending.check = false; manualCheck = true
             // Checking itself must not open a progress/error window during an input
             // session that starts while the network request is still in flight.
             controller.updater.checkForUpdatesInBackground()
@@ -102,7 +108,8 @@ final class MacUpdater: NSObject, SPUUpdaterDelegate, SPUStandardUserDriverDeleg
 
     func updater(_ updater: SPUUpdater, mayPerform updateCheck: SPUUpdateCheck) throws {
         guard idle else {
-            pendingCheck = true
+            pending.check = true
+            reconcileTimer()
             throw NSError(domain: "iMic.Updater", code: 1, userInfo: [NSLocalizedDescriptionKey: L10n.text("Waiting for this input session and setup to finish before checking for updates.")])
         }
     }
@@ -113,15 +120,16 @@ final class MacUpdater: NSObject, SPUUpdaterDelegate, SPUStandardUserDriverDeleg
         false
     }
     func standardUserDriverWillHandleShowingUpdate(_ handleShowingUpdate: Bool, forUpdate update: SUAppcastItem, state: SPUUserUpdateState) {
-        if !handleShowingUpdate { pendingPresentation = true }
+        if !handleShowingUpdate { pending.presentation = true; reconcileTimer() }
         manualCheck = false
     }
     func updater(_ updater: SPUUpdater, didFinishUpdateCycleFor updateCheck: SPUUpdateCheck, error: Error?) {
-        if manualCheck, let error { pendingMessage = (error as NSError).localizedDescription }
+        if manualCheck, let error { pending.message = (error as NSError).localizedDescription }
+        reconcileTimer()
         manualCheck = false
     }
     func updater(_ updater: SPUUpdater, shouldPostponeRelaunchForUpdate item: SUAppcastItem, untilInvokingBlock installHandler: @escaping () -> Void) -> Bool {
-        if !idle { pendingRelaunch = installHandler; return true }
+        if !idle { pending.relaunch = installHandler; reconcileTimer(); return true }
         app?.prepareForUpdateRestart()
         return false
     }

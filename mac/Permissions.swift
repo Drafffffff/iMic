@@ -2,7 +2,15 @@ import AppKit
 import ApplicationServices
 import Speech
 
-struct InputPermissionState {
+/// Includes the two preferences that affect the permission row even when TCC is unchanged.
+struct InputPermissionPresentation: Equatable {
+    let state: InputPermissionState
+    let keyMissing: Bool
+    let automatic: Bool
+    let screenCapture: Bool
+}
+
+struct InputPermissionState: Equatable {
     let accessibility:Bool
     let posting:Bool
     var allowed:Bool {accessibility && posting}

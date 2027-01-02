@@ -137,6 +137,9 @@ final class CursorOverlayPanel: NSPanel {
     private var targetSize: CGSize = .zero
     private var sizeTransition: SizeTransition?
     private var sizeTimer: Timer?
+    #if DEBUG
+    var debugSizeTimer: Timer? { sizeTimer }
+    #endif
     private var fade: DispatchWorkItem?
     var secure = false {
         didSet { if oldValue != secure { render() } }
@@ -236,6 +239,7 @@ final class CursorOverlayPanel: NSPanel {
         fade = nil
         sizeTransition = nil
         stopSizeTimer()
+        card.stopScan()
         displaySize = .zero
         orderOut(nil)
         alphaValue = 1
@@ -296,7 +300,7 @@ final class CursorOverlayPanel: NSPanel {
 
     private func ensureSizeTimer() {
         // The overlay already follows at 60 Hz until the PASTED acknowledgement.
-        guard fade != nil, sizeTimer == nil else { return }
+        guard fade != nil, sizeTransition != nil, sizeTimer == nil else { return }
         let timer = Timer(timeInterval: 1 / 60, repeats: true) { [weak self] _ in self?.follow() }
         RunLoop.main.add(timer, forMode: .common)
         sizeTimer = timer
@@ -374,9 +378,15 @@ private final class CursorCard: NSView {
                                 width: CursorOverlayMetrics.scanWidth,
                                 height: 1 / (window?.backingScaleFactor ?? 2))
         } else {
-            scan.removeFromSuperlayer()
-            scanDistance = 0
+            stopScan()
         }
+    }
+
+    func stopScan() {
+        guard scan.superlayer != nil else { return }
+        scan.removeAllAnimations()
+        scan.removeFromSuperlayer()
+        scanDistance = 0
     }
 
     override func draw(_ dirtyRect: NSRect) {

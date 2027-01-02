@@ -155,7 +155,10 @@ final class SettingsWindowCoordinator: NSObject, NSWindowDelegate {
         let mappedRaw = savedRaw == "iphone" ? SettingsPane.devices.rawValue : savedRaw
         select(SettingsPane(rawValue: mappedRaw) ?? first)
         observers.append(NotificationCenter.default.addObserver(forName: NSApplication.didBecomeActiveNotification,
-            object: NSApp, queue: .main) { [weak self] _ in self?.refreshPermissions(); self?.refreshDevicesAndInputs(); self?.refreshLoginState(); self?.refreshQwenNoteState() })
+            object: NSApp, queue: .main) { [weak self] _ in
+                guard let self, self.window.isVisible else { return }
+                self.refreshPermissions(); self.refreshDevicesAndInputs(); self.refreshLoginState(); self.refreshQwenNoteState()
+            })
         refreshCredentials(); refreshPermissions(); refreshDevicesAndInputs(); refreshLoginState(); refreshQwenNoteState()
         window.center()
     }
@@ -792,7 +795,7 @@ final class SettingsWindowCoordinator: NSObject, NSWindowDelegate {
         app.macDirectCheck?.state = MacDirectMicConfig.isEnabled() ? .on : .off
         if let picker = app.macMicPicker {
             let savedUID = MacDirectMicConfig.microphoneUID()
-            let available = preview ? [MacAudioInputDevice(uid: "built-in-preview", name: "MacBook Pro Microphone")] : MacDirectMicConfig.availableInputDevices()
+            let available = preview ? [MacAudioInputDevice(uid: "built-in-preview", name: "MacBook Pro Microphone")] : app.localMic.inputSnapshot().devices
             picker.removeAllItems()
             macMicUIDs = [nil]
             picker.addItem(withTitle: L10n.text("System Default"))
@@ -1263,9 +1266,10 @@ final class SettingsWindowCoordinator: NSObject, NSWindowDelegate {
 
     func refreshPermissions() {
         guard accessStatus != nil else { return }
-        app?.refreshInputPermission(); app?.refreshStatusMenu()
-        let access = preview || app?.inputAllowed() == true
-        let micStatus: AVAuthorizationStatus = preview ? .authorized : MacDirectMicConfig.microphoneAuthorizationStatus()
+        guard let app else { return }
+        let micStatus: AVAuthorizationStatus = preview ? .authorized : app.localMic.inputSnapshot(refresh: true).permission
+        app.refreshInputPermission(); app.refreshStatusMenu()
+        let access = preview || app.watchdog.presentation?.state.allowed == true
         let micAllowed = micStatus == .authorized
         let capture = !preview && CGPreflightScreenCaptureAccess()
         let ble = !preview && CBManager.authorization == .allowedAlways
@@ -1429,11 +1433,13 @@ extension AppDelegate {
 
     func rebuildPairedList() {
         guard pairedList != nil else { return }
+        let devices = store.devices
+        guard devices != renderedPairedDevices else { return }
+        renderedPairedDevices = devices
         for view in pairedList.arrangedSubviews {
             pairedList.removeArrangedSubview(view)
             view.removeFromSuperview()
         }
-        let devices = store.devices
         if devices.isEmpty {
             let empty = label(L10n.text("No iPhone paired yet"), size: 12, color: .imicMuted)
             pairedList.addArrangedSubview(empty)

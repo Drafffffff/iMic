@@ -79,6 +79,14 @@ struct MacAudioInputDevice: Equatable, Hashable, Identifiable {
     }
 }
 
+/// Main-thread snapshot shared by the menu, settings and local capture.
+/// An empty list and a missing default are valid cached results.
+struct MicInputSnapshot {
+    let permission: AVAuthorizationStatus
+    let devices: [MacAudioInputDevice]
+    let defaultID: AudioDeviceID?
+}
+
 enum MicPermissionStatus: Equatable {
     case authorized
     case notDetermined
@@ -316,7 +324,22 @@ final class LocalMicCapture: VoiceAudioInputAdapter {
 
     // MARK: - CoreAudio Device Enumeration & Selection
 
-    static func availableInputDevices() -> [MacAudioInputDevice] {
+    private var cachedInputs: MicInputSnapshot?
+
+    func inputSnapshot(refresh: Bool = false, load: () -> MicInputSnapshot = LocalMicCapture.readInputs) -> MicInputSnapshot {
+        if !refresh, let cachedInputs { return cachedInputs }
+        let inputs = load()
+        cachedInputs = inputs
+        return inputs
+    }
+
+    private static func readInputs() -> MicInputSnapshot {
+        let defaultID = defaultInputDeviceID()
+        return MicInputSnapshot(permission: AVCaptureDevice.authorizationStatus(for: .audio),
+                                devices: availableInputDevices(defaultID: defaultID), defaultID: defaultID)
+    }
+
+    static func availableInputDevices(defaultID: AudioDeviceID? = defaultInputDeviceID()) -> [MacAudioInputDevice] {
         var address = AudioObjectPropertyAddress(
             mSelector: kAudioHardwarePropertyDevices,
             mScope: kAudioObjectPropertyScopeGlobal,
@@ -346,7 +369,6 @@ final class LocalMicCapture: VoiceAudioInputAdapter {
             return []
         }
 
-        let defaultID = defaultInputDeviceID()
         var devices: [MacAudioInputDevice] = []
         for deviceID in deviceIDs {
             let channels = inputChannelCount(for: deviceID)
@@ -394,13 +416,13 @@ final class LocalMicCapture: VoiceAudioInputAdapter {
         resolveInputDevice(forUID: uid)?.deviceID
     }
 
-    static func resolveInputDevice(forUID uid: String?) -> (deviceID: AudioDeviceID, uid: String?)? {
-        let devices = availableInputDevices()
+    static func resolveInputDevice(forUID uid: String?, inputs: MicInputSnapshot = readInputs()) -> (deviceID: AudioDeviceID, uid: String?)? {
+        let devices = inputs.devices
         if let uid, !uid.isEmpty,
            let matched = devices.first(where: { $0.id == uid }) {
             return (matched.deviceID, matched.id)
         }
-        guard let defaultID = defaultInputDeviceID() else { return nil }
+        guard let defaultID = inputs.defaultID else { return nil }
         let defaultUID = devices.first(where: { $0.deviceID == defaultID })?.id
             ?? stringProperty(kAudioDevicePropertyDeviceUID, deviceID: defaultID)
         return (defaultID, defaultUID)
@@ -466,13 +488,16 @@ final class LocalMicCapture: VoiceAudioInputAdapter {
         token: VoiceSessionToken,
         deviceUID: String? = LocalMicPreferences.selectedDeviceUID()
     ) -> Result<Void, LocalMicError> {
-        switch Self.permissionStatus() {
+        let inputs = inputSnapshot(refresh: true)
+        switch inputs.permission {
         case .authorized:
             break
         case .notDetermined:
-            Self.requestPermission { _ in }
+            Self.requestPermission { _ in
+                NotificationCenter.default.post(name: Self.devicesDidChangeNotification, object: nil)
+            }
             return .failure(.permissionPending)
-        case .denied, .restricted:
+        default:
             return .failure(.permissionDenied)
         }
 
@@ -480,7 +505,7 @@ final class LocalMicCapture: VoiceAudioInputAdapter {
             stop(flushTail: false)
         }
 
-        guard let resolved = Self.resolveInputDevice(forUID: deviceUID) else {
+        guard let resolved = Self.resolveInputDevice(forUID: deviceUID, inputs: inputs) else {
             return .failure(.noInputDevice)
         }
         let targetDeviceID = resolved.deviceID
@@ -585,8 +610,9 @@ final class LocalMicCapture: VoiceAudioInputAdapter {
         guard isCapturing, generation == currentGeneration, !isRecovering,
               let active = activeToken, let currentEngine = engine else { return }
 
-        let available = Self.availableInputDevices()
-        let defaultID = Self.defaultInputDeviceID()
+        let inputs = inputSnapshot(refresh: true)
+        let available = inputs.devices
+        let defaultID = inputs.defaultID
         let liveFormat = LocalMicAudioFormatDescriptor(currentEngine.inputNode.outputFormat(forBus: 0))
         let elapsed = Date().timeIntervalSince(captureStartedAt)
 

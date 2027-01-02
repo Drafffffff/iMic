@@ -195,15 +195,11 @@ enum MacDirectMicConfig {
         LocalMicCapture.requestPermission(completion)
     }
 
-    static func availableInputDevices() -> [MacAudioInputDevice] {
-        LocalMicCapture.availableInputDevices()
-    }
-
-    static func selectedMicrophoneName(defaults: UserDefaults = MacPreferences.defaults) -> String {
+    static func selectedMicrophoneName(in devices: [MacAudioInputDevice], defaults: UserDefaults = MacPreferences.defaults) -> String {
         guard let uid = microphoneUID(defaults: defaults) else {
             return L10n.text("System Default")
         }
-        return availableInputDevices().first(where: { $0.uid == uid })?.name ?? L10n.text("System Default")
+        return devices.first(where: { $0.uid == uid })?.name ?? L10n.text("System Default")
     }
 
     private static func hasInputChannels(deviceID: AudioDeviceID) -> Bool {
@@ -473,6 +469,8 @@ final class HardwareKeyMetadataStore {
         transform(&next)
         next.slots = Self.normalizedSlots(next.slots)
         next.activeSlot = max(1, min(3, next.activeSlot))
+        // Freshness alone doesn't change any UI. Persist it with the next real change.
+        snapshot.lastSeenAt = next.lastSeenAt
         guard next != snapshot else { return }
         snapshot = next
         if persist, let encoded = try? JSONEncoder().encode(next) {

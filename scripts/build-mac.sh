@@ -90,6 +90,7 @@ build_binary() {
     "$ROOT/mac/CursorOverlayPanel.swift" \
     "$ROOT/mac/SingleInstance.swift" \
     "$ROOT/mac/Permissions.swift" \
+    "$ROOT/mac/ActivityTimers.swift" \
     "$ROOT/mac/Onboarding.swift" \
     "$ROOT/mac/SettingsValidation.swift" \
     "$ROOT/mac/SettingsField.swift" \

@@ -653,6 +653,31 @@ do {
     _ = LocalMicCapture.availableInputDevices()
     expect(true, "CoreAudio input device enumeration completed without error")
 
+    let mic = LocalMicCapture()
+    var reads = 0
+    func readInputs() -> MicInputSnapshot {
+        reads += 1
+        return MicInputSnapshot(permission: .denied, devices: [], defaultID: nil)
+    }
+    for _ in 0..<12 { _ = mic.inputSnapshot(load: readInputs) }
+    expect(reads == 1, "Missing default device is cached across heartbeats")
+    let device = MacAudioInputDevice(id: "uid", deviceID: 12, name: "Mic", isSystemDefault: true, inputChannels: 1)
+    _ = mic.inputSnapshot(refresh: true) {
+        MicInputSnapshot(permission: .authorized, devices: [device], defaultID: 12)
+    }
+    let refreshed = mic.inputSnapshot(load: readInputs)
+    expect(reads == 1 && refreshed.permission == .authorized && refreshed.devices == [device] &&
+           LocalMicCapture.resolveInputDevice(forUID: nil, inputs: refreshed)?.deviceID == 12,
+           "Route change replaces cached devices, permission and default together")
+
+    let metadata = HardwareKeyMetadataStore(persist: false)
+    var changes = 0
+    metadata.onChange = { changes += 1 }
+    metadata.updateLiveTelemetry(hotLinked: true, batteryPercent: 70)
+    metadata.updateLiveTelemetry(hotLinked: true, batteryPercent: 70)
+    metadata.updateLiveTelemetry(hotLinked: true, batteryPercent: 69)
+    expect(changes == 2, "Identical pong does not rebuild UI, battery change still does")
+
     // Verify LocalMicConfigChangePolicy handles startup / format negotiation smoothly
     // and only aborts when the input device is genuinely gone or recovery retries are exhausted.
     let builtInMic = MacAudioInputDevice(id: "BuiltInMic-UID", deviceID: 42, name: "MacBook Pro Mic", isSystemDefault: true, inputChannels: 1)
@@ -835,6 +860,38 @@ do {
     expect(GlobalHotkeyConfig.load(from: defaults) == custom, "GlobalHotkeyConfig persists and reloads accurately")
 }
 
+do {
+    let watchdog = InputWatchdog()
+    let granted = InputPermissionPresentation(state: .init(accessibility: true, posting: true),
+                                              keyMissing: false, automatic: true, screenCapture: false)
+    expect(watchdog.update(granted) && !watchdog.update(granted), "Unchanged permissions skip rendering")
+    expect(watchdog.update(.init(state: granted.state, keyMissing: true, automatic: true, screenCapture: false)),
+           "Changing only the key still refreshes permission row")
+    watchdog.reconcile(sessionActive: false, checkPermissions: false) {}
+    expect(watchdog.timer == nil, "No idle watchdog")
+    watchdog.reconcile(sessionActive: true, checkPermissions: false) {}
+    let active = watchdog.timer
+    watchdog.reconcile(sessionActive: false, checkPermissions: true) {}
+    expect(active?.isValid == true && active === watchdog.timer, "Session and permission checks share one timer")
+    watchdog.reconcile(sessionActive: false, checkPermissions: false) {}
+    expect(active?.isValid == false && watchdog.timer == nil, "Last watchdog task stops immediately")
+
+    let pending = PendingUpdates()
+    for mode in ["start", "check", "presentation", "message", "relaunch"] {
+        pending.check = mode == "check"
+        pending.presentation = mode == "presentation"
+        pending.message = mode == "message" ? "pending" : nil
+        pending.relaunch = mode == "relaunch" ? {} : nil
+        pending.reconcile(needsStart: mode == "start") {}
+        let retry = pending.timer
+        pending.reconcile(needsStart: mode == "start") {}
+        expect(retry?.isValid == true && pending.timer === retry, "One update retry while waiting for " + mode)
+        pending.check = false; pending.presentation = false; pending.message = nil; pending.relaunch = nil
+        pending.reconcile(needsStart: false) {}
+        expect(retry?.isValid == false && pending.timer == nil, "Update queue drained after " + mode)
+    }
+}
+
 // MARK: - 5. VoiceHUDStateMachine, Positioning & Bilingual Strings Parity Tests
 
 do {
@@ -904,6 +961,23 @@ do {
     } else {
         expect(false, "HUD Sent checkmark frame should be visible")
     }
+    renderedHUD.showPolishing(source: .iphone)
+    let shimmer = renderedHUD.debugShimmerTimer
+    expect(shimmer?.isValid == true, "Polishing starts shimmer")
+    renderedHUD.handleSessionCleared()
+    expect(shimmer?.isValid == false && renderedHUD.debugShimmerTimer == nil, "Cancellation stops shimmer")
+    renderedHUD.showPolishing(source: .iphone)
+    renderedHUD.hide()
+    expect(renderedHUD.debugShimmerTimer == nil, "Overlay suppression stops shimmer")
+
+    let panel = CursorOverlayPanel()
+    panel.record(previous: "")
+    panel.preview("Example")
+    panel.pasted("Target")
+    let transition = panel.debugSizeTimer
+    panel.hide()
+    expect(transition?.isValid == false && panel.debugSizeTimer == nil, "Hide invalidates pasted transition")
+
     // Disabling while active hides the HUD immediately
     renderedHUD.isEnabled = false
     expect(renderedHUD.state == .hidden && !MacPreferences.defaults.bool(forKey: VoiceHUDPanel.enabledDefaultsKey),
@@ -1038,6 +1112,8 @@ do {
                          isARepeat: false, keyCode: UInt16(code))!
     }
     overlay.begin()
+    let tracking = overlay.debugTrackingTimer
+    expect(tracking?.isValid == true, "Cursor tracking starts on begin")
     overlay.preview("实时文字")
     overlay.released()
     _ = overlay.keyboard(key(.flagsChanged, kVK_RightOption, .option, 1))
@@ -1054,6 +1130,7 @@ do {
            "Escape during append restores old draft")
     _ = overlay.keyboard(key(.keyDown, kVK_Escape, [], 3))
     expect(!overlay.ready && env.historyStore.entries().first?.outcome == .kept, "Escape at READY keeps history only")
+    expect(tracking?.isValid == false && overlay.debugTrackingTimer == nil, "Dismiss stops cursor tracking")
     overlay.hotkey = nil
 }
 

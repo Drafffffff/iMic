@@ -113,15 +113,15 @@ extension AppDelegate: NSMenuDelegate {
 
     func menuWillOpen(_ menu: NSMenu) { refreshInputPermission(); refreshStatusMenu() }
 
-    func refreshStatusMenu() {
+    func refreshStatusMenu(_ snapshot: ThreeSourceSnapshot? = nil) {
         guard menuStatusItem != nil else { return }
-        let sources = currentThreeSourceSnapshot()
+        let sources = snapshot ?? currentThreeSourceSnapshot()
 
         if connectionRecovered {
             menuStatusItem.title = L10n.text("Connection check passed · Record again")
         } else if let cloudFailure {
             menuStatusItem.title = cloudFailure.title(service: issueServiceName)
-        } else if automatic.state == .on && !inputPermissionState().allowed {
+        } else if automatic.state == .on && watchdog.presentation?.state.allowed != true {
             menuStatusItem.title = L10n.text("Setup required: Accessibility")
         } else if pairingRequested && currentSession == nil {
             menuStatusItem.title = L10n.text("Enter the pairing code on your iPhone")
