@@ -88,7 +88,6 @@ final class SettingsWindowCoordinator: NSObject, NSWindowDelegate {
     private var keyHeaderRow: NSView?
     private var keySlotViews: [HardwareSlotView] = []
     private var pairedDevicesHeight: NSLayoutConstraint?
-    private var cursorMode: NSSegmentedControl?
     private var macMicPermissionNote: NSTextField?
     private var macMicUIDs: [String?] = []
     private var updateChecks: NSButton?
@@ -661,13 +660,13 @@ final class SettingsWindowCoordinator: NSObject, NSWindowDelegate {
         triggerRowLabel.widthAnchor.constraint(equalToConstant: 120).isActive = true
 
         let mode = NSSegmentedControl(
-            labels: [VoiceStrings.text("Cursor overlay · Click to paste (default)"), VoiceStrings.text("Type directly")],
+            labels: [VoiceStrings.text("Automatic overlay (default)"), VoiceStrings.text("Overlay off")],
             trackingMode: .selectOne, target: self, action: #selector(changeCursorMode(_:)))
         mode.segmentStyle = .rounded
         mode.selectedSegmentBezelColor = .imicOrange
         mode.font = .systemFont(ofSize: 11)
         mode.selectedSegment = CursorPrefix.enabled ? 0 : 1
-        cursorMode = mode
+        mode.setAccessibilityLabel(VoiceStrings.text("Cursor overlay"))
 
         let micNote = note("")
         macMicPermissionNote = micNote
@@ -690,7 +689,11 @@ final class SettingsWindowCoordinator: NSObject, NSWindowDelegate {
             btRow,
             app.divider(),
             heading("MAC MICROPHONE"),
-            app.macDirectCheck, micRow, hotkeyRow, triggerRow, mode, micNote
+            app.macDirectCheck, micRow, hotkeyRow, triggerRow, micNote,
+            app.divider(),
+            heading("CURSOR OVERLAY"),
+            mode,
+            note(VoiceStrings.text("All sources type into the focused field. If no field is focused or focus is lost, text follows the pointer. Click a field to insert it."))
         ], spacing: 10)
     }
 
@@ -812,7 +815,6 @@ final class SettingsWindowCoordinator: NSObject, NSWindowDelegate {
             modeButtons.selectedSegment = MacDirectTriggerMode.allCases.firstIndex(of: MacDirectMicConfig.triggerMode()) ?? 0
             modeButtons.isEnabled = MacDirectMicConfig.isEnabled()
         }
-        cursorMode?.isEnabled = MacDirectMicConfig.isEnabled() && MacDirectMicConfig.triggerMode() == .hold
         if let micNote = macMicPermissionNote {
             let status = sources.macMic.permission
             if status == .authorized {

@@ -230,6 +230,7 @@ protocol VoiceInputDeliveryEngine: AnyObject {
     var targetAppName: String? { get }
     var targetBundleID: String? { get }
     var allowsStreamingPreview: Bool { get }
+    var hasFocusedInput: Bool { get }
 
     func captureTarget(source: VoiceSource, canCaptureTarget: Bool)
     func deliverLivePreview(_ text: String)
@@ -305,6 +306,14 @@ struct VoiceSessionCompletion: Equatable {
     let isVoiceSendCommand: Bool
     let frames: Int
     let samples: Int
+
+    // A preselected field may accept the draft synchronously as READY appears.
+    // Otherwise the peer keeps the complete text, without a spurious failure.
+    func overlayResult(pasted: Bool, target: String?) -> LinkMessage? {
+        guard let session = token.externalSessionID else { return nil }
+        return .result(session: session, text: finalText, latency: latencyMS,
+                       pasted: pasted, target: pasted ? target : nil)
+    }
 }
 
 /// Pure audio utility for computing normalized RMS energy from 16kHz Mono PCM16 frames.
@@ -364,6 +373,8 @@ final class VoiceSessionCoordinator {
         let token: VoiceSessionToken
         let config: VoiceSessionConfiguration
         var cursorPrefix: CursorPrefix?
+        var focusTimer: Timer?
+        var pendingDelivery: (() -> Void)?
         var gate: ShortClipGate
         var phase: VoiceSessionPhase
         var frames = 0
@@ -427,6 +438,9 @@ final class VoiceSessionCoordinator {
     var isExternalTextBusy: () -> Bool = { false }
 
     // MARK: - Observers / Integration Callbacks
+    var cursorOverlayEnabled: () -> Bool = { false }
+    var onNewRecording: ((VoiceSource) -> Void)?
+    var onCursorOverlayPhase: ((VoiceSessionPhase, String) -> Void)?
     var onPhaseChanged: ((VoiceSessionPhase, VoiceSource?) -> Void)?
     var onAudioLevel: ((VoiceSource, Double, TimeInterval, Int) -> Void)?
     var onTranscriptChanged: ((String, Bool) -> Void)?
@@ -523,12 +537,7 @@ final class VoiceSessionCoordinator {
             return .rejected(reason)
         }
 
-        var config = configProvider()
-        let prefix = source == .macBuiltIn ? cursorPrefix : nil
-        if prefix != nil {
-            config.livePreviewEnabled = true
-            config.voiceSendCommandEnabled = false
-        }
+        let config = configProvider()
         guard !config.apiKey.isEmpty else {
             let reason = VoiceSessionRejectionReason.missingAPIKey
             IMicLog.write("mac.voice", "start rejected missing key source=\(source.rawValue)")
@@ -549,19 +558,62 @@ final class VoiceSessionCoordinator {
         }
 
         let session = ActiveSession(token: token, config: config, now: nowProvider())
-        session.cursorPrefix = prefix
+        let overlayEnabled = cursorOverlayEnabled()
+        session.cursorPrefix = overlayEnabled && source == .macBuiltIn ? cursorPrefix : nil
         session.isSequenced = externalSessionID != nil
         active = session
         lastBusyNoticeKey = nil
 
-        if prefix == nil {
-            visualEngine.beginSession()
+        if session.cursorPrefix == nil {
+            onNewRecording?(source)
             deliveryEngine.captureTarget(source: source, canCaptureTarget: canCaptureTarget)
+            if overlayEnabled && (!canCaptureTarget || !deliveryEngine.hasFocusedInput) {
+                session.cursorPrefix = CursorPrefix()
+                deliveryEngine.releaseTarget()
+            } else {
+                visualEngine.beginSession()
+                if overlayEnabled {
+                    let timer = Timer(timeInterval: 0.15, repeats: true) { [weak self] timer in
+                        guard let self, self.activeToken == token else { timer.invalidate(); return }
+                        self.checkInputFocus()
+                    }
+                    session.focusTimer = timer
+                    RunLoop.main.add(timer, forMode: .common)
+                }
+            }
         }
 
         IMicLog.write("mac.voice", "start id=\(token.id) source=\(source.rawValue) ext=\(externalSessionID ?? -1)")
         emitPhaseChange(.listening(source: source), source: source)
         return .started(token)
+    }
+
+    // A handoff keeps the same ASR, polish task and lease. Never roll back a preview
+    // in a field the user has left, even if the session is subsequently cancelled.
+    func checkInputFocus() {
+        guard let session = active, session.cursorPrefix == nil, cursorOverlayEnabled(),
+              !deliveryEngine.hasFocusedInput else { return }
+        handoffToCursorOverlay(session)
+    }
+
+    private func handoffToCursorOverlay(_ session: ActiveSession) {
+        guard active === session, session.cursorPrefix == nil, cursorOverlayEnabled() else { return }
+        session.cursorPrefix = CursorPrefix()
+        session.focusTimer?.invalidate()
+        session.focusTimer = nil
+        deliveryEngine.cancelPendingInputWork()
+        deliveryEngine.releaseTarget()
+        visualEngine.cancel()
+        showOverlay(session)
+        // AX verification can still be waiting on a scheduled retry. Settle it now
+        // using the full final text captured before any keyboard revisions.
+        session.pendingDelivery?()
+    }
+
+    private func showOverlay(_ session: ActiveSession) {
+        let text = session.recognitionFinalReceived ? session.confirmedTranscript :
+            (session.pendingPreview.isEmpty ? session.transcriptText : session.pendingPreview)
+        onCursorOverlayPhase?(session.phase, text)
     }
 
     private func rejectIncoming(
@@ -793,7 +845,7 @@ final class VoiceSessionCoordinator {
     func submitDevicePreview(source: VoiceSource, text: String) {
         guard let session = active,
               session.token.source == source,
-              session.config.livePreviewEnabled,
+              session.config.livePreviewEnabled || session.cursorPrefix != nil,
               !session.recognitionFinalReceived else {
             return
         }
@@ -934,7 +986,9 @@ final class VoiceSessionCoordinator {
             let samples = session.samples
             let target = deliveryEngine.targetAppName
             cancelPreview(session)
-            deliveryEngine.discardUnconfirmedInput(confirmedTranscript: session.confirmedTranscript)
+            if session.cursorPrefix == nil {
+                deliveryEngine.discardUnconfirmedInput(confirmedTranscript: session.confirmedTranscript)
+            }
             releaseSession(session)
             let summary = VoiceSessionCompletion(
                 token: token,
@@ -995,13 +1049,10 @@ final class VoiceSessionCoordinator {
     }
 
     private func handlePreview(_ text: String, session: ActiveSession) {
-        guard session.config.livePreviewEnabled,
-              active === session,
-              !session.recognitionFinalReceived else {
-            return
-        }
+        guard active === session, !session.recognitionFinalReceived else { return }
         let clean = text.trimmingCharacters(in: .whitespacesAndNewlines)
         session.pendingPreview = clean
+        guard session.config.livePreviewEnabled || session.cursorPrefix != nil else { return }
         let now = nowProvider()
         let interval = now.timeIntervalSince(session.lastPreviewApplied)
         let throttle = session.config.previewThrottleInterval
@@ -1022,7 +1073,7 @@ final class VoiceSessionCoordinator {
     private func applyPreview(_ text: String, session: ActiveSession) {
         guard active === session,
               !session.recognitionFinalReceived,
-              session.config.livePreviewEnabled else {
+              session.config.livePreviewEnabled || session.cursorPrefix != nil else {
             return
         }
         if text != session.transcriptText {
@@ -1055,7 +1106,8 @@ final class VoiceSessionCoordinator {
         session.recognitionFinalReceived = true
         session.confirmedTranscript = raw
 
-        if session.config.voiceSendCommandEnabled, VoiceSendCommand.matches(raw) {
+        checkInputFocus()
+        if session.cursorPrefix == nil, session.config.voiceSendCommandEnabled, VoiceSendCommand.matches(raw) {
             completeVoiceSendCommand(session: session, raw: raw, latency: latency)
             return
         }
@@ -1073,7 +1125,7 @@ final class VoiceSessionCoordinator {
             fallback: false
         )
         session.polishFallbackIsCommand = polishConfig.options.isCommand
-        let fallback = session.cursorPrefix == nil ? polishConfig.options.fallbackText(for: raw) : raw
+        let fallback = polishConfig.options.fallbackText(for: raw)
 
         if session.cursorPrefix == nil {
             visualEngine.prepareForDelivery(
@@ -1084,8 +1136,9 @@ final class VoiceSessionCoordinator {
                     return true
                 },
                 interrupted: { [weak self] in
-                    guard let self, self.active?.token == token else { return }
+                    guard let self, let current = self.active, current.token == token, current.cursorPrefix == nil else { return }
                     self.deliveryEngine.markLiveInputBlocked()
+                    self.handoffToCursorOverlay(current)
                 }
             )
         }
@@ -1128,7 +1181,10 @@ final class VoiceSessionCoordinator {
     }
 
     private func choosePolishResult(session: ActiveSession, raw: String, polished: String?, latency: Double) {
-        guard active === session, let final = session.polishFinalChoice.settle(raw: raw, polished: polished) else {
+        guard active === session, session.polishFinalChoice.source == nil else { return }
+        checkInputFocus()
+        let fallback = session.cursorPrefix == nil ? raw : session.confirmedTranscript
+        guard let final = session.polishFinalChoice.settle(raw: fallback, polished: polished) else {
             return
         }
         let token = session.token
@@ -1153,6 +1209,7 @@ final class VoiceSessionCoordinator {
 
     private func completeVoiceSendCommand(session: ActiveSession, raw: String, latency: Double) {
         let token = session.token
+        session.focusTimer?.invalidate()
         session.phase = .delivering(source: token.source)
         emitPhaseChange(session.phase, source: token.source)
         deliveryEngine.deliverVoiceSendReturn { [weak self] sent, targetName in
@@ -1189,11 +1246,15 @@ final class VoiceSessionCoordinator {
         let token = session.token
         cancelPreview(session)
         let clean = finalText.trimmingCharacters(in: .whitespacesAndNewlines)
-        session.phase = .delivering(source: token.source)
-        emitPhaseChange(session.phase, source: token.source)
+        if session.phase != .delivering(source: token.source) {
+            session.phase = .delivering(source: token.source)
+            emitPhaseChange(session.phase, source: token.source)
+        }
 
         let complete: (VoiceDeliveryOutcome) -> Void = { [weak self] outcome in
             guard let self, let current = self.active, current.token == token else { return }
+            current.pendingDelivery = nil
+            if !outcome.pasted, !clean.isEmpty { self.handoffToCursorOverlay(current) }
             let rawOriginal = current.recognitionFinalReceived ? current.confirmedTranscript : clean
             let prefix = current.cursorPrefix
             let entry = TextHistoryEntry(
@@ -1231,9 +1292,12 @@ final class VoiceSessionCoordinator {
             self.emitPhaseChange(.idle, source: nil)
             self.onSessionCompleted?(summary)
         }
-        if session.cursorPrefix != nil {
+        session.pendingDelivery = {
             complete(VoiceDeliveryOutcome(pasted: false, targetAppName: nil, targetBundleID: nil,
                                           failureCode: nil, failureMessage: nil, copiedToClipboard: nil, verified: false))
+        }
+        if session.cursorPrefix != nil {
+            session.pendingDelivery?()
         } else {
             deliveryEngine.deliverFinalText(clean, completion: complete)
         }
@@ -1249,7 +1313,9 @@ final class VoiceSessionCoordinator {
         let token = session.token
         let retainedPreview = session.pendingPreview.isEmpty ? session.transcriptText : session.pendingPreview
         cancelPreview(session)
-        deliveryEngine.discardUnconfirmedInput(confirmedTranscript: session.confirmedTranscript)
+        if session.cursorPrefix == nil {
+            deliveryEngine.discardUnconfirmedInput(confirmedTranscript: session.confirmedTranscript)
+        }
         let recovered: String
         if !session.recognitionFinalReceived {
             recovered = (notifySource ? retainedPreview : session.confirmedTranscript)
@@ -1278,6 +1344,8 @@ final class VoiceSessionCoordinator {
     }
 
     private func releaseSession(_ session: ActiveSession) {
+        session.focusTimer?.invalidate()
+        session.pendingDelivery = nil
         recordTerminatedSession(session.token)
         session.previewWork?.cancel()
         session.previewWork = nil
@@ -1296,6 +1364,7 @@ final class VoiceSessionCoordinator {
     }
 
     private func emitPhaseChange(_ newPhase: VoiceSessionPhase, source: VoiceSource?) {
+        if let session = active, session.cursorPrefix != nil { showOverlay(session) }
         onPhaseChanged?(newPhase, source)
         NotificationCenter.default.post(
             name: Self.stateDidChangeNotification,

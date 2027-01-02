@@ -23,8 +23,10 @@
 "Listening on %@" = "正在通过 %@ 聆听…";
 "Done" = "已完成";
 "Sent" = "已发送";
-"Cursor overlay · Click to paste (default)" = "光标浮层 · 点选粘贴 (默认)";
-"Type directly" = "直接填入输入框";
+"Cursor overlay" = "鼠标浮层";
+"Automatic overlay (default)" = "自动浮层（默认）";
+"Overlay off" = "关闭浮层";
+"All sources type into the focused field. If no field is focused or focus is lost, text follows the pointer. Click a field to insert it." = "所有音源都会直接填入已聚焦的输入框。未聚焦或中途失焦时，文字会显示在鼠标旁，点选输入框即可填入。";
 "Copy pending text" = "复制待填入文字";
 "Use original" = "改用原文";
 "Cancel pending text" = "取消待填入";

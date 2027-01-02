@@ -7,7 +7,7 @@ import Foundation
 private var totalChecks = 0
 private var failedChecks = 0
 
-private func expect(_ condition: Bool, _ message: String, file: StaticString = #file, line: UInt = #line) {
+func expect(_ condition: Bool, _ message: String, file: StaticString = #file, line: UInt = #line) {
     totalChecks += 1
     if condition {
         print("PASS \(message)")
@@ -119,6 +119,7 @@ private final class MockVisualEngine: VoicePolishVisualEngine {
     var sweepDeliveredCount = 0
     var finishOutcomes: [(Bool, String, Bool)] = []
     var cancelCount = 0
+    var interrupt: (() -> Void)?
 
     func beginSession() { beginCount += 1 }
 
@@ -129,6 +130,7 @@ private final class MockVisualEngine: VoicePolishVisualEngine {
         interrupted: @escaping () -> Void
     ) {
         prepareCount += 1
+        interrupt = interrupted
         _ = allowed()
     }
 
@@ -149,6 +151,7 @@ private final class MockDeliveryEngine: VoiceInputDeliveryEngine {
     var targetAppName: String? = "Notes"
     var targetBundleID: String? = "com.apple.Notes"
     var allowsStreamingPreview = true
+    var hasFocusedInput = true
 
     var capturedSources: [(VoiceSource, Bool)] = []
     var livePreviews: [String] = []
@@ -915,20 +918,17 @@ do {
 
 // MARK: - Cursor overlay
 
+runOverlayGeometryTests()
+
 do {
     var config = GlobalHotkeyConfig.default
-    expect(CursorPrefix.routes(config, enabled: true), "Mac hold routes to cursor overlay")
-    expect(!CursorPrefix.routes(config, enabled: false), "Direct mode bypasses cursor overlay")
+    expect(CursorPrefix.canAppend(config), "Only enabled Hold can append a READY draft")
+    config.enabled = false
+    expect(!CursorPrefix.canAppend(config), "Disabled local microphone cannot append")
+    config.enabled = true
     config.mode = .toggle
-    expect(!CursorPrefix.routes(config, enabled: true), "Toggle always uses direct delivery")
+    expect(!CursorPrefix.canAppend(config), "Toggle cannot append or start recording from a READY tap")
 
-    let screen = CGRect(x: -1400, y: 100, width: 1400, height: 900)
-    let size = CGSize(width: 320, height: 96)
-    for point in [CGPoint(x: -1399, y: 101), CGPoint(x: -1, y: 101),
-                  CGPoint(x: -1399, y: 999), CGPoint(x: -1, y: 999)] {
-        let frame = CursorOverlayPanel.position(point, size: size, screen: screen)
-        expect(screen.contains(frame) && !frame.contains(point), "Card flips inside secondary screen at \(point)")
-    }
     var click = CursorClick()
     let start = CGPoint.zero
     for (count, modified, x, duration, valid) in [(1, false, 4.0, 0.5, true), (2, false, 0, 0.1, false),
@@ -976,6 +976,7 @@ do {
     let env = EnvBox(livePreview: false)
     var previews: [String] = []
     env.coordinator.onTranscriptChanged = { text, _ in previews.append(text) }
+    env.coordinator.cursorOverlayEnabled = { true }
     let prefix = CursorPrefix(original: "旧", text: "旧。")
     guard case .started(let token) = env.coordinator.beginSession(source: .macBuiltIn, cursorPrefix: prefix) else { exit(1) }
     env.coordinator.appendPCM(makePCM(samples: 8000), token: token)
@@ -999,7 +1000,7 @@ do {
         expect(draft.shouldDismiss(now: 6, incoming: source), "Draft yields to \(source)")
         guard case .started(let next) = env.coordinator.beginSession(source: source, cursorPrefix: prefix) else { exit(1) }
         expect(!env.coordinator.usesCursorOverlay && env.deliveryEngine.capturedSources.last?.0 == source,
-               "Remote sources retain direct route")
+               "Focused remote sessions capture a fresh target and never append")
         env.coordinator.cancelSession(token: next)
     }
     var other = entry
@@ -1014,6 +1015,7 @@ do {
 
 do {
     let env = EnvBox(polishMode: .terminal)
+    env.coordinator.cursorOverlayEnabled = { true }
     guard case .started(let token) = env.coordinator.beginSession(source: .macBuiltIn, cursorPrefix: CursorPrefix()) else { exit(1) }
     env.coordinator.appendPCM(makePCM(samples: 8000), token: token)
     env.coordinator.endSession(token: token)
@@ -1042,6 +1044,10 @@ do {
     _ = overlay.keyboard(key(.flagsChanged, kVK_RightOption, [], 1.1))
     expect(actions.isEmpty, "Tap while polishing never opens microphone")
     overlay.finish(entry)
+    _ = overlay.keyboard(key(.flagsChanged, kVK_RightOption, .option, 1.2))
+    _ = overlay.keyboard(key(.flagsChanged, kVK_RightOption, [], 1.6))
+    expect(actions.isEmpty && overlay.ready, "Long press cannot open a disabled or Toggle mic")
+    overlay.canAppend = { true }
     _ = overlay.keyboard(key(.flagsChanged, kVK_RightOption, .option, 2))
     _ = overlay.keyboard(key(.keyDown, kVK_Escape, .option, 2.5))
     expect(actions == [.startRecording, .cancelRecording] && overlay.ready && overlay.draft?.entry.id == entry.id,
@@ -1049,6 +1055,193 @@ do {
     _ = overlay.keyboard(key(.keyDown, kVK_Escape, [], 3))
     expect(!overlay.ready && env.historyStore.entries().first?.outcome == .kept, "Escape at READY keeps history only")
     overlay.hotkey = nil
+}
+
+// MARK: - Focus-first routing and one-way handoff
+
+// Hold and Toggle share the local start/end path. Sequenced sources can also
+// acquire the lease implicitly, when the first packet beats audio.start.
+for (label, source, mode) in [("Hold", VoiceSource.macBuiltIn, GlobalHotkeyConfig.default.mode),
+                              ("Toggle", .macBuiltIn, .toggle), ("iPhone", .iphone, .toggle),
+                              ("Key", .voxchordKey, .toggle)] {
+    for (enabled, focused) in [(true, true), (true, false), (false, false)] {
+        let env = EnvBox()
+        let coordinator = env.coordinator
+        coordinator.cursorOverlayEnabled = { enabled }
+        let overlay = CursorOverlay()
+        var phases: [VoiceSessionPhase] = []
+        coordinator.onCursorOverlayPhase = { phase, text in
+            phases.append(phase)
+            overlay.followSession(phase, text: text)
+        }
+        env.deliveryEngine.hasFocusedInput = focused
+        let pcm = makePCM(samples: 8000)
+        let remote = source != .macBuiltIn
+        var hotkey = GlobalHotkeyStateMachine()
+        hotkey.config.mode = mode
+        func option(_ down: Bool, at time: Double) -> GlobalHotkeyAction {
+            hotkey.handle(.flagsChanged(keyCode: UInt16(kVK_RightOption), modifiers: down ? .option : [], timestamp: time))
+        }
+        if remote {
+            coordinator.appendSequencedPacket(source: source, externalSessionID: 73, seq: 0, pcm: pcm, canCaptureTarget: true)
+        } else {
+            let down = option(true, at: 1)
+            let start = mode == .toggle ? option(false, at: 1.1) : down
+            expect(start == .startRecording, "\(label) starts through the actual hotkey state machine")
+            guard case .started(let token) = coordinator.beginSession(source: source) else { exit(1) }
+            coordinator.appendPCM(pcm, token: token)
+        }
+        let card = enabled && !focused
+        expect(coordinator.usesCursorOverlay == card && overlay.listening == card &&
+               env.deliveryEngine.capturedSources.count == 1, "\(label) routes once, focused=\(focused) enabled=\(enabled)")
+        coordinator.submitDevicePreview(source: source, text: "预览")
+        expect(env.deliveryEngine.livePreviews == (card ? [] : ["预览"]), "\(label) preview respects route")
+        if remote {
+            coordinator.endSequencedSession(source: source, externalSessionID: 73, expectedFrames: 1, expectedSamples: 8000)
+        } else {
+            if mode == .toggle { _ = option(true, at: 2) }
+            expect(option(false, at: 2.1) == .stopRecording, "\(label) stops via hotkey")
+            coordinator.endSession(for: source)
+        }
+        expect(!overlay.listening && overlay.active == card && phases == (card ? [.listening(source: source), .transcribing(source: source)] : []),
+               "\(label) enters POLISHING on release, including remote audio.end")
+        env.asrs[0].onFinal?("原句", 42)
+        env.polishEngine.pendingCompletion?("完整句。")
+        guard let summary = env.completions.last else { exit(1) }
+        if card {
+            overlay.finish(summary.pendingEntry)
+            expect(overlay.ready && overlay.draft?.text == "完整句。" && env.deliveryEngine.deliveredFinalTexts.isEmpty,
+                   "\(label) ends in READY without writing")
+            let result = summary.overlayResult(pasted: false, target: "Old target")
+            if remote {
+                expect(result?.t == "result" && result?.session == 73 && result?.text == "完整句。" &&
+                       result?.pasted == false && result?.target == nil && result?.code == nil && result?.latency == 42,
+                       "\(label) returns a complete retained result without an error")
+            } else { expect(result == nil, "Local READY has no remote receipt") }
+            overlay.dismiss()
+        } else {
+            expect(summary.pasted && summary.pendingEntry == nil && phases.isEmpty, "\(label) direct path stays free of cards")
+        }
+    }
+}
+
+for reason in ["no_focused_window", "non_editable_web_area", "navigation", "disabled", "secure", "window_changed",
+               "active_app_changed", "element_changed", "user_intervened"] {
+    let lost = InputFocusDecision.focusLost(reason)
+    expect(!lost.acceptsDirectInput(isTerminal: true) && !lost.acceptsDirectInput(isTerminal: false),
+           "Even a terminal must hand off on \(reason)")
+}
+
+do {
+    let env = EnvBox()
+    let coordinator = env.coordinator
+    coordinator.cursorOverlayEnabled = { true }
+    var handoffs: [(VoiceSessionPhase, String)] = []
+    coordinator.onCursorOverlayPhase = { handoffs.append(($0, $1)) }
+    let weakAX = InputFocusDecision.unknown("no_focused_element")
+    env.deliveryEngine.hasFocusedInput = weakAX.acceptsDirectInput(isTerminal: true)
+    guard case .started(let token) = coordinator.beginSession(source: .macBuiltIn) else { exit(1) }
+    coordinator.appendPCM(makePCM(samples: 8000), token: token)
+    coordinator.submitDevicePreview(source: .macBuiltIn, text: "已经输入")
+    coordinator.submitDevicePreview(source: .macBuiltIn, text: "已经输入还有新词")
+    coordinator.checkInputFocus()
+    expect(handoffs.isEmpty && !weakAX.acceptsDirectInput(isTerminal: false), "Rex keeps its weak AX focus while ambiguous non-terminals use overlay")
+    env.deliveryEngine.hasFocusedInput = InputFocusDecision.focusLost("window_changed").acceptsDirectInput(isTerminal: true)
+    RunLoop.main.run(until: Date().addingTimeInterval(0.35))
+    expect(handoffs.count == 1 && handoffs.first?.0 == .listening(source: .macBuiltIn) && handoffs.first?.1 == "已经输入还有新词",
+           "150 ms focus monitor hands off REC with latest throttled preview")
+    env.deliveryEngine.hasFocusedInput = true
+    coordinator.submitDevicePreview(source: .macBuiltIn, text: "后续文字")
+    env.scheduler.runAll()
+    coordinator.endSession(token: token)
+    expect(handoffs.last?.0 == .transcribing(source: .macBuiltIn) && handoffs.last?.1 == "后续文字", "REC continues streaming into POLISHING after takeover")
+    env.asrs[0].onFinal?("完整原文", 53)
+    env.polishEngine.pendingCompletion?("已经输入，还有新词和后续文字。")
+    expect(env.deliveryEngine.livePreviews == ["已经输入"] && env.deliveryEngine.deliveredFinalTexts.isEmpty &&
+           env.deliveryEngine.discardedWithConfirmed.isEmpty && env.completions.first?.pendingEntry?.final == "已经输入，还有新词和后续文字。",
+           "Returning focus never edits the old preview, READY keeps the entire sentence")
+}
+
+for stage in ["transcribing", "polishing", "interrupt"] {
+    let env = EnvBox(livePreview: false)
+    let coordinator = env.coordinator
+    coordinator.cursorOverlayEnabled = { true }
+    let overlay = CursorOverlay()
+    var received: [(VoiceSessionPhase, String)] = []
+    coordinator.onCursorOverlayPhase = { phase, text in
+        received.append((phase, text))
+        overlay.followSession(phase, text: text)
+    }
+    guard case .started(let token) = coordinator.beginSession(source: .iphone, externalSessionID: 42) else { exit(1) }
+    coordinator.appendPCM(makePCM(samples: 8000), token: token)
+    env.asrs[0].onPreview?("转写中")
+    coordinator.endSession(token: token)
+    if stage == "transcribing" {
+        env.deliveryEngine.hasFocusedInput = false
+        coordinator.checkInputFocus()
+    }
+    env.asrs[0].onFinal?("本句完整原文", 57)
+    if stage == "interrupt" { env.visualEngine.interrupt?() }
+    if stage == "polishing" {
+        env.deliveryEngine.hasFocusedInput = false
+        coordinator.checkInputFocus()
+    }
+    let firstPhase: VoiceSessionPhase = stage == "transcribing" ? .transcribing(source: .iphone) : .polishing(source: .iphone)
+    expect(received.first?.0 == firstPhase && received.first?.1 == (stage == "transcribing" ? "转写中" : "本句完整原文") &&
+           overlay.active && !overlay.listening && env.visualEngine.cancelCount == 1, "\(stage) immediately presents POLISHING with the current text")
+    // The target never posts events. Substitute the AX decision and delivery only.
+    overlay.focusDecision = { _ in .editable }
+    overlay.canType = { true }
+    var delivered: [UUID] = []
+    overlay.deliver = { _, draft in
+        delivered.append(draft.entry.id)
+        return env.historyStore.markTyped(id: draft.entry.id, appName: "Notes", bundleID: "com.apple.Notes")
+    }
+    overlay.select(InputTarget.capture(pid: getpid()), explicit: false)
+    expect(delivered.isEmpty, "Preselection during \(stage) waits for final text")
+    env.polishEngine.pendingCompletion?("本句完整定稿。")
+    guard let summary = env.completions.first, let entry = summary.pendingEntry else { exit(1) }
+    overlay.finish(entry)
+    let receipt = summary.overlayResult(pasted: !overlay.ready, target: "Notes")
+    expect(delivered == [entry.id] && !overlay.ready && env.historyStore.entries().map(\.id) == [entry.id] &&
+           env.historyStore.entries().first?.outcome == .typed && receipt?.pasted == true && receipt?.target == "Notes" &&
+           receipt?.text == "本句完整定稿。", "\(stage) preselection auto-delivers once, updates history in place and reports success")
+}
+
+for code in ["focus_lost", "partial_typed", "input_unverified", "permission_required", "waiting"] {
+    let env = EnvBox(polishEnabled: false)
+    let coordinator = env.coordinator
+    coordinator.cursorOverlayEnabled = { true }
+    var phases: [VoiceSessionPhase] = []
+    coordinator.onCursorOverlayPhase = { phase, _ in phases.append(phase) }
+    guard case .started(let token) = coordinator.beginSession(source: .voxchordKey, externalSessionID: 77) else { exit(1) }
+    coordinator.appendPCM(makePCM(samples: 8000), token: token)
+    coordinator.submitDevicePreview(source: .voxchordKey, text: "前半段")
+    coordinator.endSession(token: token)
+    env.deliveryEngine.deferFinalDelivery = true
+    env.asrs[0].onFinal?("前半段和后半段", 74)
+    if code == "waiting" {
+        env.deliveryEngine.hasFocusedInput = false
+        coordinator.checkInputFocus()
+    } else {
+        env.deliveryEngine.pendingFinalCompletion?(VoiceDeliveryOutcome(pasted: false, targetAppName: "Rex", targetBundleID: nil,
+            failureCode: code, failureMessage: nil, copiedToClipboard: false, verified: false))
+    }
+    env.deliveryEngine.pendingFinalCompletion?(env.deliveryEngine.nextOutcome)
+    guard let entry = env.completions.first?.pendingEntry else { exit(1) }
+    expect(phases == [.delivering(source: .voxchordKey)] && env.completions.count == 1 && !coordinator.isActive &&
+           entry.final == "前半段和后半段" && entry.outcome == .kept && env.historyStore.entries().map(\.id) == [entry.id],
+           "\(code) during delivery retains one full READY entry even after a late success")
+}
+
+do {
+    let env = EnvBox()
+    env.coordinator.cursorOverlayEnabled = { true }
+    guard case .started(let token) = env.coordinator.beginSession(source: .voxchordKey, externalSessionID: 91, canCaptureTarget: false) else { exit(1) }
+    expect(env.coordinator.usesCursorOverlay, "Key reconnect guard routes unavailable target to overlay")
+    env.coordinator.cancelSession(token: token, notifySource: true)
+    expect(!env.coordinator.isActive && env.deliveryEngine.discardedWithConfirmed.isEmpty && env.aborts.last?.2 == true,
+           "Remote cancel stops the source without deleting old text")
 }
 
 // Verify en & zh-Hans VoiceEngine.strings parity and busy/done/sent translations

@@ -10,8 +10,8 @@ struct CursorPrefix {
         set { MacPreferences.defaults.set(newValue, forKey: "localMic.cursorOverlay") }
     }
 
-    static func routes(_ config: GlobalHotkeyConfig, enabled: Bool = enabled) -> Bool {
-        enabled && config.enabled && config.mode == .holdToTalk
+    static func canAppend(_ config: GlobalHotkeyConfig) -> Bool {
+        config.enabled && config.mode == .holdToTalk
     }
 }
 
@@ -82,8 +82,8 @@ struct CursorLatch {
         explicit ? decision.allowsTyping : decision.isEditable
     }
 
-    mutating func validated() -> InputTarget? {
-        guard let target, Self.allows(target.currentFocusDecision(strict: true), explicit: explicit) else {
+    mutating func validated(using focus: (InputTarget) -> InputFocusDecision) -> InputTarget? {
+        guard let target, Self.allows(focus(target), explicit: explicit) else {
             self.target = nil
             return nil
         }
@@ -94,12 +94,14 @@ struct CursorLatch {
 /// Only the capture/transcription half owns the coordinator. READY owns just a history entry.
 final class CursorOverlay {
     var canType: () -> Bool = { false }
+    var canAppend: () -> Bool = { false }
+    var focusDecision: (InputTarget) -> InputFocusDecision = { $0.currentFocusDecision(strict: true) }
     var deliver: ((InputTarget, CursorDraft) -> Bool)?
     var onDismiss: (() -> Void)?
     var hotkey: ((GlobalHotkeyAction) -> Void)?
     private(set) var draft: CursorDraft?
     private(set) var active = false
-    private var listening = false
+    private(set) var listening = false
     private var press: CursorPress?
     private var provisional = false
     private var click = CursorClick()
@@ -111,6 +113,15 @@ final class CursorOverlay {
     private var now: TimeInterval { ProcessInfo.processInfo.systemUptime }
     var ready: Bool { !active && draft != nil }
     var prefix: CursorPrefix { CursorPrefix(original: draft?.entry.original ?? "", text: draft?.text ?? "") }
+
+    var appendPrefix: CursorPrefix? { ready && press?.appending == true ? prefix : nil }
+
+    func followSession(_ phase: VoiceSessionPhase, text: String) {
+        if !active { begin() }
+        if !text.isEmpty { preview(text) }
+        if case .listening = phase { return }
+        released()
+    }
 
     func begin() {
         active = true
@@ -202,7 +213,7 @@ final class CursorOverlay {
             lastCheck = now
             panel.secure = InputTarget.secureFocus()
             if panel.secure { invalidateTarget() }
-            if latch.target != nil, latch.validated() == nil { panel.destination = nil }
+            if latch.target != nil, latch.validated(using: focusDecision) == nil { panel.destination = nil }
         }
         panel.follow()
     }
@@ -243,8 +254,9 @@ final class CursorOverlay {
             return false
         }
         invalidateTarget()
-        press = CursorPress(start: event.timestamp, appending: ready)
-        if ready {
+        let appending = ready && canAppend()
+        press = CursorPress(start: event.timestamp, appending: appending)
+        if appending {
             // Capture from key-down. ShortClipGate retains these first 300 ms locally.
             hotkey?(.startRecording)
         }
@@ -286,7 +298,7 @@ final class CursorOverlay {
                    NSWorkspace.shared.frontmostApplication?.processIdentifier == pid {
                     if candidate?.pid != pid { candidate = InputTarget.capture(pid: pid) }
                 } else { candidate = nil }
-                let editable = candidate?.currentFocusDecision(strict: true).isEditable == true
+                let editable = candidate.map(self.focusDecision)?.isEditable == true
                 if !editable { candidate = nil }
                 if self.click.accept(generation: generation, editable: editable, elapsed: self.now - start),
                    let candidate { self.select(candidate, explicit: false) }
@@ -300,16 +312,17 @@ final class CursorOverlay {
         select(InputTarget.capture(pid: pid), explicit: true)
     }
 
-    private func select(_ target: InputTarget, explicit: Bool) {
+    func select(_ target: InputTarget, explicit: Bool) {
+        guard !listening, active || ready else { return }
         latch = CursorLatch(target: target, explicit: explicit)
         if ready { attemptDelivery() }
-        else if latch.validated() != nil {
+        else if latch.validated(using: focusDecision) != nil {
             panel.destination = NSRunningApplication(processIdentifier: target.pid)?.localizedName
         }
     }
 
     private func attemptDelivery() {
-        guard let draft, let target = latch.validated() else { return }
+        guard let draft, let target = latch.validated(using: focusDecision) else { return }
         invalidateTarget()
         guard canType(), deliver?(target, draft) == true else { return }
         clear()

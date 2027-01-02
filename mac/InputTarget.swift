@@ -97,6 +97,10 @@ enum InputFocusDecision: Equatable {
         return false
     }
 
+    func acceptsDirectInput(isTerminal: Bool) -> Bool {
+        isEditable || (isTerminal && allowsTyping)
+    }
+
     var isFocusLost: Bool {
         if case .focusLost = self { return true }
         return false
@@ -731,6 +735,16 @@ final class InputTarget {
         return pid
     }
 
+    // Terminals may expose only a focused window. Tolerate missing AX metadata,
+    // never a different window, element, secure field or navigation control.
+    var hasFocusedInput: Bool {
+        let decision = currentFocusDecision(strict: true)
+        if isTerminal, decision == .focusLost("unverified") {
+            return currentFocusDecision().allowsTyping
+        }
+        return decision.acceptsDirectInput(isTerminal: isTerminal)
+    }
+
     func currentFocusDecision(strict: Bool = false) -> InputFocusDecision {
         guard !userIntervened else { return .focusLost("user_intervened") }
         guard compatibilityFocusMatches() else { return .focusLost("active_app_changed") }
@@ -769,7 +783,11 @@ final class InputTarget {
         }
 
         if strict {
+            if noFocusedWindowConfirmed { return .focusLost("no_focused_window") }
             if Self.isSecureInputActive(element: currentElement) { return .focusLost("secure") }
+            if let currentElement, Self.probeBoolAttribute(kAXEnabledAttribute, on: currentElement).value == false {
+                return .focusLost("disabled")
+            }
             if element != nil, case .error = elementOutcome { return .focusLost("unverified") }
             if initialWindow != nil, case .error = windowOutcome { return .focusLost("unverified") }
             if let currentElement, let role = Self.stringAttribute(kAXRoleAttribute, on: currentElement),

@@ -32,6 +32,7 @@ xcrun swiftc -D DEBUG -swift-version 5 -O \
   "$ROOT/mac/InputTarget.swift" \
   "$ROOT/mac/CursorOverlay.swift" \
   "$ROOT/mac/CursorOverlayPanel.swift" \
+  "$ROOT/tests/VoiceSessionEngine/OverlayGeometryTests.swift" \
   "$ROOT/tests/VoiceSessionEngine/main.swift" \
   -o "$WORK/voice-engine-tests"
 

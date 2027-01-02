@@ -23,8 +23,10 @@
 "Listening on %@" = "Listening on %@";
 "Done" = "Done";
 "Sent" = "Sent";
-"Cursor overlay · Click to paste (default)" = "Cursor overlay · Click to paste (default)";
-"Type directly" = "Type directly";
+"Cursor overlay" = "Cursor overlay";
+"Automatic overlay (default)" = "Automatic overlay (default)";
+"Overlay off" = "Overlay off";
+"All sources type into the focused field. If no field is focused or focus is lost, text follows the pointer. Click a field to insert it." = "All sources type into the focused field. If no field is focused or focus is lost, text follows the pointer. Click a field to insert it.";
 "Copy pending text" = "Copy pending text";
 "Use original" = "Use original";
 "Cancel pending text" = "Cancel pending text";

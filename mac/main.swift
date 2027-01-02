@@ -1732,7 +1732,12 @@ final class AppDelegate: NSObject, NSApplicationDelegate, NSWindowDelegate {
             IMicLog.write("mac.input", "AX write unresolved; no automatic replay")
             return false
         }
-        if (committedInputText.isEmpty || inserting),
+        if requiresVoiceFocus && !hasFocusedVoiceInput {
+            liveInputBlocked = true
+            lastInsertFailureCode = hasCommittedPrefix ? "partial_typed" : "focus_lost"
+            return false
+        }
+        if !requiresVoiceFocus, (committedInputText.isEmpty || inserting),
            let inputTarget,
            case .focusLost(let reason) = inputTarget.currentFocusDecision() {
             liveInputBlocked = true
@@ -1825,7 +1830,13 @@ final class AppDelegate: NSObject, NSApplicationDelegate, NSWindowDelegate {
 
     private func requestInput(_ text: String) {
         cancelInputWork()
-        guard insert(text) == nil else { return }
+        if let success = insert(text) {
+            if !success && requiresVoiceFocus {
+                liveInputBlocked = true
+                voiceCoordinator.checkInputFocus()
+            }
+            return
+        }
         scheduleInput { [weak self] in self?.requestInput(text) }
     }
 
@@ -1864,6 +1875,7 @@ final class AppDelegate: NSObject, NSApplicationDelegate, NSWindowDelegate {
             let key: CGKeyCode = collapseSelection ? 124 : 51
             let count = collapseSelection ? 1 : deletingCharacters
             for index in 0..<count {
+                if index > 0, index % 12 == 0, requiresVoiceFocus, !hasFocusedVoiceInput { return false }
                 guard let down = CGEvent(keyboardEventSource: source, virtualKey: key, keyDown: true),
                       let up = CGEvent(keyboardEventSource: source, virtualKey: key, keyDown: false) else { return false }
                 down.flags = []
@@ -1883,6 +1895,7 @@ final class AppDelegate: NSObject, NSApplicationDelegate, NSWindowDelegate {
         var postedChunks = 0
         func post(final: Bool = false) -> Bool {
             guard !chunk.isEmpty else { return true }
+            if postedChunks > 0 || deletingCharacters > 0, requiresVoiceFocus, !hasFocusedVoiceInput { return false }
             let utf16 = Array(chunk.utf16)
             guard let down = CGEvent(keyboardEventSource: source, virtualKey: 0, keyDown: true),
                   let up = CGEvent(keyboardEventSource: source, virtualKey: 0, keyDown: false) else { return false }
@@ -2767,6 +2780,7 @@ private final class AppDelegateInputDeliveryEngine: VoiceInputDeliveryEngine {
     var committedInputText: String { app?.committedInputText ?? "" }
     var targetAppName: String? { app?.targetAppName }
     var targetBundleID: String? { app?.targetBundleID }
+    var hasFocusedInput: Bool { app?.hasFocusedVoiceInput == true }
     var allowsStreamingPreview: Bool {
         guard let app else { return false }
         return app.automatic.state == .on && !disableInput && app.inputTarget?.allowsStreaming == true
@@ -2873,6 +2887,7 @@ extension AppDelegate {
             deliveryEngine: delivery,
             historyStoreProvider: { [weak self] in self?.textHistory }
         )
+        coordinator.cursorOverlayEnabled = { [weak self] in self?.headless == false && CursorPrefix.enabled }
         coordinator.isClearingInput = { [weak self] in self?.clearingInput == true }
         coordinator.isExternalTextBusy = { [weak self] in self?.externalSessionActive == true }
         return coordinator
@@ -2885,17 +2900,22 @@ extension AppDelegate {
         voiceCoordinator.registerAdapter(localMic)
         installConfigObservers()
 
+        voiceCoordinator.onNewRecording = { [weak self] source in self?.cursorOverlay.yield(to: source) }
+        voiceCoordinator.onCursorOverlayPhase = { [weak self] phase, text in
+            guard let self else { return }
+            if !self.cursorOverlay.active {
+                self.voiceHUD.hide()
+                self.targetPID = nil
+                self.targetAppName = nil
+                self.targetBundleID = nil
+                self.committedInputText = ""
+            }
+            self.cursorOverlay.followSession(phase, text: text)
+        }
         voiceCoordinator.onPhaseChanged = { [weak self] phase, source in
             guard let self else { return }
             switch phase {
             case .listening(let src):
-                if self.voiceCoordinator.usesCursorOverlay {
-                    self.voiceHUD.hide()
-                    self.voiceCaptureTarget(source: src, canCaptureTarget: false)
-                    self.cursorOverlay.begin()
-                } else {
-                    self.cursorOverlay.yield(to: src)
-                }
                 let tokenID = self.voiceCoordinator.activeToken?.id ?? 0
                 self.currentSession = tokenID
                 self.stopAt = nil
@@ -3030,6 +3050,9 @@ extension AppDelegate {
 
             if self.cursorOverlay.active {
                 self.cursorOverlay.finish(summary.pendingEntry)
+                if let result = summary.overlayResult(pasted: self.lastInsertSucceeded, target: self.targetAppName) {
+                    self.link.send(result)
+                }
                 self.transcriptText = self.cursorOverlay.draft?.text ?? summary.finalText
                 if self.cursorOverlay.ready {
                     self.setStatus(VoiceStrings.text("Click a text field or tap Right Option"))
@@ -3191,7 +3214,18 @@ extension AppDelegate {
                 self.lastInsertSucceeded = true
                 return true
             }
-            cursorOverlay.hotkey = { [weak self] in self?.handleLocalHotkeyAction($0) }
+            cursorOverlay.canAppend = { [weak self] in
+                guard let self else { return false }
+                return CursorPrefix.canAppend(self.hotkeyMonitor.config)
+            }
+            cursorOverlay.hotkey = { [weak self] action in
+                guard let self else { return }
+                if action == .cancelRecording, let token = self.voiceCoordinator.activeToken, token.source != .macBuiltIn {
+                    self.voiceCoordinator.cancelSession(token: token, notifySource: true)
+                } else {
+                    self.handleLocalHotkeyAction(action)
+                }
+            }
             hotkeyMonitor.onKeyboardEvent = { [weak self] in self?.cursorOverlay.keyboard($0) ?? false }
             hotkeyMonitor.onAction = { [weak self] action in
                 self?.handleLocalHotkeyAction(action)
@@ -3206,7 +3240,6 @@ extension AppDelegate {
         let cfgObs = center.addObserver(forName: MacDirectMicConfig.didChangeNotification, object: nil, queue: .main) { [weak self] _ in
             guard let self else { return }
             self.hotkeyMonitor.config = MacDirectMicConfig.makeHotkeyConfig()
-            if !CursorPrefix.routes(self.hotkeyMonitor.config) { self.cursorOverlay.dismiss() }
             self.settingsCoordinator?.refreshDevicesAndInputs()
             self.refreshUI()
             self.updateStatusBar()
@@ -3241,8 +3274,7 @@ extension AppDelegate {
                     message: L10n.text("Resend was canceled on your Mac. Text is still held on the string.")
                 )
             }
-            let overlay = CursorPrefix.routes(hotkeyMonitor.config)
-            if overlay && LocalMicCapture.permissionStatus() != .authorized {
+            if cursorOverlay.appendPrefix != nil && LocalMicCapture.permissionStatus() != .authorized {
                 hotkeyMonitor.resetActiveSession()
                 setStatus(LocalMicError.permissionDenied.localizedMessage, transient: true)
                 return
@@ -3251,7 +3283,7 @@ extension AppDelegate {
                 source: .macBuiltIn,
                 externalSessionID: nil,
                 canCaptureTarget: true,
-                cursorPrefix: overlay ? cursorOverlay.prefix : nil
+                cursorPrefix: cursorOverlay.appendPrefix
             )
             switch result {
             case .started(let token):
@@ -3273,7 +3305,6 @@ extension AppDelegate {
             }
 
         case .stopRecording:
-            cursorOverlay.released()
             localMic.stop(flushTail: true)
             voiceCoordinator.endSession(for: .macBuiltIn)
 
@@ -3289,6 +3320,15 @@ extension AppDelegate {
 
     // MARK: - VoiceInputDeliveryEngine Helpers
 
+    private var requiresVoiceFocus: Bool {
+        voiceCoordinator.isActive && voiceCoordinator.cursorOverlayEnabled()
+    }
+
+    var hasFocusedVoiceInput: Bool {
+        !liveInputBlocked && !disableInput && automatic.state == .on && inputAllowed()
+            && inputTarget?.hasFocusedInput == true
+    }
+
     func voiceCaptureTarget(source: VoiceSource, canCaptureTarget: Bool) {
         committedInputText = ""
         liveInputBlocked = false
@@ -3299,7 +3339,7 @@ extension AppDelegate {
         targetBundleID = nil
         inputTarget = nil
         targetIsTerminal = false
-        if canCaptureTarget,
+        if canCaptureTarget, (!requiresVoiceFocus || cursorOverlay.canType()),
            let app = NSWorkspace.shared.frontmostApplication,
            app.processIdentifier != getpid() {
             targetPID = app.processIdentifier
@@ -3344,7 +3384,7 @@ extension AppDelegate {
             }
         }
         let target = targetAppName
-        let sent = deliverVoiceSendReturn()
+        let sent = (!requiresVoiceFocus || hasFocusedVoiceInput) && deliverVoiceSendReturn()
         inserting = false
         completion(sent, target)
     }
