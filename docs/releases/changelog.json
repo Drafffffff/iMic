@@ -1,5 +1,19 @@
 [
   {
+    "version": "1.7.7",
+    "date": "2027-01-02",
+    "zh": [
+      "用 Mac 热键、iPhone 或 VoxChord Key 说话，文字都会直接填入已聚焦的输入框。没有焦点或途中失焦时，完整草稿会跟随鼠标显示在更小的浮层里，点选输入框即可填入。",
+      "Rex 终端填入更快，中文等宽字符润色后立即上屏。Mac 繁忙或网络不稳时，录音结束后的识别等待也更短。",
+      "在 Mac「设置 → 通用」的实时预览区域，可以查看并申请 Apple 本机语音识别权限。"
+    ],
+    "en": [
+      "Dictate with a Mac shortcut, iPhone or VoxChord Key to type directly into the focused field. If no field has focus or focus changes, a smaller overlay keeps the whole draft by your pointer. Click a field to insert it.",
+      "Text appears faster in Rex. Terminals show polished text with wide characters, including Chinese, right away. Transcription also finishes sooner when your Mac is busy or the network is slow.",
+      "Check and request permission for Apple’s on-device speech recognition under Live Preview in Settings → General on Mac."
+    ]
+  },
+  {
     "version": "1.7.6",
     "date": "2027-01-01",
     "zh": [

@@ -82,9 +82,9 @@ def page(lang, entries):
         latest = ' <span class="release-latest">LATEST</span>' if i == 0 else ''
         items.append(
             f'<article class="release" id="v{v}" aria-labelledby="v{v}-title">'
-            f'<header class="release-meta"><h2 id="v{v}-title"><a href="#v{v}">{e(v)}</a>{latest}</h2>'
+            f'<header><h2 id="v{v}-title"><a href="#v{v}">{e(v)}</a>{latest}</h2>'
             f'<time datetime="{entry["date"]}">{e(t["date"](entry["date"]))}</time></header>'
-            f'<div class="release-body"><ul>{bullets}</ul>'
+            f'<div><ul>{bullets}</ul>'
             f'<a class="text-link" href="{RELEASES}/tag/v{v}">{e(t["full"])} ↗</a></div></article>')
     return f'''<!doctype html>
 <html lang="{t['lang']}">
